@@ -13,12 +13,13 @@ import { attachRelay, type Relay } from "./relay-server.js";
 import { forwardDecision, type QuestionReply } from "./bridge.js";
 import { PermissionPrompt, summarizeRequest, type PromptReply } from "./dialog.js";
 import type { ToolCall } from "./gate.js";
-import { decide, type HostDialogResult, type HostState } from "./host.js";
+import { decide, KNOWN_TOOLS, type HostDialogResult, type HostState } from "./host.js";
 import { describeRule, editRules, formatLog, rulesDialog } from "./commands.js";
 import { applyFrozen, freezeArgs } from "./freeze.js";
 import { createAutomodeOwner } from "./settings.js";
 import { publishStatus } from "./status.js";
 import type { Request } from "./types.js";
+import type { AutomodeHealth } from "./launcher.js";
 
 const PATH_TOOLS = new Set(["read", "write", "edit", "grep", "find", "ls", "ast_grep_search", "ast_grep_outline"]);
 
@@ -131,7 +132,21 @@ function safeLoad(): { config: GateConfig; error?: string; warnings: string[] } 
   }
 }
 
+export interface AutomodeOptions {
+  /** Told at each session start that the gate is loaded (the verified launcher checks it). */
+  onHealth?: (health: AutomodeHealth) => void;
+}
+
+/** The extension with options; the default export is `createAutomode()`. */
+export function createAutomode(options: AutomodeOptions = {}): (pi: ExtensionAPI) => void {
+  return (pi) => setup(pi, options);
+}
+
 export default function automode(pi: ExtensionAPI): void {
+  setup(pi, {});
+}
+
+function setup(pi: ExtensionAPI, options: AutomodeOptions): void {
   let loaded = safeLoad();
   let config = loaded.config;
   let owner: RegisteredOwner | undefined;
@@ -276,6 +291,7 @@ export default function automode(pi: ExtensionAPI): void {
       owner = undefined;
     }
     publish(ctx);
+    options.onHealth?.({ initialized: true, enabled: config.enabled, guardedTools: [...KNOWN_TOOLS] });
   });
 
   pi.on("session_shutdown", (_event, ctx) => {

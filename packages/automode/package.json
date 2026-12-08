@@ -30,7 +30,14 @@
     "./migrate": {
       "types": "./dist/migrate.d.ts",
       "import": "./dist/migrate.js"
+    },
+    "./launcher": {
+      "types": "./dist/launcher.d.ts",
+      "import": "./dist/launcher.js"
     }
+  },
+  "bin": {
+    "pi-ano-automode": "./dist/bin.js"
   },
   "dependencies": {
     "@anorebel/pi-ano-shared": "workspace:*",
@@ -44,7 +51,8 @@
     "typebox": "*"
   },
   "files": [
-    "dist"
+    "dist",
+    "UPSTREAM.md"
   ],
   "scripts": {
     "build": "bunx tsc -b"
