@@ -37,7 +37,7 @@ Every package, its files and what each file owns. Behaviour lives in the specs u
 | `src/state.ts` | per-tab drafts, dirty markers, undo/defaults, applied snapshots |
 | `src/view.ts` | tab bar, section rail, rows, search, details, help, mouse and keyboard |
 | `src/layout.ts` | responsive hub layout + viewport height |
-| `src/providers.ts` | native rows (General, Models, Tools, legacy handoffs) and handoff resolution |
+| `src/providers.ts` | native rows (General, Models, Tools) and the handoff command allowlist |
 | `src/owners/v2.ts` | re-exports the shared owner registry; dynamic tab helper |
 | `src/owners/native.ts` | live Models (model, thinking, providers) and Tools (toggles) owners |
 | `src/owners/mcp.ts` | MCP tab: discovers servers from Pi/project/shared configs, `/mcp` handoff |

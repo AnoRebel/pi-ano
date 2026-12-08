@@ -1,10 +1,17 @@
 # pi-ano
 
+[![npm](https://img.shields.io/npm/v/@anorebel/pi-ano?label=npm)](https://www.npmjs.com/org/anorebel)
+[![JSR](https://jsr.io/badges/@anorebel/pi-ano)](https://jsr.io/@anorebel)
+[![CI](https://github.com/AnoRebel/pi-ano/actions/workflows/ci.yml/badge.svg)](https://github.com/AnoRebel/pi-ano/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 ![pi-ano sidebar and status row](docs/images/ui-default.png)
 
 A toolkit of extensions for Pi Coding Agent: one package per capability (UI, settings hub, ask,
 automode, search and more). Runs on Pi 1.8 and Pi-Bolt 1.4 (Pi 1.7 API floor). Nothing here
 patches Pi.
+
+Each package has its own README; [packages/README.md](packages/README.md) shows how they fit together.
 
 ## Install
 
@@ -92,7 +99,8 @@ A variable already set in your shell always wins; a malformed file is ignored.
 - `pi -ne` starts without extensions when a broken extension blocks every run.
 - `bunx @anorebel/pi-ano revert` (or `bun run pi-ano revert` in a checkout) restores the newest
   `settings-*` backup (never UI/config files).
-- `bun run pi-ano doctor` (in a checkout) reports packaging, host floor, settings and config problems.
+- `bunx @anorebel/pi-ano doctor` reports host floor, settings and config problems (in a checkout,
+  `bun run pi-ano doctor` also checks packaging).
 
 ## Development
 

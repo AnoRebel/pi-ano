@@ -1,0 +1,44 @@
+# @anorebel/pi-ano-pringled
+
+Feedback and helper commands for Pi Coding Agent. `/feedback` opens your local Git changes in a
+browser review (difit, through pi-feedback) and sends your comments back to the agent. The helpers
+(`/recap`, `/heads-up`, `/next`) each make one extra request to the current model for a short
+recap, a warning about something you might have missed, or a suggested next prompt. Helpers are
+manual by default and can be switched to automatic for the session.
+
+## Install
+
+```bash
+pi install npm:@anorebel/pi-ano-pringled
+```
+
+## What it adds
+
+| Command | Use |
+|---|---|
+| `/feedback [base]` | Reviews the working tree in the browser, against `base` or, by default, the remote's default branch (else `main`/`master`). Uses a temporary Git index, so your real index is untouched. Asks for a repository directory when the session is not in one. Click **Send to Pi** in the page, or run `/feedback` again, to send the comments as a follow-up message. Local sessions only. |
+| `/recap` | At most 40 words: what was done and what is next. |
+| `/heads-up` | One important tradeoff, assumption or unchecked result from the last task, or nothing. |
+| `/next` | Suggests your next message. `/next accept` puts it in an empty composer without sending it. |
+| `/helpers` | Shows each helper's mode. `/helpers <recap\|heads-up\|next> <on\|off>` makes it automatic for this session; the choice resets on reload. |
+
+Automatic helpers run after the agent finishes a turn you started: `next` every time, `heads-up`
+after 3 or more tool calls, `recap` 3 minutes after a reply once the branch has 3 user messages.
+Results appear as widgets above the composer and clear on your next input. Helpers need an idle
+terminal with no open approval or dialog.
+
+No config file.
+
+## How it connects
+
+- Registers a settings owner (`pi-ano:settings-owner:register:v1`) each session, so
+  [`@anorebel/pi-ano-settings`](https://github.com/AnoRebel/pi-ano/tree/main/packages/settings#readme)
+  shows a Helpers tab whose toggles flip the same session-only flags as `/helpers`.
+- Stays quiet while another dialog holds a `local-permissions:ui-lease` (diff-review,
+  prompt-stash, the settings hub) and takes one itself while asking for a directory.
+- `/feedback` depends on the `pi-feedback` npm package for difit, and serves it through a small
+  loopback proxy that adds the **Send to Pi** button.
+
+Prompts follow Pringled's MIT-licensed helpers; the review protocol follows pi-feedback (MIT).
+
+Part of [pi-ano](https://github.com/AnoRebel/pi-ano). MIT License

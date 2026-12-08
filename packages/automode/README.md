@@ -1,0 +1,99 @@
+# @anorebel/pi-ano-automode
+
+A permission gate for Pi Coding Agent. Every tool call is checked before it runs: deny rules,
+protected paths, allow rules, an optional classifier, then a human approval dialog. Decisions are
+written to a bounded audit log. Subagent sessions forward their calls to the owning session over
+a local relay, so one human approves everything. The gate is off on a fresh install.
+
+![shift+tab cycling automode to Allow all, with its confirmation beside the sidebar](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/automode.png)
+
+## Install
+
+```bash
+pi install npm:@anorebel/pi-ano-automode
+```
+
+Then `/automode on`, or press `shift+tab`.
+
+As a library (gate, rules, classifier adapter, audit, legacy migration):
+`npm install @anorebel/pi-ano-automode` or `jsr:@anorebel/pi-ano-automode`, with subpath `./migrate`.
+
+## What it adds
+
+| Kind | Name | Use |
+|---|---|---|
+| Shortcut | `shift+tab` | Cycles Strict → Ask risky → Allow all (session, asks to confirm) → Strict. Turns a disabled gate on. |
+| Command | `/automode` | Prints the mode, rule count and classifier. `/automode on\|off`, `/automode allow-all` (this session), `/automode revoke-session` (drops session grants). |
+| Hook | `tool_call` | Allows or blocks each call. |
+| Dialog | approval | Allow once, Deny, Remember (identical calls, this session), Allow all for this session, Other (deny with a note for the model), View full request. Remember and Allow all ask for confirmation. |
+| Status | `permissions` key | `Strict`, `Ask risky` or `Allow all (session)` while the gate is on. |
+| Settings tab | Automode | Mode, classifier, rules, protected paths, audit log (read-only). |
+
+**`shift+tab` is reserved by Pi** for its thinking-level cycle, and Pi skips extension shortcuts
+on that key. Move thinking-level cycling elsewhere in `~/.pi/agent/keybindings.json` so automode
+gets it:
+
+```json
+{ "app.thinking.cycle": "alt+shift+a" }
+```
+
+Modes: **Strict** asks for every unresolved call. **Ask risky** (default) runs read-only commands
+and workspace edits without asking. **Allow all (session)** runs unresolved calls until the
+session ends; deny rules and protected paths still block, and it is never saved.
+
+## Configuration
+
+`~/.pi/agent/pi-ano/automode.json`:
+
+```json
+{
+  "version": 1,
+  "enabled": true,
+  "mode": "ask-risk",
+  "rules": [
+    { "kind": "allow", "match": "command", "pattern": "git status" },
+    { "kind": "deny", "match": "command", "pattern": "rm -rf *" },
+    { "kind": "allow", "match": "path", "pattern": "src/**" }
+  ],
+  "classifierModel": "provider/model",
+  "threshold": 0.65,
+  "protectedExtra": []
+}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Gate on or off. |
+| `mode` | `"ask-risk"` | `strict` or `ask-risk`. |
+| `rules` | `[]` | `allow`/`deny` globs over a `command` or a `path`. |
+| `classifierModel` | unset | `provider/model` that may allow a call it rates `safe`; it sees only tool name, command and path. |
+| `threshold` | `0.65` | Minimum classifier confidence, 0–1. |
+| `protectedExtra` | `[]` | Extra paths to protect. |
+
+Remembered permissions last for the session only; add an allow rule to keep one. An old
+`rememberScope` key is ignored with a warning.
+
+While the file is invalid the gate runs strict with no rules, never overwrites it, and refuses
+`on`, `off` and `allow-all`. Audit log: `~/.pi/agent/pi-ano/logs/automode.jsonl`.
+
+## How it connects
+
+- Opens its approval dialog through [`@anorebel/pi-ano-ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#readme)
+  (placement `permissions` in `dialogs.json`).
+- Answers `ask_user_question` calls relayed from subagents with
+  [`@anorebel/pi-ano-ask`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ask#readme)'s form; child
+  sessions get a forwarding `ask_user_question` tool.
+- Registers its child carrier in pi-subagents' global registry
+  (`Symbol.for("pi-subagents.required-child-extensions.v1")`), with no import of pi-subagents.
+- Takes part in the shared dialog coordination: answers `local-permissions:prompt-state` and emits
+  `local-permissions:human-wait:v1` while an approval or question waits on you, and holds an approval
+  back until another dialog's `local-permissions:ui-lease` is released.
+- Registers the Automode tab with [`@anorebel/pi-ano-settings`](https://github.com/AnoRebel/pi-ano/tree/main/packages/settings#readme).
+- pi-powerline-footer can show the `permissions` status key.
+- [`@anorebel/pi-ano`](https://github.com/AnoRebel/pi-ano/tree/main/packages/pi-ano#readme)'s `migrate` uses
+  `migrateLegacyPermissions` to convert an old `permissions/config.json`.
+
+**This is not a sandbox.** Decision order, the Ask risky allowances, protected locations and the
+classifier are described in [docs/automode.md](https://github.com/AnoRebel/pi-ano/blob/main/docs/automode.md).
+
+MIT License
