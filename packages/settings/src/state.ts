@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
-import { HUB_TABS, type HubTab, type EditableTab, type HubSnapshot, type HubDefaults, type HubEdit } from './contracts.js';
-const editable = ['general','appearance','helpers'] as const;
-const keys = { general:['quietStartup','collapseChangelog'], appearance:['preset','density','segmentLayout','sidebarPanelLayout','showInlineTodos','showInlineDiagnostics'], helpers:['recap','heads-up','next'] };
+import { HUB_TABS, type HubTab, type HubSnapshot, type HubDefaults, type HubEdit } from './contracts.js';
+const keys = ['quietStartup','collapseChangelog'];
+/** Only General is drafted locally; owner tabs apply through their owner's set(). */
 export function createHubState(initial:HubSnapshot, defaults:HubDefaults, tabs:readonly HubTab[] = HUB_TABS) {
   let values=structuredClone(initial), saved=structuredClone(initial);
   return {
@@ -13,16 +13,15 @@ export function createHubState(initial:HubSnapshot, defaults:HubDefaults, tabs:r
     read:():HubSnapshot=>structuredClone(values),
     baseline:():HubSnapshot=>structuredClone(saved),
     change(edit:HubEdit) {
-      if (!editable.includes(edit.tab) || Object.keys(edit.patch).some(key=>!keys[edit.tab].includes(key))) throw new Error('Unsupported setting change');
-      if (values[edit.tab]===null) throw new Error('Settings owner unavailable');
-      values={...values,[edit.tab]:{...values[edit.tab],...structuredClone(edit.patch)}};
+      if (edit.tab!=='general' || Object.keys(edit.patch).some(key=>!keys.includes(key))) throw new Error('Unsupported setting change');
+      values={general:{...values.general,...structuredClone(edit.patch)}};
     },
-    isDirty(tab:HubTab):boolean { return editable.includes(tab as EditableTab) && !isDeepStrictEqual(values[tab as EditableTab],saved[tab as EditableTab]); },
-    dirtyTabs():EditableTab[] { return editable.filter(tab=>!isDeepStrictEqual(values[tab],saved[tab])); },
-    undo(tab:EditableTab) { values={...values,[tab]:structuredClone(saved[tab])}; },
-    restoreDefaults(tab:EditableTab) { if (values[tab]!==null) values={...values,[tab]:structuredClone(defaults[tab])}; },
-    markApplied(tab:EditableTab, snapshot:HubSnapshot[EditableTab]) {
-      saved={...saved,[tab]:structuredClone(snapshot)}; values={...values,[tab]:structuredClone(snapshot)};
+    isDirty(tab:HubTab):boolean { return tab==='general' && !isDeepStrictEqual(values.general,saved.general); },
+    dirtyTabs():'general'[] { return isDeepStrictEqual(values.general,saved.general) ? [] : ['general']; },
+    undo(_tab:'general') { values=structuredClone(saved); },
+    restoreDefaults(_tab:'general') { values={general:structuredClone(defaults.general)}; },
+    markApplied(_tab:'general', snapshot:HubSnapshot['general']) {
+      saved={general:structuredClone(snapshot)}; values={general:structuredClone(snapshot)};
     },
   };
 }

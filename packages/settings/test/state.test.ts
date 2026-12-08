@@ -3,19 +3,20 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { agentDir, loadLocal, sdk } from './preload.ts';
-const appearance = { preset:'custom',density:'compact',segmentLayout:[{id:'activity',visible:true}],sidebarPanelLayout:[{id:'agent',visible:true}],showInlineTodos:true,showInlineDiagnostics:true };
 
-test('settings hub state keeps per-tab drafts and scopes, undo/default and successful-save boundaries', async () => {
+test('settings hub state drafts General only, with undo/default and successful-save boundaries', async () => {
   const { createHubState }: any = await loadLocal.import(`../packages/settings/src/state.ts`);
-  const snapshot = { general:{quietStartup:'header',collapseChangelog:false},appearance,helpers:{recap:false,'heads-up':false,next:false} };
-  const state = createHubState(snapshot, snapshot);
-  state.change({tab:'appearance',patch:{density:'comfortable'}}); state.tab='helpers'; state.change({tab:'helpers',patch:{next:true}});
-  expect(state.read().appearance.density).toBe('comfortable'); expect(state.dirtyTabs()).toEqual(['appearance','helpers']);
-  state.markApplied('helpers', {recap:false,'heads-up':false,next:true}); expect(state.dirtyTabs()).toEqual(['appearance']);
-  state.undo('appearance'); expect(state.read().appearance.density).toBe('compact'); expect(state.read().helpers.next).toBe(true);
-  state.restoreDefaults('helpers'); expect(state.read().helpers.next).toBe(false); expect(state.isDirty('helpers')).toBe(true);
-  const copy=state.read(); copy.general.quietStartup=false; expect(state.read().general.quietStartup).toBe('header');
+  const snapshot = { general:{quietStartup:'header',collapseChangelog:false} };
+  const defaults = { general:{quietStartup:false,collapseChangelog:true} };
+  const state = createHubState(snapshot, defaults);
+  state.change({tab:'general',patch:{collapseChangelog:true}});
+  expect(state.read().general.collapseChangelog).toBe(true); expect(state.dirtyTabs()).toEqual(['general']); expect(state.isDirty('search')).toBe(false);
+  state.undo('general'); expect(state.read().general.collapseChangelog).toBe(false); expect(state.dirtyTabs()).toEqual([]);
+  state.restoreDefaults('general'); expect(state.read().general).toEqual(defaults.general); expect(state.isDirty('general')).toBe(true);
+  state.markApplied('general', defaults.general); expect(state.dirtyTabs()).toEqual([]); expect(state.baseline().general).toEqual(defaults.general);
+  const copy=state.read(); copy.general.quietStartup='header'; expect(state.read().general.quietStartup).toBe(false);
   expect(()=>state.change({tab:'models',patch:{model:'made-up'}})).toThrow();
+  expect(()=>state.change({tab:'general',patch:{unknown:true}})).toThrow();
 });
 
 test('settings hub state native General settings stage before Save and retain all three quiet-startup values', async () => {

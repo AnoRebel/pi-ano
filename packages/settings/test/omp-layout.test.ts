@@ -4,7 +4,7 @@ import { agentDir, loadLocal, tui } from './preload.ts';
 async function fixture() {
   const { createSettingsHubView }: any = await loadLocal.import(`../packages/settings/src/view.ts`);
   const { createHubState }: any = await loadLocal.import(`../packages/settings/src/state.ts`);
-  const initial = { general: { quietStartup: false, collapseChangelog: true }, appearance: null, helpers: null };
+  const initial = { general: { quietStartup: false, collapseChangelog: true } };
   const state = createHubState(initial, initial), viewport = { width: 160, height: 40 }, edits: any[] = [];
   const rows = [
     { id: 'preset', label: 'Display preset', value: 'editorial', group: 'Display', scope: 'User', kind: 'choice', choices: [{ value: 'editorial', label: 'editorial' }, { value: 'minimal', label: 'minimal' }], help: 'Preview the display preset.' },
@@ -15,7 +15,7 @@ async function fixture() {
   const view = createSettingsHubView({ state, getViewport: () => viewport,
     getTheme: () => ({ fg: (_c: string, s: string) => s, bold: (s: string) => s, bg: (_c: string, s: string) => `\x1b[44m${s}\x1b[49m`, underline: (s: string) => `\x1b[4m${s}\x1b[24m` }),
     getRows: () => rows, requestRender() {}, isSaving: () => false,
-    onChange: (row: any, value: any) => edits.push([row.id, value]), onReorder() {}, onAction() {} });
+    onChange: (row: any, value: any) => edits.push([row.id, value]), onAction() {} });
   const render = (): string[] => view.render(viewport.width).map((line: string) => tui.stripTerminalSequences(line));
   const click = (x: number, y: number, type = 'click', wheelDelta?: number) => view.handleMouse({ type, button: type === 'wheel' ? 'none' : 'left', x, y, screenX: x, screenY: y, width: viewport.width, height: viewport.height, shift: false, alt: false, ctrl: false, wheelDelta });
   return { state, viewport, view, edits, render, click };
@@ -73,7 +73,7 @@ test('OMP headings do not steal focus and keyboard reveals settings after wheel 
 
 test('OMP owner row groups and labels match the approved preview without changing handoff commands', async () => {
   const { buildHubRows }: any = await loadLocal.import(`../packages/settings/src/providers.ts`);
-  const snapshot = { general: { quietStartup: false, collapseChangelog: true }, appearance: null, helpers: null };
+  const snapshot = { general: { quietStartup: false, collapseChangelog: true } };
   const general = buildHubRows({ tab: 'general', snapshot, commands: [] });
   expect(general.find((row: any) => row.id === 'command:/settings')).toMatchObject({ label: 'Other core settings', group: 'Owner settings', command: '/settings' });
   const models = buildHubRows({ tab: 'models', snapshot, commands: [] });

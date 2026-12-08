@@ -118,7 +118,7 @@ Releasing: see [.changeset/README.md](.changeset/README.md).
 
 - [Installation](docs/installation.md), [Migrating from other Pi extensions](docs/migration.md)
 - [Capability map](docs/capability-map.md), [Modules](docs/modules.md)
-- [UI merge map](docs/ui-merge-map.md), [Verification](docs/verification.md), [Performance](docs/performance.md)
+- [UI merge map](docs/ui-merge-map.md), [Verification](docs/verification.md), [Performance and context cost](docs/performance.md)
 - [Ask](docs/ask.md), [Automode](docs/automode.md), [Search](docs/search.md)
 
 ## Security

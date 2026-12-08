@@ -16,7 +16,6 @@ export interface SettingsRow {
   command?: string;
   unavailable?: string;
   source?: string;
-  reorder?: "segment" | "panel";
 }
 
 export interface SettingsOwner {

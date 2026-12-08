@@ -10,7 +10,7 @@ import { createJobsOwner } from './owners/jobs.js';
 import { availableHubTabs, createOwnerRegistry, registerOwner, OWNER_REGISTER_EVENT } from './owners/v2.js';
 import { createHubState } from './state.js';
 import { createSettingsHubView, type HubAction } from './view.js';
-import type { EditableTab, HubEdit, HubTab } from './contracts.js';
+import type { HubEdit, HubTab } from './contracts.js';
 
 const safeError = (error: unknown): string => error instanceof SyntaxError ? 'Invalid settings JSON; fix the file before saving.'
   : stripTerminalSequences(error instanceof Error ? error.message : 'Settings operation failed').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').slice(0, 240);
@@ -74,7 +74,7 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
       const id = `settings-hub:${crypto.randomUUID()}`;
       let closed = false, leased = false, done: (() => void) | undefined, handoff: string | undefined;
       let settle!: () => void; const settlement = new Promise<void>(resolve => { settle = resolve; });
-      const saving = new Set<EditableTab>();
+      const saving = new Set<HubTab>();
       const complete = (command?: string): void => {
         if (closed) return; closed = true; handoff = command;
         if (leased) { leased = false; pi.events.emit('local-permissions:ui-lease', { id, active: false }); }
@@ -88,7 +88,7 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
         const nativeTabs: HubTab[] = ['general', 'models', 'tools'];
         const tabs = availableHubTabs(registry, sessionId);
         // Only General is drafted here; every owner tab applies its rows through the owner's set().
-        const state = createHubState({ general: general.read().values, appearance: null, helpers: null }, { general: general.read().defaults, appearance: null, helpers: null }, tabs);
+        const state = createHubState({ general: general.read().values }, { general: general.read().defaults }, tabs);
         let confirmation: SelectList | undefined, confirmationRows = 2, notice = '', requestRender = (): void => {};
         const live = (): boolean => !closed && active === run && current();
         const rows = (tab = state.tab) => {
@@ -154,10 +154,10 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
           requestRender = () => { view?.invalidate(); if (live()) tui.requestRender(); };
           view = createSettingsHubView({ state, tabs, getTheme: () => ctx.ui.theme,
             getViewport: () => ({ width: tui.terminal.columns, height: getDisplaySettingsViewportHeight(tui.terminal.rows) }),
-            getRows: tab => rows(tab), isSaving: tab => saving.has(tab as EditableTab), requestRender: () => tui.requestRender(), getNotice: () => notice,
+            getRows: tab => rows(tab), isSaving: tab => saving.has(tab), requestRender: () => tui.requestRender(), getNotice: () => notice,
             onAction: (action, command) => { void perform(action, command); },
             onChange(row, value) {
-              if (!live() || saving.has(state.tab as EditableTab)) return;
+              if (!live() || saving.has(state.tab)) return;
               try {
                 const actual = rows().find(item => item.id === row.id);
                 if (!actual || actual.unavailable || actual.kind !== 'toggle' && actual.kind !== 'choice') return;
@@ -173,7 +173,6 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
                 if (state.tab === 'general') applyEdit({ tab: 'general', patch: { [row.id]: value } });
               } catch (error) { notice = safeError(error); requestRender(); }
             },
-            onReorder() { /* no owner row is reorderable */ },
           });
           const check = (): boolean => { if (!live()) { complete(); return false; } return true; };
           return {

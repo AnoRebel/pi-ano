@@ -12,11 +12,11 @@ test('settings hub layout switches only at the actual component viewport boundar
 test('settings hub layout bounds Unicode, empty search and every very short viewport', async () => {
   const { createSettingsHubView }: any = await loadLocal.import(`../packages/settings/src/view.ts`);
   const { createHubState }: any = await loadLocal.import(`../packages/settings/src/state.ts`);
-  const initial = { general: { quietStartup: false, collapseChangelog: true }, appearance: null, helpers: null };
+  const initial = { general: { quietStartup: false, collapseChangelog: true } };
   const state = createHubState(initial, initial); let viewport = { width: 80, height: 24 };
   const view = createSettingsHubView({ state, getViewport: () => viewport, getTheme: () => ({ fg: (_c: string,s: string) => s, bold: (s: string) => s }),
     getRows: () => [{ id: 'unicode', label: '長い設定🔧 é '.repeat(30), kind: 'readonly', value: '界'.repeat(200), scope: 'Owner', group: 'test', help: 'Help '.repeat(200) }],
-    requestRender() {}, onChange() {}, onReorder() {}, onAction() {}, isSaving: () => false });
+    requestRender() {}, onChange() {}, onAction() {}, isSaving: () => false });
   for (const width of [0,1,8,40,80,120,180]) for (const height of [0,1,2,4,8,23,24,40]) {
     viewport = { width, height };
     const lines = view.render(width); expect(lines.length).toBeLessThanOrEqual(height);

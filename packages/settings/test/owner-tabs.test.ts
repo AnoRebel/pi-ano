@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { HUB_TABS, type HubRow } from "../src/contracts";
 import { buildHubRows, resolveHubHandoff } from "../src/providers";
 
-const snapshot = { general: { quietStartup: false, collapseChangelog: true }, appearance: null, helpers: null };
+const snapshot = { general: { quietStartup: false, collapseChangelog: true } };
 const ownerRow = (id: string, tabLabel: string): HubRow => ({
   id,
   label: tabLabel,
