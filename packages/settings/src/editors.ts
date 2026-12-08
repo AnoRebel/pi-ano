@@ -22,7 +22,11 @@ export interface FieldEditor {
 
 const clean = (text: string): string => stripTerminalSequences(text).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 const fit = (text: string, width: number): string => {
-  const clipped = truncateToWidth(text, Math.max(0, width), '…');
+  if (width <= 0) return '';
+  const known = visibleWidth(text);
+  // Text that already fits skips truncateToWidth's grapheme walk.
+  if (known <= width) return text + ' '.repeat(width - known);
+  const clipped = truncateToWidth(text, width, '…');
   return clipped + ' '.repeat(Math.max(0, width - visibleWidth(clipped)));
 };
 const key = (value: SettingsRowValue): string => (Array.isArray(value) ? value.join('\n') : String(value));
@@ -70,9 +74,14 @@ export function createPicker(options: PickerOptions): FieldEditor {
   const current = multiple ? undefined : key(options.value);
   let at: SettingsChoice | undefined = order.find((choice) => key(choice.value) === current) ?? order[0];
   let top = 0, focused = false, lastVisible: SettingsChoice[] = [];
+  // The filtered list, kept while the query and the order stay the same.
+  let memo: { query: string; order: SettingsChoice[]; list: SettingsChoice[] } | undefined;
   const visible = (): SettingsChoice[] => {
     const query = search.getValue().trim().toLocaleLowerCase();
-    return query ? order.filter((choice) => `${choice.label} ${key(choice.value)} ${choice.group ?? ''} ${choice.description ?? ''}`.toLocaleLowerCase().includes(query)) : order;
+    if (memo?.query === query && memo.order === order) return memo.list;
+    const list = query ? order.filter((choice) => `${choice.label} ${key(choice.value)} ${choice.group ?? ''} ${choice.description ?? ''}`.toLocaleLowerCase().includes(query)) : order;
+    memo = { query, order, list };
+    return list;
   };
   const step = (delta: number): void => {
     const list = visible(); if (!list.length) return;

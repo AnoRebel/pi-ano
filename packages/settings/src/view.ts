@@ -50,10 +50,14 @@ export function rowDisplay(row: HubRow): string {
 const EDITS = new Set(['toggle', 'choice', 'model', 'text', 'number', 'secret', 'list', 'action', 'handoff']);
 const labels: Record<HubTab, string> = { general: 'General', appearance: 'Appearance', ask: 'Ask', search: 'Search', automode: 'Automode', mcp: 'MCP', jobs: 'Jobs', models: 'Models', tools: 'Tools & safety', helpers: 'Helpers' };
 const icons: Record<HubTab, string> = { general: '⚙', appearance: '◈', ask: '?', search: '⌕', automode: '⚿', mcp: '⇄', jobs: '▦', models: '◇', tools: '⚒', helpers: '✧' };
-const fit = (text: string, width: number): string => {
-  const clipped = truncateToWidth(text, Math.max(0, width), '');
+/** Pads or clips to exactly `width` columns; text that already fits skips the grapheme walk of truncateToWidth. */
+const fit = (text: string, width: number, known = visibleWidth(text)): string => {
+  if (width <= 0) return '';
+  if (known <= width) return text + ' '.repeat(width - known);
+  const clipped = truncateToWidth(text, width, '');
   return clipped + ' '.repeat(Math.max(0, width - visibleWidth(clipped)));
 };
+const sliceWithWidth = (text: string, from: number, size: number) => { const cut = sliceByColumn(text, from, size); return { text: cut, width: visibleWidth(cut) }; };
 const inside = (rect: HubRect, x: number, y: number): boolean => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
 const rowLabel = (row: Item): string => row.label.replace(/^(Footer|Panel) · /, '');
 
@@ -64,7 +68,8 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
   let focused = false, editingSearch = false, details = false, hover = '', reveal = true;
   let editor: { field: FieldEditor; row: Item; tab: HubTab } | undefined;
   const notify = (text: string): void => { options.notify?.(text); };
-  let last: { key: string; layout: ReturnType<typeof computeHubLayout>; hits: Hit[]; help: HubRect; search?: HubRect } | undefined;
+  // `frame` + `lines` is the frame cache: a render whose inputs all match `frame` returns `lines` as they are.
+  let last: { key: string; layout: ReturnType<typeof computeHubLayout>; hits: Hit[]; help: HubRect; search?: HubRect; frame?: string; theme?: object; lines?: string[] } | undefined;
   const viewportKey = (): string => { const size = options.getViewport(); return `${size.width}:${size.height}`; };
   const request = (): void => { last = undefined; options.requestRender(); };
   const makeScroll = () => {
@@ -78,8 +83,8 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
   const help = () => helps.get(state.tab)!.scroll;
   const empty: Item = { id: 'empty', label: 'No matching settings', group: '', scope: 'Owner', kind: 'readonly', value: '', help: 'Try another filter. Actions remain available.' };
   const dataRows = (): Item[] => {
-    const query = state.query[state.tab].trim().toLocaleLowerCase();
-    const rows = options.getRows(state.tab).filter(row => `${row.label} ${row.group}`.toLocaleLowerCase().includes(query));
+    const query = state.query[state.tab].trim().toLocaleLowerCase(), all = options.getRows(state.tab);
+    const rows = query ? all.filter(row => `${row.label} ${row.group}`.toLocaleLowerCase().includes(query)) : all;
     return rows.length ? rows : [empty];
   };
   const actions = (): Item[] => {
@@ -94,17 +99,18 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
       ...(computeHubLayout(size.width, size.height, editingSearch).help.height ? [] : [make('details', 'Details')]), make('close', 'Close'),
     ];
   };
-  const items = (): Item[] => {
-    const all = [...dataRows(), ...actions()];
+  const collect = (rows = dataRows()) => {
+    const buttons = actions(), all = [...rows, ...buttons];
     if (!all.some(row => row.id === state.focus[state.tab])) { state.focus[state.tab] = all[0].id; reveal = true; }
-    return all;
+    return { buttons, all };
   };
+  const items = (): Item[] => collect().all;
   const selected = (): Item => {
     const all = items(), row = all.find(row => row.id === state.focus[state.tab])!;
     if (!row.action) lastSetting.set(state.tab, row);
     return row;
   };
-  const groups = (): string[] => [...new Set(dataRows().map(row => row.group).filter(Boolean))];
+  const groups = (rows = dataRows()): string[] => [...new Set(rows.map(row => row.group).filter(Boolean))];
   const switchTab = (tab: HubTab): void => {
     state.tab = tab; editor = undefined; search.setValue(state.query[tab]); editingSearch = false; search.focused = false; details = false; hover = ''; reveal = false; request();
   };
@@ -194,7 +200,7 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
         else if (inside(frame.layout.list, event.x, event.y)) { list().scrollBy(event.wheelDelta ?? 0); state.scroll[state.tab] = list().scrollTop; reveal = false; }
         else return { handled: true, render: false };
         // Pane bounds survive scrolling; row hit maps do not. Keep wheel bursts inside the hub.
-        last = { ...frame, hits: [] }; options.requestRender(); return { handled: true };
+        last = { ...frame, hits: [], frame: undefined, lines: undefined }; options.requestRender(); return { handled: true };
       }
       if (event.type === 'press' && event.button === 'left' && hit?.kind === 'search' && frame.search) {
         editingSearch = true; search.focused = focused;
@@ -215,10 +221,20 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
       return { handled: true, focus: true };
     },
     render(width) {
-      const layout = computeHubLayout(width, options.getViewport().height, editingSearch);
-      const hits: Hit[] = [], theme = options.getTheme();
+      const viewport = options.getViewport(), theme = options.getTheme();
+      const layout = computeHubLayout(width, viewport.height, editingSearch);
+      const hits: Hit[] = [];
       if (!layout.width || !layout.height) { last = undefined; return []; }
-      const all = items(), current = selected(), rows = dataRows(), sectionNames = groups();
+      const rows = dataRows();
+      // Everything the frame reads; an open editor or search input has state of its own and bypasses the cache.
+      // The key is taken again after drawing, since drawing settles focus, scroll and reveal.
+      const rowsKey = editor || editingSearch ? undefined : JSON.stringify(rows);
+      const frameKey = (): string | undefined => rowsKey === undefined ? undefined : JSON.stringify([width, viewport.width, viewport.height, theme.name, rowsKey,
+        tabs.map(tab => state.isDirty(tab)), options.isSaving(state.tab), options.canUndo?.(state.tab), options.getNotice?.(),
+        state.tab, state.focus[state.tab], state.query[state.tab], state.scroll[state.tab], help().scrollTop, lastSetting.get(state.tab)?.id, details, hover, focused, reveal]);
+      if (rowsKey !== undefined && last?.lines && last.theme === theme && last.frame === frameKey()) return last.lines.slice();
+      const { buttons, all } = collect(rows), current = all.find(row => row.id === state.focus[state.tab])!, sectionNames = groups(rows);
+      if (!current.action) lastSetting.set(state.tab, current);
       const target = current.action ? lastSetting.get(state.tab) ?? current : current;
       const activeGroup = target.group;
       const bodyItems = layout.footerRows ? rows : all;
@@ -227,29 +243,38 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
       // Each line is a list of non-overlapping column spans; a later put trims what it covers.
       // Slicing only happens on overlap, so a frame costs one pass per span instead of two per put.
       const spans: { x: number; end: number; text: string }[][] = Array.from({ length: layout.height }, () => []);
+      // A line is exact when every span is exactly as wide as its columns; only a line with a wide
+      // character cut at a span edge needs the final fit.
+      const loose: boolean[] = [];
       const addHit = (hit: Hit): void => { if (hit.width > 0 && hit.height > 0) hits.push(hit); };
-      const put = (x: number, y: number, text: string, size = visibleWidth(text)): void => {
+      const put = (x: number, y: number, text: string, size?: number): void => {
         if (y < 0 || y >= layout.height || x < 0 || x >= layout.width) return;
-        size = Math.min(size, layout.width - x);
+        const known = visibleWidth(text);
+        size = Math.min(size ?? known, layout.width - x);
         if (size <= 0) return;
-        const end = x + size, kept: { x: number; end: number; text: string }[] = [];
-        for (const span of spans[y]) {
-          if (span.end <= x || span.x >= end) { kept.push(span); continue; }
-          if (span.x < x) kept.push({ x: span.x, end: x, text: sliceByColumn(span.text, 0, x - span.x) });
-          if (span.end > end) kept.push({ x: end, end: span.end, text: sliceByColumn(span.text, end - span.x, span.end - end) });
+        const end = x + size, line = spans[y];
+        let kept = line;
+        if (line.some(span => span.x < end && span.end > x)) {
+          kept = [];
+          for (const span of line) {
+            if (span.end <= x || span.x >= end) { kept.push(span); continue; }
+            if (span.x < x) { const cut = sliceWithWidth(span.text, 0, x - span.x); if (cut.width !== x - span.x) loose[y] = true; kept.push({ x: span.x, end: x, text: cut.text }); }
+            if (span.end > end) { const cut = sliceWithWidth(span.text, end - span.x, span.end - end); if (cut.width !== span.end - end) loose[y] = true; kept.push({ x: end, end: span.end, text: cut.text }); }
+          }
+          spans[y] = kept;
         }
-        kept.push({ x, end, text: fit(text, size) });
-        spans[y] = kept;
+        kept.push({ x, end, text: known === size ? text : fit(text, size, known) });
       };
       const compose = (line: { x: number; end: number; text: string }[]): string => {
         let text = '', column = 0;
-        for (const span of [...line].sort((a, b) => a.x - b.x)) { text += ' '.repeat(Math.max(0, span.x - column)) + span.text; column = span.end; }
+        for (const span of line.sort((a, b) => a.x - b.x)) { text += ' '.repeat(Math.max(0, span.x - column)) + span.text; column = span.end; }
         return text + ' '.repeat(Math.max(0, layout.width - column));
       };
       const border = (y: number, left: string, right: string): void => put(0, y, theme.fg('border', left + '─'.repeat(layout.width - 2) + right));
       const highlight = (text: string): string => theme.bg?.('selectedBg', text) ?? text;
       if (layout.framed) {
-        for (let y = 1; y < layout.height - 1; y++) { put(0, y, theme.fg('border', '│')); put(layout.width - 1, y, theme.fg('border', '│')); }
+        const bar = theme.fg('border', '│');
+        for (let y = 1; y < layout.height - 1; y++) { put(0, y, bar); put(layout.width - 1, y, bar); }
         border(0, '┌', '┐'); put(2, 0, theme.bold(theme.fg('accent', ' Settings ')), Math.min(10, layout.width - 4));
         border(2, '├', '┤'); border(layout.height - 1, '└', '┘'); border(layout.height - 3, '├', '┤');
       }
@@ -284,8 +309,9 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
       }
       if (!details && layout.sidebar.width) {
         const offset = Math.max(0, sectionNames.indexOf(activeGroup) - layout.sidebar.height + 1);
+        const bar = theme.fg('border', '│');
         for (let y = 0; y < layout.sidebar.height; y++) {
-          put(layout.sidebar.x + layout.sidebar.width, layout.sidebar.y + y, theme.fg('border', '│'));
+          put(layout.sidebar.x + layout.sidebar.width, layout.sidebar.y + y, bar);
           const group = sectionNames[offset + y]; if (!group) continue;
           put(layout.sidebar.x, layout.sidebar.y + y, group === activeGroup ? theme.bold(theme.fg('accent', fit(group, layout.sidebar.width - 1))) : theme.fg('muted', fit(group, layout.sidebar.width - 1)));
           addHit({ kind: 'section', group, x: layout.sidebar.x, y: layout.sidebar.y + y, width: layout.sidebar.width, height: 1 });
@@ -356,7 +382,7 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
       const renderedHelp = help().render(helpRect.width);
       for (let y = 0; y < helpRect.height; y++) put(helpRect.x, helpRect.y + y, renderedHelp[help().scrollTop + y] ?? '', helpRect.width);
       if (layout.footerRows) {
-        const buttons = actions(), y = layout.framed ? layout.height - 4 : layout.height - 1;
+        const y = layout.framed ? layout.height - 4 : layout.height - 1;
         const buttonText = (button: Item): string => `[${button.id === current.id ? '› ' : ''}${button.label}]`;
         const buttonStyle = (button: Item, text: string): string => button.unavailable ? theme.fg('muted', text) : button.id === current.id ? theme.bold(theme.fg('accent', text)) : theme.fg('text', text);
         const total = visibleWidth(buttons.map(buttonText).join('  '));
@@ -378,8 +404,9 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
           const notice = options.getNotice?.(); if (notice) put(layout.inset, layout.footerY, notice, innerWidth);
         } else if (layout.footerRows === 2) put(0, layout.footerY, options.getNotice?.() || theme.fg('muted', editor ? editor.field.keys : `${labels[state.tab]} · ${status} · Tab categories / search ↑↓ rows`), layout.width);
       }
-      last = { key: viewportKey(), layout, hits, help: helpRect, search: searchRect };
-      return spans.map(line => fit(compose(line), layout.width));
+      const output = spans.map((line, y) => loose[y] ? fit(compose(line), layout.width) : compose(line));
+      last = { key: viewportKey(), layout, hits, help: helpRect, search: searchRect, frame: frameKey(), theme, lines: output };
+      return output.slice();
     },
   };
 }
