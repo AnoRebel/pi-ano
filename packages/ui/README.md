@@ -24,22 +24,44 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Command | `/ui` | Prints the current settings. `/ui side left\|right`, `/ui width 15-40`, `/ui mode auto\|full\|focused\|wide`, `/ui palette <name>`, `/ui pane widget\|column` change and save them. `/ui panel <name>` expands or collapses one sidebar panel for the session; TODOS, SUBAGENTS and DIAGNOSTICS start expanded. |
 | Sidebar | `pane: "column"` (default) | Split column on the configured side, `width`% of the terminal (`wide` mode uses 40%). |
 | Sidebar | `pane: "widget"` | The same panels stacked above the composer. |
-| Status | `pi-ano` key and `pi-ano-status` widget | Activity line (running tools, agent state), with `/settings-hub · /ui` on the right. |
-| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, mount, theme palette; dialog placement (read-only). Changes apply immediately. |
+| Status | `pi-ano` key and `pi-ano-status` widget | Activity line (running tools, agent state, tokens/sec while a reply streams, the running MCP server and tool), with `/settings-hub · /ui` on the right. |
+| Tool cards | `read`, `edit`, `write` | Edits and writes show a syntax-highlighted diff (split view from 100 columns, unified below); consecutive reads collapse into one `read N files` card that expands to the list. |
+| Composer | `[image-N]` tokens | A pasted or dropped image path becomes `[image-N]`; it deletes as one unit; with the caret on it the sidebar shows the image's name, type, size and folder; on submit the image is attached. |
+| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, mount, theme palette; tool cards, image tokens, token rate, MCP activity (all on by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
 
 Layout modes: `full` is the default; `focused` drops the sidebar and keeps only the status line;
 `wide` widens the sidebar to 40%; `auto` picks `focused` below 100 columns, `wide` from 240 columns,
 and `full` in between.
 
 Palettes: `system` (follows the Pi theme), `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`,
-`black-metal`. Palettes recolor pi-ano's own surfaces only.
+`black-metal`. Palettes recolor pi-ano's own surfaces only, including the diff cards (their syntax
+colors use the matching Shiki theme; `system` uses GitHub dark or light).
+
+### Tool cards add no context
+
+The cards are installed with Pi's `registerToolRenderer` (Pi 1.8+): only how Pi's `read`, `edit`
+and `write` rows are drawn changes. No tool is re-registered, so names, descriptions, parameters,
+prompt text and `execute` stay Pi's, and an extension that overrides one of these tools keeps its
+own definition. A test loads a real Pi session with and without the UI and compares the system
+prompt and tool schemas byte for byte. Bash keeps Pi's own card. On hosts without
+`registerToolRenderer` the cards are off and Pi's cards are shown.
+
+The write diff compares against a snapshot read in the `tool_call` hook just before the write
+runs (regular files up to 256 KiB). Writes from before the session was loaded, and very large or
+binary files, show Pi's plain result. Cards are rendered at the width Pi gives the transcript,
+which is the main column when the sidebar is split beside it. Syntax highlighting loads lazily on
+the first diff and repaints once; a card is reused until its patch, width, expansion or palette
+changes.
 
 ## Configuration
 
 `~/.pi/agent/pi-ano/ui.json` (`PI_CODING_AGENT_DIR` replaces `~/.pi/agent`):
 
 ```json
-{ "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "pane": "column" }
+{
+  "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "pane": "column",
+  "toolCards": true, "imageTokens": true, "tokenRate": true, "mcpActivity": true
+}
 ```
 
 These are the defaults. A file that fails to parse is ignored with one warning, and the defaults are used.
@@ -61,9 +83,13 @@ Dialog placement is read from `~/.pi/agent/pi-ano/dialogs.json` (see
 - **Settings.** Registers the Appearance tab with
   [`@anorebel/pi-ano-settings`](https://github.com/AnoRebel/pi-ano/tree/main/packages/settings#readme) when the hub is loaded.
 
-The library also exports transcript grouping, diff cards, media tokens, an input action
-registry, a narrow-screen drawer and a subagent RPC client; the extension itself does not mount
-them.
+The library also exports the card renderers (`DiffView`, `ReadGrouper`, `createDiffTools`), the
+image-token helpers, a narrow-screen drawer and a subagent RPC client. The drawer and subagent
+client are not mounted by the extension.
+
+Limits: the image peek is text (name, type, pixel size, folder), not an inline picture; the token
+rate is estimated from streamed text length (4 characters per token); MCP activity names the
+server from Pi's MCP tool namespace, or from an `mcp__<server>__<tool>` name.
 
 See the [module map](https://github.com/AnoRebel/pi-ano/blob/main/docs/modules.md#anorebelpi-ano-ui--terminal-interface)
 and [UI merge map](https://github.com/AnoRebel/pi-ano/blob/main/docs/ui-merge-map.md).

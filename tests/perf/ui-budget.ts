@@ -3,16 +3,20 @@
  * Measures the UI's hot paths on the current runtime; the Pi-Bolt non-JIT run
  * is recorded in docs/verification.md.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createPanelStack, PANEL_ORDER } from "../../packages/ui/src/panels/stack";
-import { createTranscript } from "../../packages/ui/src/transcript/group";
+import { DiffView } from "../../packages/ui/src/transcript/diff-view";
+import { diffAppearance } from "../../packages/ui/src/transcript/diff-config";
+import type { DiffHighlighter } from "../../packages/ui/src/transcript/diff-highlight";
+import { ReadGrouper, readCallText, readItemFromArgs } from "../../packages/ui/src/transcript/read-group";
 import { mountPane } from "../../packages/ui/src/pane/adapter";
 import { contextPanel, todosPanel, subagentsPanel } from "../../packages/ui/src/panels/data";
 
 const BUDGET_MS = 12;
 const SAMPLE_ITERATIONS = 200;
 const SESSION_CALLS = 3000;
+const PATCH_LINES = 400;
 
 const percentile = (values: number[], p: number): number => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -30,13 +34,27 @@ const measure = (label: string, run: () => void): { label: string; p95: number }
   return { label, p95: Number(percentile(samples, 95).toFixed(3)) };
 };
 
-const transcript = createTranscript();
-for (let index = 0; index < SESSION_CALLS; index += 1) {
-  transcript.start({ id: `c${index}`, name: index % 7 === 0 ? "bash" : "read" });
-  transcript.finish(`c${index}`, { status: index % 41 === 0 ? "failed" : "done", durationMs: 120, exitCode: index % 41 === 0 ? 1 : undefined, errorLine: index % 41 === 0 ? "test failed" : undefined });
-  if (index % 4 === 0) transcript.breakGroup();
+// A 400-line edit: half changed lines, half context, in 20-line hunks.
+const patchLines = ["--- before", "+++ after"];
+for (let hunk = 0; hunk < PATCH_LINES / 20; hunk += 1) {
+  patchLines.push(`@@ -${hunk * 30 + 1},15 +${hunk * 30 + 1},15 @@`);
+  for (let row = 0; row < 5; row += 1) patchLines.push(` const keep${hunk}_${row} = ${row};`);
+  for (let row = 0; row < 5; row += 1) patchLines.push(`-const value${hunk}_${row} = "old ${row}";`);
+  for (let row = 0; row < 5; row += 1) patchLines.push(`+const value${hunk}_${row} = "new ${row}";`);
+  for (let row = 0; row < 5; row += 1) patchLines.push(` const tail${hunk}_${row} = ${row};`);
 }
-transcript.toggle(transcript.groups()[transcript.groups().length - 1]!.id);
+const patch = `${patchLines.join("\n")}\n`;
+// Highlighting is async and lands in a later frame; the pending stub keeps Shiki out of the timing.
+const highlighter = { tokens: () => new Promise(() => {}), repaint: async () => {} } as unknown as DiffHighlighter;
+const appearance = diffAppearance("catppuccin-mocha");
+const cachedDiff = new DiffView(patch, "src/file.ts", "edit", true, appearance, highlighter, () => {});
+
+// A session of reads in runs of 1–7, broken by other tools.
+const reads = new ReadGrouper();
+for (let index = 0; index < SESSION_CALLS; index += 1) {
+  if (index % 7 === 0) reads.seeOther();
+  reads.seeRead(readItemFromArgs(`r${index}`, { path: `src/file${index}.ts`, offset: 1, limit: 40 }));
+}
 
 const stack = createPanelStack({ maxBodyRows: 6 });
 for (const panel of PANEL_ORDER) stack.toggle(panel);
@@ -54,7 +72,11 @@ const fakeTui = {
 const pane = mountPane(fakeTui, (width) => stack.render(panelData, width), { width: 40, side: "right" });
 
 const results = [
-  measure("transcript.render(200)", () => transcript.render(200)),
+  measure("diff card, cold (parse + render 200)", () => new DiffView(patch, "src/file.ts", "edit", false, appearance, highlighter, () => {}).render(200)),
+  measure("diff card, cached render(200)", () => cachedDiff.render(200)),
+  measure(`read groups, ${SESSION_CALLS} labels`, () => {
+    for (let index = 0; index < SESSION_CALLS; index += 1) readCallText(reads.groupFor(`r${index}`), readItemFromArgs(`r${index}`, {}));
+  }),
   measure("panels.render(40)", () => stack.render(panelData, 40)),
   measure("pane.render(200)", () => fakeTui.render(200)),
 ];
@@ -62,24 +84,27 @@ const results = [
 pane.dispose();
 
 const failed = results.filter((result) => result.p95 > BUDGET_MS);
+// Only the measured block is generated; the rest of docs/performance.md is hand-written.
+const START = "<!-- perf:start -->";
+const END = "<!-- perf:end -->";
 const lines = [
-  "# Performance",
-  "",
-  "Render budget for the UI hot paths. Budget: **p95 ≤ 12 ms** per render; idle CPU must stay ~0 (no timers).",
-  "",
   "| Path | p95 (ms) |",
   "|---|---:|",
   ...results.map((result) => `| \`${result.label}\` | ${result.p95} |`),
   "",
-  `Fixture: ${SESSION_CALLS} transcript calls in ${transcript.groups().length} groups, 9 panels expanded, 200×50 terminal, ${SAMPLE_ITERATIONS} samples.`,
-  "",
-  "Run: `bun run perf`.",
-  "",
+  `Fixture: a ${PATCH_LINES}-line edit diff (split view at 200 columns), ${SESSION_CALLS} grouped reads, 9 panels expanded, 200×50 terminal, ${SAMPLE_ITERATIONS} samples.`,
 ];
-// CI only checks the budget; `bun run perf:doc` records the numbers in the docs
+// CI only checks the budget; `bun run perf:doc` records the numbers between the markers
 if (process.argv.includes("--write")) {
-  mkdirSync("docs", { recursive: true });
-  writeFileSync(join("docs", "performance.md"), lines.join("\n"));
+  const path = join("docs", "performance.md");
+  const doc = readFileSync(path, "utf8");
+  const from = doc.indexOf(START);
+  const to = doc.indexOf(END);
+  if (from < 0 || to < from) {
+    console.error(`${path}: missing ${START} … ${END} markers`);
+    process.exit(1);
+  }
+  writeFileSync(path, `${doc.slice(0, from + START.length)}\n${lines.join("\n")}\n${doc.slice(to)}`);
 }
 
 for (const line of lines) console.log(line);

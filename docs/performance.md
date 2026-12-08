@@ -2,13 +2,20 @@
 
 Render budget for the UI hot paths, and what pi-ano adds to the model context ([Context cost](#context-cost)). Budget: **p95 ≤ 12 ms** per render; idle CPU must stay ~0 (no timers).
 
+<!-- perf:start -->
 | Path | p95 (ms) |
 |---|---:|
-| `transcript.render(200)` | 0.484 |
-| `panels.render(40)` | 0.496 |
-| `pane.render(200)` | 0.872 |
+| `diff card, cold (parse + render 200)` | 2.674 |
+| `diff card, cached render(200)` | 0.001 |
+| `read groups, 3000 labels` | 2.229 |
+| `panels.render(40)` | 0.815 |
+| `pane.render(200)` | 1.844 |
 
-Fixture: 3000 transcript calls in 751 groups, 9 panels expanded, 200×50 terminal, 200 samples.
+Fixture: a 400-line edit diff (split view at 200 columns), 3000 grouped reads, 9 panels expanded, 200×50 terminal, 200 samples.
+<!-- perf:end -->
+
+Recorded on a loaded machine; the cold diff card is paid once per tool result, after which Pi
+reuses the cached card. Syntax highlighting runs asynchronously and is not in these numbers.
 
 Run: `bun run perf`.
 
@@ -24,6 +31,10 @@ registered tool's name, description and input schema (about 3.5 characters per t
 | `search` | search | ~190 |
 | **Total** | | **~650** |
 
+- **Tool cards add nothing.** The UI draws Pi's `read`, `edit` and `write` through Pi's
+  `registerToolRenderer` and registers no tools; `packages/ui/test/context-cost.test.ts` loads a
+  real Pi session with and without the UI and checks the system prompt and tool schemas are
+  identical and that no extension tool replaces Pi's.
 - **No system prompt changes.** No package edits the system prompt or injects hidden context
   messages. The sidebar, panels, footer, dialogs, settings hub and automode decisions run in the
   terminal only and never reach the model.
