@@ -53,21 +53,26 @@ Every package, its files and what each file owns. Behaviour lives in the specs u
 
 | File | Responsibility |
 |---|---|
-| `src/extension.ts` | mounts panels/status; live `/ui` changes; owner; kill switch |
+| `src/extension.ts` | mounts panels/status; live `/ui` changes; owner; kill switch; token rate, MCP activity and image tokens wiring |
 | `src/host.ts` | pane-or-widget strategy, opaque widget refresh, status fallback |
-| `src/config.ts` | `ui.json`: side, width, mode, palette, pane |
+| `src/config.ts` | `ui.json`: side, width, mode, palette, pane, feature toggles |
 | `src/pane/adapter.ts` | render composition, column reserve, restore, foreign-patch guard |
 | `src/pane/lease.ts` | persistent sidebar: fullscreen `setLayoutRoot(HStack)` split, overlay fallback |
-| `src/surfaces/registry.ts` | one owner per surface, conflicts, disable-to-native |
 | `src/panels/stack.ts` | panel frames, collapse/scroll, wrapping, theme |
 | `src/panels/data.ts` | context, todos, workspace, usage, subagents, tools, alerts, diagnostics |
 | `src/panels/registry.ts` | panel contribution event bus; the UI listens from load time and uses registered `todos`/`subagents`/`diagnostics` panels (diagnostics shows only when registered) |
 | `src/status.ts` | activity state machine, activity line, permission badge |
-| `src/transcript/group.ts` | grouped tool calls, failures, long output, scroll preservation |
-| `src/transcript/diff.ts` | diff parsing and bounded preview cards |
+| `src/transcript/tools.ts` | read/edit/write cards: Pi's tool definitions with only the renderers replaced; write snapshots |
+| `src/transcript/read-group.ts` | consecutive-read grouping, session replay |
+| `src/transcript/diff-view.ts` | diff card: unified/split rows, word emphasis, render cache |
+| `src/transcript/diff-highlight.ts` | lazy shared Shiki highlighter, batched repaint |
+| `src/transcript/diff-config.ts` | diff colors from the palette, control-character escaping, size limits |
 | `src/theme/palettes.ts` | system + Catppuccin/Tokyo/Black Metal palettes, picker |
-| `src/media.ts` | image tokens, previews, open/copy actions |
-| `src/input/actions.ts` | action registry, key conflicts, focus lease with priority |
+| `src/input/image-tokens.ts` | `[image-N]` editor patch (instance-only), sidebar peek, submit transform |
+| `src/input/placeholders.ts` | image path detection, token numbering, attachments |
+| `src/input/atomic-delete.ts` | token-as-one-unit delete and caret snapping |
+| `src/token-rate.ts` | streaming tokens/sec estimate |
+| `src/mcp-activity.ts` | running MCP server/tool label |
 | `src/modes.ts` | full/focused/wide resolution and the narrow-screen drawer |
 | `src/subagents/index.ts` | fleet parse, RPC client (status/steer/resume/interrupt/stop), drill-in state |
 | `src/settings.ts` | Appearance owner rows and writes |

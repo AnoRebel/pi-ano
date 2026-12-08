@@ -242,6 +242,8 @@ export function conditionalSlot(target: Component, show: () => boolean): Compone
     render: (width) => (show() ? [...target.render(width)] : []),
     invalidate: () => target.invalidate?.(),
     handleMouse: (event) => (show() ? target.handleMouse?.(event) : undefined),
+    // lets tree walkers (the image-token editor lookup) see through the slot
+    target,
   } as Component;
 }
 

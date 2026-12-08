@@ -12,6 +12,10 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { truncateWithMarker } from "@anorebel/pi-ano-shared";
 import { createUiOwner } from "./settings.js";
 import { resolveTheme } from "./theme/palettes.js";
+import { installToolCards } from "./transcript/tools.js";
+import { createImageTokens, type ImageTokens } from "./input/image-tokens.js";
+import { estimateAssistantTokens, TokenRateTracker } from "./token-rate.js";
+import { McpActivity, mcpServer } from "./mcp-activity.js";
 
 const USAGE = "Use /ui side left|right · /ui width 15-40 · /ui mode auto|full|focused|wide · /ui palette <name> · /ui pane widget|column · /ui panel <name>";
 
@@ -62,6 +66,8 @@ export default function ui(pi: ExtensionAPI): void {
     }
   };
   let config = readConfig();
+  // Tools register at load, so this toggle takes effect on /reload. The cards change rendering only.
+  if (!disabled && config.toolCards && typeof pi.registerTool === "function") installToolCards(pi, () => config.palette);
   let owner: RegisteredOwner | undefined;
   let host: UiHost | undefined;
   let refresh: (() => void) | undefined;
@@ -78,6 +84,26 @@ export default function ui(pi: ExtensionAPI): void {
   const expanded = new Set<PanelId>(LIST_PANELS);
   let stack: ReturnType<typeof createPanelStack> | undefined;
   const timers = new Set<ReturnType<typeof setTimeout>>();
+  const tokenRate = new TokenRateTracker();
+  const mcp = new McpActivity();
+  let images: ImageTokens | undefined;
+  /** Live TUI, captured from the status widget factory; used for the editor lookup and repaints. */
+  let tui: { requestRender(): void } | undefined;
+  // Bumped whenever sidebar data may have changed; the sidebar reuses its rows until then.
+  let version = 0;
+  let lastStatus = "";
+  let refreshStatus: (() => void) | undefined;
+  let stopInput: (() => void) | undefined;
+
+  /** Activity plus the optional token rate and MCP call, cut to `width`. */
+  const statusLine = (snapshot: ReturnType<ReturnType<typeof createActivity>["snapshot"]>, width: number): string => {
+    const parts = [renderActivity(snapshot, Number.MAX_SAFE_INTEGER)];
+    const rate = config.tokenRate && snapshot.state !== "ready" ? tokenRate.rate() : 0;
+    if (rate >= 1) parts.push(`${Math.round(rate)} tok/s`);
+    const call = config.mcpActivity ? mcp.label() : "";
+    if (call) parts.push(call);
+    return truncateWithMarker(parts.join(" · "), Math.max(0, width));
+  };
 
   const start = (ctx: ExtensionContext): void => {
     lastCtx = ctx;
@@ -88,6 +114,11 @@ export default function ui(pi: ExtensionAPI): void {
     host = undefined;
     const model = createActivity();
     activity = model;
+    images?.dispose();
+    images = config.imageTokens && ctx.mode === "tui" ? createImageTokens(() => {
+      version++;
+      host?.refresh();
+    }) : undefined;
     const panelStack = createPanelStack({ panels: PANEL_ORDER, expanded: [...expanded], theme: resolveTheme(ctx.ui.theme, config.palette) });
     const data = (width = terminalColumns()) => {
       const usage = typeof ctx.getContextUsage === "function" ? ctx.getContextUsage() : undefined;
@@ -102,7 +133,7 @@ export default function ui(pi: ExtensionAPI): void {
       const diagnostics = contributed("diagnostics");
       panelStack.setVisible("diagnostics", diagnostics !== undefined);
       return {
-        activity: { summary: renderActivity(model.snapshot(), width), lines: [renderActivity(model.snapshot(), width)] },
+        activity: { summary: statusLine(model.snapshot(), width), lines: [statusLine(model.snapshot(), width)] },
         context: contextPanel(percent, used, total),
         todos: contributed("todos") ?? todosPanel([]),
         subagents: contributed("subagents") ?? subagentsPanel([]),
@@ -112,12 +143,24 @@ export default function ui(pi: ExtensionAPI): void {
       };
     };
     stack = panelStack;
-    const sidebar = (width: number) => panelStack.render(data(width), width);
+    // Render-cache: scroll and streaming frames reuse the rows until data changes (`version`).
+    let cache: { key: string; lines: string[] } | undefined;
+    const sidebar = (width: number): string[] => {
+      const key = `${width}:${version}`;
+      if (cache?.key === key) return cache.lines;
+      const peek = images?.peek();
+      const lines = [
+        ...(peek ? [truncateWithMarker("IMAGE", width), ...peek.lines(width), ""] : []),
+        ...panelStack.render(data(width), width),
+      ];
+      cache = { key, lines };
+      return lines;
+    };
     const columns = process.stdout.columns ?? 120;
     const mode = resolveMode({ columns, configured: config.mode });
     const percent = mode === "wide" ? 40 : config.width;
     if (mode === "focused") {
-      ctx.ui.setStatus?.("pi-ano", renderActivity(model.snapshot(), terminalColumns()));
+      ctx.ui.setStatus?.("pi-ano", statusLine(model.snapshot(), terminalColumns()));
       host = { mode: "none", refresh: () => {}, dispose: () => ctx.ui.setStatus?.("pi-ano", undefined) };
     } else if (config.pane === "column" && typeof ctx.ui.custom === "function") {
       // Defer the persistent overlay by one tick so session_start can finish even on
@@ -127,7 +170,7 @@ export default function ui(pi: ExtensionAPI): void {
         if (lastCtx !== ctx) return;
         try {
           const lease = mountColumnLease({ ui: ctx.ui, side: config.side, percent, sidebar });
-          ctx.ui.setStatus?.("pi-ano", renderActivity(model.snapshot(), terminalColumns()));
+          ctx.ui.setStatus?.("pi-ano", statusLine(model.snapshot(), terminalColumns()));
           host = { mode: "pane", refresh: lease.refresh, dispose: () => lease.dispose() };
         } catch {
           host = { mode: "none", refresh: () => {}, dispose: () => {} };
@@ -142,27 +185,49 @@ export default function ui(pi: ExtensionAPI): void {
           side: config.side,
           width: percent,
           sidebar,
-          status: () => renderActivity(model.snapshot(), terminalColumns()),
+          status: () => statusLine(model.snapshot(), terminalColumns()),
         },
       );
     }
     const drawStatus = (): void => {
-      ctx.ui.setWidget?.("pi-ano-status", () => ({
-        render: (width: number) => {
-          const safe = Math.max(1, width);
-          const left = renderActivity(model.snapshot(), safe);
-          const right = "/settings-hub · /ui";
-          const gap = safe - visibleWidth(left) - visibleWidth(right);
-          return [gap >= 1 ? `${left}${" ".repeat(gap)}${right}` : truncateWithMarker(`${left} · ${right}`, safe)];
-        },
-        invalidate() {},
+      ctx.ui.setWidget?.("pi-ano-status", ((nextTui: unknown) => {
+        if (nextTui && typeof (nextTui as { requestRender?: unknown }).requestRender === "function") tui = nextTui as typeof tui;
+        return {
+          render: (width: number) => {
+            const safe = Math.max(1, width);
+            const left = statusLine(model.snapshot(), safe);
+            const right = "/settings-hub · /ui";
+            const gap = safe - visibleWidth(left) - visibleWidth(right);
+            return [gap >= 1 ? `${left}${" ".repeat(gap)}${right}` : truncateWithMarker(`${left} · ${right}`, safe)];
+          },
+          invalidate() {},
+        };
       }) as never);
     };
     drawStatus();
+    // The editor can be swapped at any time (dialogs, other extensions): re-find it on input.
+    stopInput?.();
+    stopInput = images && typeof ctx.ui.onTerminalInput === "function"
+      ? ctx.ui.onTerminalInput(() => {
+          images?.sync(tui);
+          return undefined;
+        })
+      : undefined;
     refresh = () => {
+      version++;
       host?.refresh();
       drawStatus();
-      ctx.ui.setStatus?.("pi-ano", renderActivity(model.snapshot(), terminalColumns()));
+      lastStatus = statusLine(model.snapshot(), terminalColumns());
+      ctx.ui.setStatus?.("pi-ano", lastStatus);
+    };
+    // Streaming path: repaint only when the visible status text changes.
+    refreshStatus = () => {
+      const next = statusLine(model.snapshot(), terminalColumns());
+      if (next === lastStatus) return;
+      lastStatus = next;
+      version++;
+      ctx.ui.setStatus?.("pi-ano", next);
+      tui?.requestRender();
     };
   };
 
@@ -189,11 +254,17 @@ export default function ui(pi: ExtensionAPI): void {
   });
 
   pi.on("tool_execution_start", (event) => {
-    activity?.onToolStart((event as { toolCallId?: string }).toolCallId ?? "tool");
+    const id = (event as { toolCallId?: string }).toolCallId ?? "tool";
+    activity?.onToolStart(id);
+    const name = (event as { toolName?: string }).toolName ?? "";
+    const server = name ? mcpServer(name, () => pi.getAllTools?.() ?? []) : undefined;
+    if (server) mcp.start(id, name, server);
     refresh?.();
   });
   pi.on("tool_execution_end", (event) => {
-    activity?.onToolEnd((event as { toolCallId?: string }).toolCallId ?? "tool");
+    const id = (event as { toolCallId?: string }).toolCallId ?? "tool";
+    activity?.onToolEnd(id);
+    mcp.end(id);
     refresh?.();
   });
   pi.on("agent_start", () => {
@@ -202,7 +273,27 @@ export default function ui(pi: ExtensionAPI): void {
   });
   pi.on("agent_settled", () => {
     activity?.onSettled();
+    mcp.reset();
     refresh?.();
+  });
+  pi.on("message_start", (event) => {
+    if (event.message?.role === "assistant") tokenRate.startMessage();
+  });
+  pi.on("message_update", (event) => {
+    if (event.message?.role !== "assistant") return;
+    tokenRate.observePartial(estimateAssistantTokens(event.message as Parameters<typeof estimateAssistantTokens>[0]));
+    refreshStatus?.();
+  });
+  pi.on("message_end", (event) => {
+    if (event.message?.role !== "assistant") return;
+    tokenRate.endMessage();
+    // context usage moves once a message lands
+    refresh?.();
+  });
+  pi.on("input", (event, ctx) => {
+    if (!images || ctx.mode !== "tui" || !config.imageTokens) return { action: "continue" as const };
+    const result = images.transform(event.text, event.images ?? []);
+    return result ? { action: "transform" as const, text: result.text, images: result.images } : { action: "continue" as const };
   });
 
   pi.on("session_shutdown", (_event, ctx) => {
@@ -213,6 +304,14 @@ export default function ui(pi: ExtensionAPI): void {
     host?.dispose();
     host = undefined;
     refresh = undefined;
+    refreshStatus = undefined;
+    stopInput?.();
+    stopInput = undefined;
+    images?.dispose();
+    images = undefined;
+    tokenRate.dispose();
+    mcp.reset();
+    tui = undefined;
     activity = undefined;
     ctx.ui.setWidget?.("pi-ano-status", undefined);
   });

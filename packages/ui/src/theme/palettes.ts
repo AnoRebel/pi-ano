@@ -23,6 +23,7 @@ const PALETTES: Palette[] = [
       border: "#3b4261",
       selectedBg: "#292e42",
       text: "#c0caf5",
+      bg: "#1e1e2e",
     },
   },
   {
@@ -38,6 +39,7 @@ const PALETTES: Palette[] = [
       border: "#bcc0cc",
       selectedBg: "#ccd0da",
       text: "#4c4f69",
+      bg: "#eff1f5",
     },
   },
   {
@@ -53,18 +55,24 @@ const PALETTES: Palette[] = [
       border: "#2f3549",
       selectedBg: "#283457",
       text: "#c0caf5",
+      bg: "#1a1b26",
     },
   },
   {
     id: "black-metal",
     name: "Black Metal",
     dark: true,
-    colors: { accent: "#c7c7c7", success: "#8f8f8f", warning: "#bdbdbd", error: "#e0e0e0", muted: "#6f6f6f", border: "#2a2a2a", selectedBg: "#1c1c1c", text: "#d7d7d7" },
+    colors: { accent: "#c7c7c7", success: "#8f8f8f", warning: "#bdbdbd", error: "#e0e0e0", muted: "#6f6f6f", border: "#2a2a2a", selectedBg: "#1c1c1c", text: "#d7d7d7", bg: "#0a0a0a" },
   },
 ];
 
 export function listPalettes(): { id: string; name: string; dark: boolean }[] {
   return [{ id: "system", name: "System default", dark: false }, ...PALETTES.map(({ id, name, dark }) => ({ id, name, dark }))];
+}
+
+/** A palette's role colors (hex), or undefined for `system` and unknown ids. */
+export function paletteColors(id: string): Readonly<Record<string, string>> | undefined {
+  return PALETTES.find((palette) => palette.id === id)?.colors;
 }
 
 export function paletteColor(id: string, role: string): string | undefined {

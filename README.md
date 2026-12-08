@@ -46,7 +46,7 @@ See [docs/installation.md](docs/installation.md); coming from other Pi extension
 | `@anorebel/pi-ano` | `pi-ano` CLI: install, doctor, settings migration, revert |
 | `@anorebel/pi-ano-shared` | config store, overflow/ANSI primitives, host probe, display model, dialog placement, settings-owner contract |
 | `@anorebel/pi-ano-settings` | settings hub UI + owner registry + native Models/Tools/MCP/Jobs owners |
-| `@anorebel/pi-ano-ui` | pane/sidebar, surfaces, panels, status row, transcript, themes, media, actions, modes, subagent view, dialog host |
+| `@anorebel/pi-ano-ui` | pane/sidebar, panels, status row (token rate, MCP activity), tool cards (diffs, grouped reads), image tokens, themes, modes, subagent view, dialog host |
 | `@anorebel/pi-ano-ask` | `ask_user`, legacy `ask_user_question`, forms and queue |
 | `@anorebel/pi-ano-automode` | rule gate, protected paths, classifier, approval dialog, relay, audit |
 | `@anorebel/pi-ano-search` | `search` tool: web, code, URL reader, cache, ranking |
