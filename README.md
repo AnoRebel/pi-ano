@@ -113,6 +113,10 @@ Releasing: see [.changeset/README.md](.changeset/README.md).
 - [UI merge map](docs/ui-merge-map.md), [Verification](docs/verification.md), [Performance](docs/performance.md)
 - [Ask](docs/ask.md), [Automode](docs/automode.md), [Search](docs/search.md)
 
+## Security
+
+Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
+
 ## License
 
 MIT, see [LICENSE](LICENSE). `@anorebel/pi-ano-prompt-stash` keeps its upstream MIT notice
