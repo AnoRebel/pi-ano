@@ -85,12 +85,17 @@ Every package, its files and what each file owns. Behaviour lives in the specs u
 |---|---|
 | `src/types.ts` | question/answer/form types |
 | `src/core.ts` | UI-free form state: choose, custom text, notes, skip, submit, cancel |
-| `src/queue.ts` | exactly-once queue: defer, resume, expire |
 | `src/legacy.ts` | legacy schema, validation order, exact envelope and error strings |
 | `src/tool.ts` | rich runner: statuses, background, timeout/fallback, delivery text |
 | `src/form.ts` | TUI form: tabs, options, custom/notes/cancel, scrolling, wrapping |
 | `src/presenter.ts` | form through the shared dialog host |
-| `src/tools.ts` | registers `ask_user_question` (legacy) and `ask_user` |
+| `src/tools.ts` | registers `ask_user` and, with `legacyTool`, `ask_user_question` |
+| `src/journal.ts` | forms, drafts, deferrals and outcomes as session entries; replay after reload |
+| `src/delivery.ts` | delivers background answers once, at turn boundaries or by waking the agent |
+| `src/background.ts` | waiting-question queue under the composer, step-aside for blocking forms |
+| `src/answer.ts` | `/answer`: turn the last prose question into a form with one side call |
+| `src/paste.ts` | paste files, images and text into a form |
+| `src/config.ts` | `pi-ano/ask.json`: `legacyTool`, `notify` |
 | `src/guard.ts` | duplicate tool registration detection |
 | `src/settings.ts` | Ask owner rows |
 | `src/index.ts` | extension wiring and `/ask-settings` |

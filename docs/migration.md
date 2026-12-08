@@ -68,7 +68,7 @@ Set the new ones through `/settings-hub`, `/ui` and `/automode`, or edit them di
 | `pi-atelier.json` | `~/.pi/agent/pi-ano/ui.json` (`side`, `width`, `mode`, `palette`, `pane`) |
 | `web-search.json` | `~/.pi/agent/pi-ano/search.json` |
 | permissions config | `~/.pi/agent/pi-ano/automode.json` |
-| ask settings | none (placement lives in `dialogs.json`) |
+| ask settings | `~/.pi/agent/pi-ano/ask.json` (`legacyTool` is turned on when you used `ask_user_question`; placement lives in `dialogs.json`) |
 
 The automode and search packages export the converters `migrate` uses
 (`migrateLegacyPermissions`, `migrateWebSearch`, also from the `/migrate` subpath); they report
