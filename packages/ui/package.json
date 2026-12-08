@@ -1,0 +1,43 @@
+{
+  "name": "@anorebel/pi-ano-ui",
+  "version": "0.1.0",
+  "description": "Sidebar pane, panels, status row, transcript and dialog host for Pi Coding Agent",
+  "license": "MIT",
+  "author": "Ano Rebel",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AnoRebel/pi-ano.git",
+    "directory": "packages/ui"
+  },
+  "homepage": "https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#readme",
+  "bugs": "https://github.com/AnoRebel/pi-ano/issues",
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "pi-extension"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@anorebel/pi-ano-shared": "workspace:*"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "bunx tsc -b"
+  },
+  "pi": {
+    "extensions": [
+      "./dist/extension.js"
+    ]
+  }
+}

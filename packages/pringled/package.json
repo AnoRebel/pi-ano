@@ -1,0 +1,43 @@
+{
+  "name": "@anorebel/pi-ano-pringled",
+  "version": "0.1.0",
+  "description": "Feedback and helper commands for Pi Coding Agent",
+  "license": "MIT",
+  "author": "Ano Rebel",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AnoRebel/pi-ano.git",
+    "directory": "packages/pringled"
+  },
+  "homepage": "https://github.com/AnoRebel/pi-ano/tree/main/packages/pringled#readme",
+  "bugs": "https://github.com/AnoRebel/pi-ano/issues",
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "pi-extension"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "pi": {
+    "extensions": [
+      "./dist/index.js"
+    ]
+  },
+  "dependencies": {
+    "@anorebel/pi-ano-settings": "workspace:*",
+    "pi-feedback": "^0.1.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "bunx tsc -b"
+  }
+}

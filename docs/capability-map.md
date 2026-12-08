@@ -1,0 +1,24 @@
+# Capability map
+
+One active provider per capability; `pi-ano doctor` fails on duplicates. Skills and agents stay
+outside pi-ano.
+
+| Capability | Package | Replaces |
+|---|---|---|
+| Terminal UI, dialogs, panels | `@anorebel/pi-ano-ui` + `@anorebel/pi-ano-panels` | pi-atelier, pi-slate |
+| Settings workspace (incl. Models, Tools, MCP, Jobs) | `@anorebel/pi-ano-settings` | — |
+| Ask the human | `@anorebel/pi-ano-ask` | pi-ask-user, rpiv-ask-user-question |
+| Permission gate | `@anorebel/pi-ano-automode` | pi-automode |
+| Search and reading | `@anorebel/pi-ano-search` | pi-web-access, pi-web-search |
+| Queue/footer status, session defaults | `@anorebel/pi-ano-misc` | — |
+| Clipboard preview | `@anorebel/pi-ano-clipboard` | — |
+| Diff review | `@anorebel/pi-ano-diff-review` | — |
+| Feedback helpers | `@anorebel/pi-ano-pringled` | — |
+| Prompt stash | `@anorebel/pi-ano-prompt-stash` | — |
+| Install, doctor, migration | `@anorebel/pi-ano` | — |
+
+Optional integrations, used when installed and never required: `pi-subagents` (subagent view
+and child approval relay), `pi-lens` (diagnostics panel), `pi-background-tasks` (Jobs tab),
+`pi-powerline-footer` (reads the `permissions` status key).
+
+Upstream sources and licenses are listed in `upstream/ledger.yaml`.

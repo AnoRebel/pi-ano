@@ -1,0 +1,46 @@
+{
+  "name": "@anorebel/pi-ano-ask",
+  "version": "0.1.0",
+  "description": "ask_user tool for Pi Coding Agent: questions, forms and a queue",
+  "license": "MIT",
+  "author": "Ano Rebel",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AnoRebel/pi-ano.git",
+    "directory": "packages/ask"
+  },
+  "homepage": "https://github.com/AnoRebel/pi-ano/tree/main/packages/ask#readme",
+  "bugs": "https://github.com/AnoRebel/pi-ano/issues",
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "pi-extension"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@anorebel/pi-ano-shared": "workspace:*",
+    "@anorebel/pi-ano-ui": "workspace:*",
+    "@anorebel/pi-ano-settings": "workspace:*"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "bunx tsc -b"
+  },
+  "pi": {
+    "extensions": [
+      "./dist/index.js"
+    ]
+  }
+}

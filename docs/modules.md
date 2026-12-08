@@ -1,0 +1,159 @@
+# Modules
+
+Every package, its files and what each file owns. Behaviour lives in the specs under
+`openspec/changes/build-pi-ano-toolkit/specs/`; this is the map of the code.
+
+## `@anorebel/pi-ano` — CLI and migration
+
+| File | Responsibility |
+|---|---|
+| `src/cli.ts` | `doctor`, `install` (npm, or by path in a checkout), `install:local`, `migrate` (dry run / `--apply`), `revert` |
+| `src/doctor.ts` | packaging, host version floor, settings duplicates, config parse, duplicate status keys |
+| `src/install.ts` | installs published packages or a checkout's packages with a `pi` manifest, backs up `settings.json`, reverts only `settings-*` backups and the extension parked with them |
+| `src/migrate.ts` | capability plan: removes replaced packages, adds local paths, reports warnings; idempotent |
+| `src/legacy.ts` | converts legacy permissions and web-search configs into missing pi-ano configs, parks the legacy permissions extension for `revert` |
+
+## `@anorebel/pi-ano-shared`
+
+| File | Responsibility |
+|---|---|
+| `src/config.ts` | atomic per-package config under `~/.pi/agent/pi-ano/<pkg>.json`, `.bak` backup, validation |
+| `src/overflow.ts` | `fitLine`, `truncateWithMarker`, `wrapCell`, `boundedHeight`; ANSI-preserving |
+| `src/host.ts` | capability probe: mode, UI surfaces, widgets, overlays, mouse, event bus, Pi-Bolt detection |
+| `src/display.ts` | display model, templates, segment/panel layout helpers |
+| `src/dialogs.ts` | dialog placement config (`dialogs.json`) with per-dialog overrides |
+| `src/settings.ts` | settings owner contract, registry, event-bus registration |
+| `src/packaging.ts` | manifest/import/publish checks used by CI and doctor |
+| `src/abort.ts` | abortable UI wrapper used by ask/automode |
+
+## `@anorebel/pi-ano-settings` — settings hub
+
+![Settings hub](images/settings-hub.png)
+
+| File | Responsibility |
+|---|---|
+| `src/index.ts` | extension: `/settings-hub`, dialog host, lease/blocked checks, owner registration, native owners |
+| `src/contracts.ts` | hub row/tab aliases over the shared contract |
+| `src/state.ts` | per-tab drafts, dirty markers, undo/defaults, applied snapshots |
+| `src/view.ts` | tab bar, section rail, rows, search, details, help, mouse and keyboard |
+| `src/layout.ts` | responsive hub layout + viewport height |
+| `src/providers.ts` | native rows (General, Models, Tools, legacy handoffs) and handoff resolution |
+| `src/owners/v2.ts` | re-exports the shared owner registry; dynamic tab helper |
+| `src/owners/native.ts` | live Models (model, thinking, providers) and Tools (toggles) owners |
+| `src/owners/mcp.ts` | MCP tab: discovers servers from Pi/project/shared configs, `/mcp` handoff |
+| `src/owners/jobs.ts` | Jobs tab over pi-background-tasks host EventBus v1: list, refresh, stop, stop-all |
+
+![MCP tab in the settings hub](images/mcp.png)
+
+![Jobs tab](images/jobs.png)
+
+## `@anorebel/pi-ano-ui` — terminal interface
+
+![Default workbench](images/ui-default.png)
+
+| File | Responsibility |
+|---|---|
+| `src/extension.ts` | mounts panels/status; live `/ui` changes; owner; kill switch |
+| `src/host.ts` | pane-or-widget strategy, opaque widget refresh, status fallback |
+| `src/config.ts` | `ui.json`: side, width, mode, palette, pane |
+| `src/pane/adapter.ts` | render composition, column reserve, restore, foreign-patch guard |
+| `src/pane/lease.ts` | persistent sidebar: fullscreen `setLayoutRoot(HStack)` split, overlay fallback |
+| `src/surfaces/registry.ts` | one owner per surface, conflicts, disable-to-native |
+| `src/panels/stack.ts` | panel frames, collapse/scroll, wrapping, theme |
+| `src/panels/data.ts` | context, todos, workspace, usage, subagents, tools, alerts, diagnostics |
+| `src/panels/registry.ts` | panel contribution event bus; the UI listens from load time and uses registered `todos`/`subagents`/`diagnostics` panels (diagnostics shows only when registered) |
+| `src/status.ts` | activity state machine, activity line, permission badge |
+| `src/transcript/group.ts` | grouped tool calls, failures, long output, scroll preservation |
+| `src/transcript/diff.ts` | diff parsing and bounded preview cards |
+| `src/theme/palettes.ts` | system + Catppuccin/Tokyo/Black Metal palettes, picker |
+| `src/media.ts` | image tokens, previews, open/copy actions |
+| `src/input/actions.ts` | action registry, key conflicts, focus lease with priority |
+| `src/modes.ts` | full/focused/wide resolution and the narrow-screen drawer |
+| `src/subagents/index.ts` | fleet parse, RPC client (status/steer/resume/interrupt/stop), drill-in state |
+| `src/settings.ts` | Appearance owner rows and writes |
+| `src/dialogs/host.ts` | one dialog host: inline/centered/auto, blocked metadata |
+
+## `@anorebel/pi-ano-ask`
+
+![Ask settings tab](images/ask.png)
+
+| File | Responsibility |
+|---|---|
+| `src/types.ts` | question/answer/form types |
+| `src/core.ts` | UI-free form state: choose, custom text, notes, skip, submit, cancel |
+| `src/queue.ts` | exactly-once queue: defer, resume, expire |
+| `src/legacy.ts` | legacy schema, validation order, exact envelope and error strings |
+| `src/tool.ts` | rich runner: statuses, background, timeout/fallback, delivery text |
+| `src/form.ts` | TUI form: tabs, options, custom/notes/cancel, scrolling, wrapping |
+| `src/presenter.ts` | form through the shared dialog host |
+| `src/tools.ts` | registers `ask_user_question` (legacy) and `ask_user` |
+| `src/guard.ts` | duplicate tool registration detection |
+| `src/settings.ts` | Ask owner rows |
+| `src/index.ts` | extension wiring and `/ask-settings` |
+
+## `@anorebel/pi-ano-automode`
+
+![shift+tab cycling automode to Allow all, with its confirmation beside the sidebar](images/automode.png)
+
+| File | Responsibility |
+|---|---|
+| `src/gate.ts` | rules, protected paths, sensitive reads, precedence, invalid-rule failure |
+| `src/classifier.ts` | metadata-only classifier adapter, thresholds, fail-to-ask |
+| `src/dialog.ts` | ported approval dialog (allow/deny/remember/allow-all/other/inspect/notes) |
+| `src/bridge.ts` | permission relay client validation |
+| `src/relay.ts` | request-scoped, session-matched decisions, stale suppression |
+| `src/audit.ts` | bounded JSONL log with rotation |
+| `src/status.ts` | `permissions` badge labels |
+| `src/config.ts` | `automode.json` validation |
+| `src/migrate.ts` | legacy permissions conversion |
+| `src/host.ts` | resolve one call: rules → grants → allow-all → classifier → dialog → non-interactive deny |
+| `src/settings.ts` | Automode owner rows |
+| `src/relay-server.ts` | socket relay, child carrier, required child registration (pi-subagents' versioned global registry, no package import), question forwarding |
+| `src/index.ts` | `tool_call` hook, relay wiring, config, audit, status, `/automode` |
+
+Child carriers register through `Symbol.for("pi-subagents.required-child-extensions.v1")` on `globalThis`, so automode has no runtime dependency on pi-subagents and Pi-Bolt can compile it without leaving an unresolved import.
+
+## `@anorebel/pi-ano-search`
+
+![Search settings](images/search.png)
+
+| File | Responsibility |
+|---|---|
+| `src/types.ts` | hits, failures, provider/reader contracts |
+| `src/tool.ts` | exactly one of query/urls/ref, scope/effort/recency/domains validation |
+| `src/search.ts` | routing, fallback, dedupe, cache, refs, ranking |
+| `src/cache.ts` | TTL + LRU cache |
+| `src/refs.ts` | stable result references |
+| `src/providers/index.ts` | DuckDuckGo, grep.app, reader with Jina fallback, SSRF guard with a DNS-pinned fetch |
+| `src/providers/exa-sourcegraph.ts` | optional keyed web/code providers |
+| `src/config.ts` | `search.json` |
+| `src/migrate.ts` | legacy web-search config import |
+| `src/settings.ts` | Search owner rows |
+| `src/index.ts` | `search` tool registration, `/search`, ranking |
+
+## Other packages
+
+| Package | Files | Responsibility |
+|---|---|---|
+| `panels` | `todo.ts`, `workers.ts`, `lens.ts` | sidebar panels fed by providers' public signals, no imports: rpiv-todo's session entries (`rpiv-todo-state`, `todo` results), pi-subagents' `subagents:rpc:v1` status RPC and change events, pi-lens's `pilens:diagnostics` event; each says when its provider isn't loaded |
+| `misc` | `queue-status.ts`, `session-defaults.ts` | queue status key; opt-in env defaults from `session-defaults.json` |
+| `clipboard` | `index.ts`, `preview.ts` | clipboard image preview |
+| `diff-review` | `index.ts`, `git.ts` | working diff listing and review overlay |
+| `pringled` | `feedback.ts`, `helpers.ts`, `index.ts` | feedback proxy, helper owner |
+| `prompt-stash` | `index.ts`, `lib/*` | stash store, picker, shortcut dialog |
+
+`session-defaults` ships no defaults. To give extensions an env baseline, write
+`<agent dir>/pi-ano/session-defaults.json` (agent dir is `~/.pi/agent` unless
+`PI_CODING_AGENT_DIR` is set):
+
+```json
+{ "env": { "SOME_EXTENSION_FLAG": "0" } }
+```
+
+Each entry is applied when the extension loads, before `session_start`, and only when the
+variable is not already set, so the shell environment always wins. A malformed file is ignored.
+
+## Tests
+
+Each package has `test/` beside it. Shared harness: `tests/harness` (render width, host
+fixtures), `tests/preload.ts` (SDK/TUI loader). Render budget: `tests/perf/ui-budget.ts`.

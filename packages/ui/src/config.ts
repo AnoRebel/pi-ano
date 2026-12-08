@@ -1,0 +1,62 @@
+import { loadConfig, saveConfig } from "@anorebel/pi-ano-shared";
+
+export type SidebarSide = "left" | "right";
+export type PaneStrategy = "widget" | "column";
+import type { ConfiguredMode as LayoutMode } from "./modes.js";
+import { listPalettes } from "./theme/palettes.js";
+
+export interface UiConfig {
+  version: 1;
+  side: SidebarSide;
+  width: number;
+  mode: LayoutMode;
+  palette: string;
+  pane: PaneStrategy;
+}
+
+export const MIN_SIDEBAR_WIDTH = 15;
+export const MAX_SIDEBAR_WIDTH = 40;
+
+export const DEFAULT_UI_CONFIG: UiConfig = { version: 1, side: "right", width: 24, mode: "full", palette: "catppuccin-mocha", pane: "column" };
+
+const MODES: readonly LayoutMode[] = ["auto", "full", "focused", "wide"];
+
+const fail = (message: string): never => {
+  throw new Error(`invalid ui config: ${message}`);
+};
+
+/** Persisted interface preferences; the pane adapter and the settings hub read this. */
+export function parseUiConfig(raw: unknown): UiConfig {
+  if (raw === undefined) return { ...DEFAULT_UI_CONFIG };
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) fail("expected an object");
+  const value = raw as Record<string, unknown>;
+  if (Object.keys(value).length === 0) return { ...DEFAULT_UI_CONFIG };
+
+  const side = value.side ?? DEFAULT_UI_CONFIG.side;
+  if (side !== "left" && side !== "right") fail(`side must be left or right`);
+
+  const width = value.width ?? DEFAULT_UI_CONFIG.width;
+  if (typeof width !== "number" || !Number.isFinite(width) || width < MIN_SIDEBAR_WIDTH || width > MAX_SIDEBAR_WIDTH) {
+    fail(`width must be between ${MIN_SIDEBAR_WIDTH} and ${MAX_SIDEBAR_WIDTH}`);
+  }
+
+  const mode = value.mode ?? DEFAULT_UI_CONFIG.mode;
+  if (typeof mode !== "string" || !(MODES as readonly string[]).includes(mode)) fail(`mode must be one of ${MODES.join(", ")}`);
+
+  const palette = value.palette ?? DEFAULT_UI_CONFIG.palette;
+  const paletteIds = listPalettes().map((entry) => entry.id);
+  if (typeof palette !== "string" || !paletteIds.includes(palette)) fail(`palette must be one of ${paletteIds.join(", ")}`);
+
+  const pane = value.pane ?? DEFAULT_UI_CONFIG.pane;
+  if (pane !== "widget" && pane !== "column") fail("pane must be widget or column");
+
+  return { version: 1, side: side as SidebarSide, width: width as number, mode: mode as LayoutMode, palette: palette as string, pane: pane as PaneStrategy };
+}
+
+export function loadUiConfig(): UiConfig {
+  return loadConfig("ui", parseUiConfig);
+}
+
+export function saveUiConfig(config: UiConfig): void {
+  saveConfig("ui", config);
+}

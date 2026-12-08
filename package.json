@@ -1,0 +1,40 @@
+{
+  "name": "pi-ano-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": {
+    "packages": [
+      "packages/*"
+    ],
+    "catalog": {
+      "@earendil-works/pi-coding-agent": "1.8.0",
+      "@earendil-works/pi-tui": "1.8.0",
+      "@types/node": "^26.6.11",
+      "typescript": "^7.0.2"
+    }
+  },
+  "scripts": {
+    "build": "bunx tsc -b",
+    "typecheck": "bunx tsc -b",
+    "test": "bun test",
+    "pi-ano": "bun packages/pi-ano/dist/cli.js",
+    "check:packages": "bun scripts/check-packages.ts",
+    "upstream:check": "bun scripts/check-upstream.ts",
+    "ci": "bun run build && bun run check:packages && bun test && bun run perf",
+    "perf": "bun tests/perf/ui-budget.ts",
+    "perf:doc": "bun tests/perf/ui-budget.ts --write",
+    "pack": "bun scripts/pack.ts",
+    "release:version": "bun scripts/version.ts"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "catalog:",
+    "@earendil-works/pi-tui": "catalog:",
+    "@types/node": "catalog:",
+    "typebox": "^1.4.8",
+    "typescript": "catalog:",
+    "@changesets/cli": "3.1.0"
+  },
+  "version": "0.1.0",
+  "license": "MIT",
+  "packageManager": "bun@1.4.5"
+}

@@ -1,0 +1,67 @@
+# Installation
+
+Requirements: Pi 1.8.x or Pi-Bolt 1.4.0 (Pi 1.7 API floor), with `pi` on your `PATH`. The CLI
+and a checkout build need Bun ≥ 1.4 (Node ≥ 22 works as a fallback for the built CLI).
+
+## From npm
+
+One package at a time:
+
+```bash
+pi install npm:@anorebel/pi-ano-<name>   # e.g. ui, settings, ask, automode, search
+```
+
+Every extension package at once (`settings`, `ask`, `automode`, `search`, `ui`, `misc`,
+`clipboard`, `diff-review`, `pringled`, `prompt-stash`, `panels`):
+
+```bash
+bunx @anorebel/pi-ano install
+```
+
+## From a checkout
+
+```bash
+git clone https://github.com/AnoRebel/pi-ano.git && cd pi-ano
+bun install
+bun run build
+bun run pi-ano doctor          # packaging, host floor, settings, configs
+bun run pi-ano install:local   # installs every package that declares a pi extension, by path
+```
+
+Run from a checkout, `install` and `install:local` both install by path. Set `PI_ANO_ROOT` to
+point the CLI at a checkout elsewhere.
+
+Every CLI install backs up `~/.pi/agent/settings.json` to `~/.pi/agent/pi-ano/backups/` before
+running `pi install` for each package. Restart or `/reload` afterwards.
+
+## Where things live
+
+`~/.pi/agent` is Pi's agent directory; `PI_CODING_AGENT_DIR` overrides it.
+
+| Thing | Path |
+|---|---|
+| Per-package config | `~/.pi/agent/pi-ano/<package>.json` |
+| Dialog placement | `~/.pi/agent/pi-ano/dialogs.json` |
+| Automode audit | `~/.pi/agent/pi-ano/logs/automode.jsonl` |
+| Settings backups | `~/.pi/agent/pi-ano/backups/settings-*.json` |
+| Keybindings (Pi) | `~/.pi/agent/keybindings.json` |
+
+## CLI
+
+Use `bunx @anorebel/pi-ano <command>` from npm, or `bun run pi-ano <command>` in a checkout.
+
+| Command | Use |
+|---|---|
+| `install` | install every extension package (from npm, or by path in a checkout) |
+| `install:local` | install every extension package of a checkout by path |
+| `doctor` | packaging, host floor, settings duplicates, config parse (checkout only) |
+| `migrate` | dry-run settings migration; `--apply` writes with a backup (checkout only); see [migration.md](migration.md) |
+| `revert` | restore the newest `settings-*` backup; the current file is kept as `settings-*-pre-revert.json` |
+
+## Startup recovery
+
+- `PI_ANO_DISABLE_UI=1 pi` skips the sidebar/status mount.
+- `/ui pane widget` switches from the split column to panels above the editor.
+- `pi -ne` starts without extensions when a broken extension blocks every run.
+- `revert` restores settings and, if that migrate run parked it, the legacy permissions extension; it never deletes config files.
+- To remove a package: `pi remove npm:@anorebel/pi-ano-<name>` (or the path it was installed from).

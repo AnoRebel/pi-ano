@@ -1,0 +1,41 @@
+{
+  "name": "@anorebel/pi-ano-misc",
+  "version": "0.1.0",
+  "description": "Queue status and session defaults for Pi Coding Agent",
+  "license": "MIT",
+  "author": "Ano Rebel",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AnoRebel/pi-ano.git",
+    "directory": "packages/misc"
+  },
+  "homepage": "https://github.com/AnoRebel/pi-ano/tree/main/packages/misc#readme",
+  "bugs": "https://github.com/AnoRebel/pi-ano/issues",
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "pi-extension"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "pi": {
+    "extensions": [
+      "./dist/queue-status.js",
+      "./dist/session-defaults.js"
+    ]
+  },
+  "dependencies": {
+    "@anorebel/pi-ano-shared": "workspace:*"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "bunx tsc -b"
+  }
+}

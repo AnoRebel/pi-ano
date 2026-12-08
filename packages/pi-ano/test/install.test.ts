@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { installLocal, installPublished, revertInstall } from "../src/install";
+
+let root: string;
+let agentDir: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "pi-ano-install-root-"));
+  agentDir = mkdtempSync(join(tmpdir(), "pi-ano-install-agent-"));
+});
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+  rmSync(agentDir, { recursive: true, force: true });
+});
+
+const writeExtension = (folder: string): void => {
+  mkdirSync(join(root, "packages", folder), { recursive: true });
+  writeFileSync(join(root, "packages", folder, "package.json"), JSON.stringify({ name: `@anorebel/pi-ano-${folder}`, pi: { extensions: ["./dist/index.js"] } }));
+};
+const backups = () => join(agentDir, "pi-ano", "backups");
+
+test("local install refuses to run outside a pi-ano checkout", () => {
+  const commands: string[][] = [];
+  expect(() => installLocal({ root, agentDir, run: (cmd) => (commands.push(cmd), 0) })).toThrow("packages/settings/package.json");
+  expect(commands).toEqual([]);
+});
+
+test("local install with zero candidates is a failure", () => {
+  mkdirSync(join(root, "packages", "settings"), { recursive: true });
+  writeFileSync(join(root, "packages", "settings", "package.json"), JSON.stringify({ name: "@anorebel/pi-ano-settings" }));
+  const result = installLocal({ root, agentDir, run: () => 0 });
+  expect(result.ok).toBe(false);
+  expect(result.installed).toEqual([]);
+});
+
+test("local install installs each extension package from the checkout", () => {
+  writeExtension("settings");
+  writeExtension("ask");
+  const commands: string[][] = [];
+  const result = installLocal({ root, agentDir, run: (cmd) => (commands.push(cmd), 0) });
+  expect(result.ok).toBe(true);
+  expect(commands).toContainEqual(["pi", "install", join(root, "packages", "ask")]);
+});
+
+test("published install installs every extension package from npm", () => {
+  const commands: string[][] = [];
+  const result = installPublished({ agentDir, run: (cmd) => (commands.push(cmd), 0) });
+  expect(result.ok).toBe(true);
+  expect(commands).toContainEqual(["pi", "install", "npm:@anorebel/pi-ano-settings"]);
+  expect(commands.some((cmd) => cmd[2] === "npm:@anorebel/pi-ano")).toBe(false);
+});
+
+test("revert snapshots the current settings first and a second revert does not restore that snapshot", () => {
+  mkdirSync(backups(), { recursive: true });
+  writeFileSync(join(backups(), "settings-2026-01-01T00-00-00-000Z.json"), '{"v":"old"}\n');
+  writeFileSync(join(agentDir, "settings.json"), '{"v":"current"}\n');
+
+  revertInstall(agentDir);
+  expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")).v).toBe("old");
+  const snapshot = readdirSync(backups()).find((file) => file.endsWith("-pre-revert.json"));
+  expect(snapshot).toBeDefined();
+  expect(JSON.parse(readFileSync(join(backups(), snapshot!), "utf8")).v).toBe("current");
+
+  writeFileSync(join(agentDir, "settings.json"), '{"v":"edited"}\n');
+  revertInstall(agentDir);
+  expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")).v).toBe("old");
+  expect(readdirSync(agentDir).filter((file) => file.endsWith(".tmp"))).toEqual([]);
+});
+
+test("revert moves a legacy extension parked by the same migrate back into place", () => {
+  mkdirSync(join(backups(), "extension-permissions-2026-02-02T00-00-00-000Z"), { recursive: true });
+  writeFileSync(join(backups(), "extension-permissions-2026-02-02T00-00-00-000Z", "index.ts"), "legacy");
+  writeFileSync(join(backups(), "settings-2026-02-02T00-00-00-000Z.json"), '{"v":"old"}\n');
+  writeFileSync(join(agentDir, "settings.json"), '{"v":"current"}\n');
+
+  const result = revertInstall(agentDir);
+  expect(result.extension).toBe(join(agentDir, "extensions", "permissions"));
+  expect(readFileSync(join(agentDir, "extensions", "permissions", "index.ts"), "utf8")).toBe("legacy");
+  expect(readdirSync(backups()).some((file) => file.startsWith("extension-permissions-"))).toBe(false);
+});
+
+test("revert never clobbers a permissions extension that came back meanwhile", () => {
+  mkdirSync(join(backups(), "extension-permissions-2026-02-02T00-00-00-000Z"), { recursive: true });
+  writeFileSync(join(backups(), "settings-2026-02-02T00-00-00-000Z.json"), "{}\n");
+  mkdirSync(join(agentDir, "extensions", "permissions"), { recursive: true });
+  writeFileSync(join(agentDir, "extensions", "permissions", "index.ts"), "newer");
+
+  const result = revertInstall(agentDir);
+  expect(result.extension).toBeUndefined();
+  expect(readFileSync(join(agentDir, "extensions", "permissions", "index.ts"), "utf8")).toBe("newer");
+});

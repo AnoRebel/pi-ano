@@ -1,0 +1,157 @@
+import { randomUUID } from "node:crypto";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { panelFromData, subagentsPanel, type PanelContribution, type SubagentRun } from "@anorebel/pi-ano-ui";
+import { bindPanel, hasTool } from "./bind.js";
+
+/** pi-subagents' documented in-process RPC (docs/extension-api.md, "In-process event-bus RPC"). */
+export const RPC_REQUEST = "subagents:rpc:v1:request";
+export const RPC_REPLY_PREFIX = "subagents:rpc:v1:reply:";
+export const RPC_READY = "subagents:rpc:v1:ready";
+/** Events after which pi-subagents' docs say to re-read `status`. */
+export const SUBAGENT_EVENTS = [
+  "subagent:jobs-changed",
+  "subagent:async-started",
+  "subagent:async-complete",
+  "subagent:child-status",
+  "subagent:process-terminal",
+] as const;
+
+interface Run {
+  name: string;
+  state: string;
+  startedAt?: number;
+  endedAt?: number;
+}
+
+export interface WorkerPanelSource {
+  snapshot(): { runs: readonly { name: string; state: string; elapsed?: string }[]; available?: boolean; reason?: string };
+}
+
+const STATES: Record<string, SubagentRun["state"]> = {
+  queued: "queued",
+  running: "running",
+  complete: "done",
+  failed: "failed",
+  rejected: "failed",
+  partial: "failed",
+  stopped: "stopped",
+  paused: "stopped",
+};
+
+export function createWorkersPanel(source: WorkerPanelSource): PanelContribution {
+  return panelFromData("subagents", "SUBAGENTS", () => {
+    const state = source.snapshot();
+    if (state.available === false) return { summary: "-", available: false, unavailableReason: state.reason ?? "subagent transport unavailable" };
+    return subagentsPanel(state.runs.map((run) => ({ ...run, state: STATES[run.state] ?? (run.state as SubagentRun["state"]) })));
+  });
+}
+
+function elapsed(from: number | undefined, to: number): string | undefined {
+  if (typeof from !== "number") return undefined;
+  const seconds = Math.max(0, Math.round((to - from) / 1000));
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
+}
+
+const list = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.filter((entry): entry is Record<string, unknown> => entry !== null && typeof entry === "object") : [];
+const time = (value: unknown): number | undefined => (typeof value === "number" ? value : undefined);
+
+/** Active runs (foreground and background) from `fleet`, finished background runs from `asyncSnapshot`. */
+export function readStatus(data: unknown): Run[] {
+  const value = (data ?? {}) as { fleet?: { entries?: unknown }; asyncSnapshot?: { runs?: unknown } };
+  const active = list(value.fleet?.entries).map((entry) => ({
+    name: String(entry.agent ?? "subagent"),
+    state: "running",
+    ...(time(entry.startedAt) !== undefined ? { startedAt: time(entry.startedAt) } : {}),
+  }));
+  const finished = list(value.asyncSnapshot?.runs)
+    .filter((run) => run.state !== "running" && run.state !== "queued")
+    .map((run) => ({
+      name: String(run.label ?? run.id ?? "subagent"),
+      state: String(run.state),
+      ...(time(run.startedAt) !== undefined ? { startedAt: time(run.startedAt) } : {}),
+      ...(time(run.endedAt) !== undefined ? { endedAt: time(run.endedAt) } : {}),
+    }));
+  return [...active, ...finished];
+}
+
+/** Subagent runs through pi-subagents' event-bus RPC; no import of pi-subagents itself. */
+export default function workersPanel(pi: ExtensionAPI): void {
+  let available = false;
+  let error: string | undefined;
+  let runs: Run[] = [];
+  let inFlight = false;
+  let again = false;
+  let live = false;
+
+  const changed = bindPanel(
+    pi,
+    createWorkersPanel({
+      snapshot: () => {
+        if (!available) return { runs: [], available: false, reason: "pi-subagents not loaded" };
+        if (error) return { runs: [], available: false, reason: `pi-subagents: ${error}` };
+        const now = Date.now();
+        return {
+          runs: runs.map((run) => {
+            const took = elapsed(run.startedAt, run.endedAt ?? now);
+            return { name: run.name, state: run.state, ...(took ? { elapsed: took } : {}) };
+          }),
+        };
+      },
+    }),
+    () => {
+      live = true;
+      available = hasTool(pi, "subagent");
+      error = undefined;
+      runs = [];
+      poll();
+    },
+  );
+
+  // One status read at a time; events arriving mid-read queue exactly one more.
+  function poll(): void {
+    if (!live) return;
+    if (inFlight) {
+      again = true;
+      return;
+    }
+    inFlight = true;
+    const requestId = randomUUID();
+    const finish = (): void => {
+      off();
+      clearTimeout(timer);
+      inFlight = false;
+      changed();
+      if (again) {
+        again = false;
+        poll();
+      }
+    };
+    const off = pi.events.on(`${RPC_REPLY_PREFIX}${requestId}`, (raw) => {
+      const reply = raw as { success?: unknown; data?: unknown; error?: { message?: unknown } };
+      available = true;
+      if (reply?.success === true) {
+        error = undefined;
+        runs = readStatus(reply.data);
+      } else {
+        error = String(reply?.error?.message ?? "status failed");
+      }
+      finish();
+    });
+    const timer = setTimeout(finish, 2000);
+    (timer as { unref?: () => void }).unref?.();
+    pi.events.emit(RPC_REQUEST, { version: 1, requestId, method: "status" });
+  }
+
+  for (const name of [RPC_READY, ...SUBAGENT_EVENTS]) pi.events.on(name, () => poll());
+  pi.on("tool_execution_start", (event) => {
+    if (event.toolName === "subagent") poll();
+  });
+  pi.on("tool_execution_end", (event) => {
+    if (event.toolName === "subagent") poll();
+  });
+  pi.on("session_shutdown", () => {
+    live = false;
+    runs = [];
+  });
+}

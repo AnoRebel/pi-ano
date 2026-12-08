@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.superpowers/
+coverage/
+*.log
+.DS_Store
+.packs/
+.claude/settings.local.json
+.pi/

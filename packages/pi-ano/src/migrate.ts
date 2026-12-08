@@ -1,0 +1,100 @@
+export interface MigrationPlan {
+  next: Record<string, unknown>;
+  removed: string[];
+  added: string[];
+  kept: string[];
+  warnings: string[];
+}
+
+export interface MigrationOptions {
+  root: string;
+  settings: Record<string, unknown>;
+  /** Permissions still owns ask_user_question, so installing ask would conflict. */
+  skipAsk?: boolean;
+}
+
+/** Packages whose capability is now owned by pi-ano. */
+export const REPLACED_SOURCES = [
+  "npm:pi-atelier",
+  "npm:pi-web-access",
+  "npm:pi-ask-user",
+  "npm:@juicesharp/rpiv-ask-user-question",
+];
+
+/** Workspace packages that declare a Pi extension entry. */
+export const PIANO_PACKAGES = [
+  "settings",
+  "ask",
+  "automode",
+  "search",
+  "ui",
+  "misc",
+  "clipboard",
+  "diff-review",
+  "pringled",
+  "prompt-stash",
+  "panels",
+];
+
+/** Every workspace dir an earlier migration may have pointed at, including the meta package. */
+const KNOWN_DIRS = [...PIANO_PACKAGES, "pi-ano", "shared"];
+
+/** Recognises pi-ano entries from any clone (including the paths being added) or from npm. */
+const isPianoSource = (source: string): boolean =>
+  source.startsWith("npm:@anorebel/pi-ano") || KNOWN_DIRS.some((dir) => source.replace(/\/+$/, "").endsWith(`/packages/${dir}`));
+
+const stripVersion = (source: string): string => source.replace(/^npm:(@?[^@]+)@[^@]+$/, "npm:$1");
+
+const sourceOf = (entry: unknown): string | undefined => {
+  if (typeof entry === "string") return entry;
+  if (entry && typeof entry === "object" && typeof (entry as Record<string, unknown>).source === "string") {
+    return (entry as Record<string, unknown>).source as string;
+  }
+  return undefined;
+};
+
+/** Computes the next settings file; never writes. */
+export function planMigration(options: MigrationOptions): MigrationPlan {
+  const packages = Array.isArray(options.settings.packages) ? (options.settings.packages as unknown[]) : [];
+  const removed: string[] = [];
+  const kept: string[] = [];
+  const added = PIANO_PACKAGES.filter((name) => !(options.skipAsk && name === "ask")).map((name) => `${options.root}/packages/${name}`);
+
+  const keptPackages = packages.filter((entry) => {
+    const source = sourceOf(entry);
+    const base = source ? stripVersion(source) : undefined;
+    if (base && REPLACED_SOURCES.includes(base)) {
+      removed.push(source!);
+      return false;
+    }
+    if (source && isPianoSource(source)) {
+      // An entry for the path being added again is not a removal, so a rerun reports nothing.
+      if (!added.includes(source.replace(/\/+$/, ""))) removed.push(source);
+      return false;
+    }
+    if (source) kept.push(source);
+    return true;
+  });
+
+  const next = {
+    ...options.settings,
+    packages: [...keptPackages, ...added.map((source) => ({ source }))],
+  };
+
+  return {
+    next,
+    removed,
+    added,
+    kept,
+    warnings: [
+      "Only the automode and search configs are converted; set up the rest per docs/migration.md.",
+    ],
+  };
+}
+
+export const isMigrationApplied = (settings: Record<string, unknown>): boolean => {
+  const packages = Array.isArray(settings.packages) ? settings.packages : [];
+  return PIANO_PACKAGES.every((name) =>
+    packages.some((entry) => String(sourceOf(entry) ?? "").endsWith(`/packages/${name}`)),
+  );
+};

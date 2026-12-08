@@ -1,0 +1,90 @@
+import type { SettingsOwner, SettingsRowValue } from "@anorebel/pi-ano-shared";
+import { dialogPlacement } from "@anorebel/pi-ano-shared";
+import { parseUiConfig, type UiConfig } from "./config.js";
+import { listPalettes } from "./theme/palettes.js";
+
+const WIDTHS = [20, 24, 30, 40] as const;
+
+/** UI tab rows; changed values are applied by the extension through `write`. */
+export function createUiOwner(read: () => UiConfig, write?: (next: UiConfig) => void): SettingsOwner {
+  return {
+    id: "ui",
+    title: "UI",
+    tabs: ["appearance"],
+    rows: () => {
+      const config = read();
+      return [
+        {
+          id: "ui:side",
+          label: "Sidebar side",
+          group: "Sidebar",
+          scope: "Owner",
+          kind: "choice",
+          value: config.side,
+          choices: [{ label: "Left", value: "left" }, { label: "Right", value: "right" }],
+          help: "Which edge holds the sidebar; applies immediately.",
+        },
+        {
+          id: "ui:width",
+          label: "Sidebar width",
+          group: "Sidebar",
+          scope: "Owner",
+          kind: "choice",
+          value: String(config.width),
+          choices: WIDTHS.map((width) => ({ label: `${width}%`, value: String(width) })),
+          help: "Bounded by the terminal; auto mode switches to focused on narrow screens.",
+        },
+        {
+          id: "ui:mode",
+          label: "Layout mode",
+          group: "Sidebar",
+          scope: "Owner",
+          kind: "choice",
+          value: config.mode,
+          choices: [
+            { label: "Auto", value: "auto" },
+            { label: "Full workbench", value: "full" },
+            { label: "Focused", value: "focused" },
+            { label: "Wide", value: "wide" },
+          ],
+          help: "Auto follows the terminal width; the others pin the layout.",
+        },
+        {
+          id: "ui:pane",
+          label: "Mount",
+          group: "Sidebar",
+          scope: "Owner",
+          kind: "choice",
+          value: config.pane,
+          choices: [{ label: "Column", value: "column" }, { label: "Widget", value: "widget" }],
+          help: "Column splits the screen; widget stacks the panels above the composer.",
+        },
+        {
+          id: "ui:dialogs",
+          label: "Dialog placement",
+          group: "Dialogs",
+          scope: "Owner",
+          kind: "readonly",
+          value: dialogPlacement("settings") === "centered" ? "inline (hub centered)" : dialogPlacement("settings"),
+          help: "Inline above the composer by default; per-dialog overrides live in dialogs.json.",
+        },
+        {
+          id: "ui:palette",
+          label: "Theme palette",
+          group: "Theme",
+          scope: "Owner",
+          kind: "choice",
+          value: config.palette,
+          choices: listPalettes().map((palette) => ({ label: palette.name, value: palette.id })),
+          help: "System follows the Pi theme; palettes only recolor owned surfaces.",
+        },
+      ];
+    },
+    set(id, value: SettingsRowValue) {
+      const key = id.replace(/^ui:/, "");
+      const patch = key === "width" ? { width: Number(value) } : { [key]: value };
+      const next = parseUiConfig({ ...read(), ...patch });
+      write?.(next);
+    },
+  };
+}

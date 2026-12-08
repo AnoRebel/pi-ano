@@ -1,0 +1,170 @@
+import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { HStack, VStack, type Component, type TUI } from "@earendil-works/pi-tui";
+import { conditionalSlot, currentLease, editorIndex, holdsEditor, publishLease, reserveUpperColumn, type ReservedColumn } from "./adapter.js";
+
+export interface ColumnLeaseOptions {
+  ui: Pick<ExtensionUIContext, "custom">;
+  side: "left" | "right";
+  /** Sidebar width as a percentage of terminal columns (15–40). */
+  percent: number;
+  sidebar(width: number): string[];
+}
+
+export interface ColumnLease {
+  refresh(): void;
+  dispose(): void;
+  columns(): number;
+}
+
+interface FullscreenTui {
+  mode?: string;
+  layoutRoot?: Component;
+  setLayoutRoot?(component: Component | undefined): void;
+  showOverlay?(component: Component, options?: Record<string, unknown>): unknown;
+}
+
+/**
+ * Keeps a persistent sidebar beside the main UI.
+ *
+ * Fullscreen hosts get a real split through the viewport layout root (the main
+ * content is re-rendered narrower, so nothing is covered). Other hosts fall back
+ * to a non-capturing overlay plus a reserved column.
+ */
+export function mountColumnLease(options: ColumnLeaseOptions): ColumnLease {
+  let tui: TUI | undefined;
+  let reserve: ReservedColumn | undefined;
+  let restoreLayout: (() => void) | undefined;
+  let finish: (() => void) | undefined;
+  let upperRows: number | undefined;
+  // read live: tui.terminal.columns follows resizes, and Pi re-renders on resize
+  const reservedColumns = (): number => (tui ? Math.round((tui.terminal.columns * options.percent) / 100) : 0);
+  const geometry = { side: options.side, columns: reservedColumns };
+  let disposed = false;
+
+  const promise = options.ui.custom<undefined>(
+    (nextTui, _theme, _keys, done) => {
+      tui = nextTui;
+      publishLease(geometry);
+      (nextTui as unknown as Record<string, unknown>).__piAnoColumnLease = true;
+      finish = () => done(undefined);
+
+      const panel: Component = {
+        render: (width: number) => {
+          // only the rows above the editor; the editor and footer below keep the full width
+          const rows = Math.min(nextTui.terminal.rows, upperRows ?? nextTui.terminal.rows);
+          const lines = options.sidebar(width).slice(0, rows);
+          while (lines.length < rows) lines.push(" ".repeat(Math.max(0, width)));
+          return lines;
+        },
+        invalidate() {},
+      };
+
+      const adapted = nextTui as unknown as FullscreenTui;
+      if (adapted.mode === "fullscreen" && adapted.layoutRoot && typeof adapted.setLayoutRoot === "function") {
+        const originalRoot = adapted.layoutRoot;
+        const baseShow = adapted.showOverlay?.bind(nextTui);
+        if (baseShow) {
+          adapted.showOverlay = (component, overlayOptions) =>
+            component === panel
+              ? baseShow(component, { ...overlayOptions, visible: () => false })
+              : baseShow(component, overlayOptions);
+        }
+
+        const beside = (component: Component) => {
+          const main = { component, basis: 0, grow: 1, shrink: 1, minSize: 20 };
+          const side = { component: panel, basis: reservedColumns(), grow: 0, shrink: 1, minSize: 15, maxSize: 40 };
+          const stack = new HStack(options.side === "right" ? [main, side] : [side, main]);
+          // Stack copies `basis` once; make the sidebar's entry read it live so the split follows resizes.
+          const entry = (stack as unknown as { entries: { component: Component }[] }).entries.find((item) => item.component === panel);
+          if (entry) Object.defineProperty(entry, "basis", { get: reservedColumns, enumerable: true });
+          return stack;
+        };
+        // Pi's fullscreen root is VStack[transcript, dock(pending, status, widgets, editor, widgets, footer)].
+        // Split only the transcript so the dock keeps the full width; the editor's container appears
+        // twice: beside the sidebar while it holds a dialog, in the dock while it holds the editor.
+        // Any other shape: split the whole root.
+        type Node = Component & { layoutType?: string; children?: Component[] };
+        const vstack = (node: Node | undefined): node is Node => node?.layoutType === "vstack";
+        const parts = (originalRoot as Node).children;
+        const [transcript, dock] = parts?.length === 2 ? (parts as [Node, Node]) : [];
+        const dockParts = dock?.children ?? [];
+        const editorAt = editorIndex(dockParts);
+        let root: Component;
+        if (vstack(originalRoot as Node) && transcript && vstack(dock) && editorAt >= 0) {
+          const slot = dockParts[editorAt]!;
+          const dialog = () => !holdsEditor(slot);
+          const upper = new VStack([
+            { component: transcript, basis: 0, grow: 1, shrink: 1, minSize: 1 },
+            { component: conditionalSlot(slot, dialog), basis: "auto", grow: 0, shrink: 0, minSize: 0 },
+          ]);
+          const lowerDock = new VStack(
+            dockParts.map((component) =>
+              component === slot
+                ? { component: conditionalSlot(slot, () => !dialog()), shrink: 0, minSize: 0 }
+                : { component, shrink: 1, minSize: 0 },
+            ),
+          );
+          root = new VStack([
+            { component: beside(upper), basis: 0, grow: 1, shrink: 1, minSize: 1 },
+            { component: lowerDock, basis: "auto", grow: 0, shrink: 1, minSize: 1 },
+          ]);
+        } else if (vstack(originalRoot as Node) && transcript && dock) {
+          root = new VStack([
+            { component: beside(transcript), basis: 0, grow: 1, shrink: 1, minSize: 1 },
+            { component: dock, basis: "auto", grow: 0, shrink: 1, minSize: 1 },
+          ]);
+        } else {
+          root = beside(originalRoot);
+        }
+        adapted.setLayoutRoot(root);
+        restoreLayout = () => {
+          if (adapted.layoutRoot === root) adapted.setLayoutRoot?.(originalRoot);
+          if (baseShow) adapted.showOverlay = baseShow;
+        };
+        return panel;
+      }
+
+      reserve = reserveUpperColumn(nextTui, {
+        side: options.side,
+        columns: reservedColumns,
+        onUpperRows: (rows) => {
+          upperRows = rows;
+        },
+      });
+      return panel;
+    },
+    {
+      overlay: true,
+      overlayOptions: {
+        anchor: options.side === "right" ? "top-right" : "top-left",
+        width: `${options.percent}%`,
+        maxHeight: "100%",
+        margin: 0,
+        nonCapturing: true,
+      },
+      onHandle: (handle) => {
+        if (handle.isFocused()) handle.unfocus();
+      },
+    },
+  );
+  void promise.catch(() => {});
+
+  return {
+    refresh: () => tui?.requestRender(),
+    columns: reservedColumns,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      restoreLayout?.();
+      restoreLayout = undefined;
+      if (currentLease() === geometry) publishLease(undefined);
+      reserve?.dispose();
+      if (tui) delete (tui as unknown as Record<string, unknown>).__piAnoColumnLease;
+      try {
+        finish?.();
+      } catch {
+        // The overlay may already be closed by the host.
+      }
+    },
+  };
+}

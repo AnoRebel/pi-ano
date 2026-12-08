@@ -1,0 +1,210 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createOwnerRegistry, OWNER_REGISTER_EVENT } from "@anorebel/pi-ano-shared";
+import { DEFAULT_UI_CONFIG, loadUiConfig, saveUiConfig } from "../src/config";
+import ui from "../src/extension";
+import { registerPanel } from "../src/panels/registry";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { createUiOwner } from "../src/settings";
+
+let dir: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "pi-ano-ui-ext-"));
+  process.env.PI_CODING_AGENT_DIR = dir;
+});
+afterEach(() => {
+  delete process.env.PI_CODING_AGENT_DIR;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function fakeHost() {
+  const handlers = new Map<string, Function[]>();
+  const commands = new Map<string, any>();
+  const listeners = new Map<string, Function[]>();
+  const notices: string[] = [];
+  const widgets: (string[] | undefined)[] = [];
+  const statuses: (string | undefined)[] = [];
+  const pi: any = {
+    events: {
+      on(name: string, handler: Function) {
+        listeners.set(name, [...(listeners.get(name) ?? []), handler]);
+        return () => {};
+      },
+      emit(name: string, payload: unknown) {
+        for (const handler of listeners.get(name) ?? []) handler(payload);
+      },
+    },
+    on(name: string, handler: Function) {
+      handlers.set(name, [...(handlers.get(name) ?? []), handler]);
+      return () => {};
+    },
+    registerCommand(name: string, options: any) {
+      commands.set(name, options);
+    },
+    getActiveTools: () => ["read", "bash"],
+    getAllTools: () => [{ name: "read" }, { name: "bash" }, { name: "edit" }],
+  };
+  const ctx: any = {
+    hasUI: true,
+    mode: "tui",
+    cwd: "/work/project",
+    getContextUsage: () => ({ percent: 42 }),
+    ui: {
+      notify: (message: string) => notices.push(message),
+      setWidget: (_key: string, content: string[] | undefined) => widgets.push(content),
+      setStatus: (_key: string, value: string | undefined) => statuses.push(value),
+    },
+    sessionManager: { getSessionId: () => "session-1" },
+  };
+  const handler = (name: string) => {
+    const found = handlers.get(name)?.[0];
+    if (!found) throw new Error(`no ${name} handler registered`);
+    return found;
+  };
+  const command = (name: string) => {
+    const found = commands.get(name);
+    if (!found) throw new Error(`no /${name} command registered`);
+    return found;
+  };
+  return { pi, handlers, handler, commands, command, notices, widgets, statuses, ctx };
+}
+
+test("the owner reports side, width, mode, dialogs and palette", () => {
+  const rows = createUiOwner(() => DEFAULT_UI_CONFIG).rows();
+  expect(rows.map((row) => row.id)).toEqual(["ui:side", "ui:width", "ui:mode", "ui:pane", "ui:dialogs", "ui:palette"]);
+  expect(rows[0]?.value).toBe("right");
+  expect(rows[0]?.kind).toBe("choice");
+  expect(rows[5]?.value).toBe("catppuccin-mocha");
+});
+
+test("/ui changes side, width, mode and palette and persists them", async () => {
+  const { pi, command, ctx } = fakeHost();
+  ui(pi);
+  const run = (args: string) => command("ui").handler(args, ctx);
+
+  await run("side left");
+  await run("width 30");
+  await run("mode wide");
+  await run("palette tokyo-night");
+
+  const stored = loadUiConfig();
+  expect(stored).toMatchObject({ side: "left", width: 30, mode: "wide", palette: "tokyo-night" });
+});
+
+test("invalid values are refused and the stored config is untouched", async () => {
+  saveUiConfig({ ...DEFAULT_UI_CONFIG, side: "right" });
+  const { pi, command, notices, ctx } = fakeHost();
+  ui(pi);
+  await command("ui").handler("side top", ctx);
+  await command("ui").handler("width 3", ctx);
+  expect(loadUiConfig().side).toBe("right");
+  expect(loadUiConfig().width).toBe(24);
+  expect(notices.join(" ")).toContain("/ui");
+});
+
+test("session_start registers the UI settings owner", async () => {
+  const { pi, handler, ctx } = fakeHost();
+  const registry = createOwnerRegistry();
+  pi.events.on(OWNER_REGISTER_EVENT, (request: any) => {
+    request.result = registry.register(request);
+  });
+  ui(pi);
+  await handler("session_start")({}, ctx);
+  expect(registry.list("session-1").map((owner) => owner.id)).toEqual(["ui"]);
+});
+
+test("session_start mounts the panel widget and shutdown clears it", async () => {
+  const { pi, handler, ctx, widgets, statuses } = fakeHost();
+  ui(pi);
+  await handler("session_start")({}, ctx);
+  const panels = widgets[0] as any;
+  expect(typeof panels).toBe("function");
+  expect(panels({ terminal: { columns: 120, rows: 40 } }, {}).render(120).join("\n")).toContain("CONTEXT");
+  expect(statuses.at(-1)).toBe("Ready");
+
+  await handler("tool_execution_start")({}, ctx);
+  expect(widgets.length).toBeGreaterThan(1);
+
+  await handler("session_shutdown")({}, ctx);
+  expect(widgets.at(-1)).toBeUndefined();
+});
+
+test("changing a UI row writes the config through the owner", () => {
+  let written: any;
+  const owner = createUiOwner(() => DEFAULT_UI_CONFIG, (next) => { written = next; });
+  owner.set?.("ui:side", "left");
+  expect(written).toMatchObject({ side: "left" });
+  owner.set?.("ui:width", "30");
+  expect(written).toMatchObject({ width: 30 });
+});
+
+test("a bad ui.json falls back to defaults, keeps the UI and notifies once", async () => {
+  mkdirSync(join(dir, "pi-ano"), { recursive: true });
+  writeFileSync(join(dir, "pi-ano", "ui.json"), JSON.stringify({ palette: "dracula" }));
+  const { pi, handler, ctx, widgets, notices } = fakeHost();
+  expect(() => ui(pi)).not.toThrow();
+  await handler("session_start")({}, ctx);
+  await handler("session_start")({}, ctx);
+  expect(widgets.length).toBeGreaterThan(0);
+  expect(notices.filter((notice) => notice.includes("ui config"))).toHaveLength(1);
+});
+
+test("two column starts in one tick mount a single lease", async () => {
+  saveUiConfig({ ...DEFAULT_UI_CONFIG, pane: "column" });
+  const { pi, handler, command, ctx } = fakeHost();
+  let mounts = 0;
+  ctx.ui.custom = () => { mounts++; return new Promise(() => {}); };
+  ui(pi);
+  await handler("session_start")({}, ctx);
+  await command("ui").handler("side left", ctx);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(mounts).toBe(1);
+  await handler("session_shutdown")({}, ctx);
+});
+
+test("the focused status line uses the terminal width, not a fixed 80 columns", async () => {
+  const { pi, handler, ctx, statuses } = fakeHost();
+  const original = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+  Object.defineProperty(process.stdout, "columns", { value: 10, configurable: true });
+  try {
+    ui(pi);
+    await handler("session_start")({}, ctx);
+    await handler("tool_execution_start")({ toolCallId: "a" }, ctx);
+    expect(visibleWidth(statuses.at(-1) ?? "")).toBeLessThanOrEqual(10);
+    expect(statuses.at(-1)).toContain("…");
+  } finally {
+    if (original) Object.defineProperty(process.stdout, "columns", original);
+    else delete (process.stdout as any).columns;
+    await handler("session_shutdown")({}, ctx);
+  }
+});
+
+test("registered panels replace the empty todos, subagents and diagnostics renderers, in either load order", async () => {
+  const { pi, handler, ctx, widgets } = fakeHost();
+  ui(pi);
+  // Registered before the UI's session_start: the registry listens from factory time.
+  const todos = registerPanel(pi, "session-1", { id: "todos", title: "TODOS", summary: "3 open", render: () => ["○ write tests"] });
+  await handler("session_start")({}, ctx);
+  registerPanel(pi, "session-1", { id: "diagnostics", title: "DIAGNOSTICS", summary: "2 files", render: () => ["a.ts: 1 error"] });
+  const render = () => (widgets[0] as any)({ terminal: { columns: 120, rows: 300 } }, {}).render(120).join("\n");
+  const before = widgets.length;
+  registerPanel(pi, "session-1", { id: "subagents", title: "SUBAGENTS", summary: "1 active", render: () => ["◐ reviewer"] }).changed();
+  expect(widgets.length).toBeGreaterThan(before);
+  const text = render();
+  expect(text).toContain("3 open");
+  expect(text).toContain("1 active");
+  expect(text).toContain("DIAGNOSTICS");
+  expect(text).toContain("2 files");
+  todos.dispose();
+  expect(render()).toContain("0 open");
+});
+
+test("without a diagnostics contribution the panel stays hidden", async () => {
+  const { pi, handler, ctx, widgets } = fakeHost();
+  ui(pi);
+  await handler("session_start")({}, ctx);
+  expect((widgets[0] as any)({ terminal: { columns: 120, rows: 300 } }, {}).render(120).join("\n")).not.toContain("DIAGNOSTICS");
+});

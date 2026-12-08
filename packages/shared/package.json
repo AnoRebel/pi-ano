@@ -1,0 +1,35 @@
+{
+  "name": "@anorebel/pi-ano-shared",
+  "version": "0.1.0",
+  "description": "Shared config store, overflow/ANSI primitives and contracts for the pi-ano toolkit",
+  "license": "MIT",
+  "author": "Ano Rebel",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AnoRebel/pi-ano.git",
+    "directory": "packages/shared"
+  },
+  "homepage": "https://github.com/AnoRebel/pi-ano/tree/main/packages/shared#readme",
+  "bugs": "https://github.com/AnoRebel/pi-ano/issues",
+  "keywords": [
+    "pi-coding-agent"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "bunx tsc -b"
+  }
+}

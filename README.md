@@ -1,0 +1,120 @@
+# pi-ano
+
+![pi-ano sidebar and status row](docs/images/ui-default.png)
+
+A toolkit of extensions for Pi Coding Agent: one package per capability (UI, settings hub, ask,
+automode, search and more). Runs on Pi 1.8 and Pi-Bolt 1.4 (Pi 1.7 API floor). Nothing here
+patches Pi.
+
+## Install
+
+Install only the packages you want:
+
+```bash
+pi install npm:@anorebel/pi-ano-ui
+pi install npm:@anorebel/pi-ano-automode
+```
+
+Or install every published extension package at once with the CLI:
+
+```bash
+bunx @anorebel/pi-ano install
+```
+
+From a checkout, install the packages by path instead:
+
+```bash
+bun install && bun run build
+bun run pi-ano install:local
+```
+
+Both CLI installs back up `~/.pi/agent/settings.json` first. Restart Pi or `/reload` afterwards.
+See [docs/installation.md](docs/installation.md); coming from other Pi extensions, see
+[docs/migration.md](docs/migration.md).
+
+## Packages
+
+| Package | What it owns |
+|---|---|
+| `@anorebel/pi-ano` | `pi-ano` CLI: install, doctor, settings migration, revert |
+| `@anorebel/pi-ano-shared` | config store, overflow/ANSI primitives, host probe, display model, dialog placement, settings-owner contract |
+| `@anorebel/pi-ano-settings` | settings hub UI + owner registry + native Models/Tools/MCP/Jobs owners |
+| `@anorebel/pi-ano-ui` | pane/sidebar, surfaces, panels, status row, transcript, themes, media, actions, modes, subagent view, dialog host |
+| `@anorebel/pi-ano-ask` | `ask_user`, legacy `ask_user_question`, forms and queue |
+| `@anorebel/pi-ano-automode` | rule gate, protected paths, classifier, approval dialog, relay, audit |
+| `@anorebel/pi-ano-search` | `search` tool: web, code, URL reader, cache, ranking |
+| `@anorebel/pi-ano-panels` | todo/workers/lens panel adapters |
+| `@anorebel/pi-ano-misc` | queue status key, session defaults |
+| `@anorebel/pi-ano-clipboard` | clipboard image preview |
+| `@anorebel/pi-ano-diff-review` | git diff review overlay |
+| `@anorebel/pi-ano-pringled` | feedback and helper commands |
+| `@anorebel/pi-ano-prompt-stash` | prompt stash and shortcut dialog |
+
+`shared` is a library dependency of the others; you never install it on its own.
+
+## Commands
+
+| Command | Use |
+|---|---|
+| `/settings-hub` | settings: General, Appearance, Models, Tools & safety, MCP, Jobs, and owner tabs that are installed |
+| `/ui` | `side`, `width`, `mode`, `pane`, `palette`; applies live |
+| `/automode` | gate status and `on/off/allow-all/revoke-session` |
+| `shift+tab` | cycle automode Strict → Ask risky → Allow all |
+| `/search` | search provider/cache summary |
+| `/ask-settings` | ask summary |
+| `/mcp` | MCP panel (servers, sign-in, add/remove) |
+| `/stash` | prompt stash |
+
+Pi binds `shift+tab` to thinking-level cycling and skips extension shortcuts on that key. To
+use the automode cycle, move `app.thinking.cycle` elsewhere in `~/.pi/agent/keybindings.json`:
+
+```json
+{ "app.thinking.cycle": "alt+shift+a" }
+```
+
+See [docs/automode.md](docs/automode.md).
+
+## Session defaults
+
+`@anorebel/pi-ano-misc` can give extensions an environment baseline. Write
+`~/.pi/agent/pi-ano/session-defaults.json` (or `$PI_CODING_AGENT_DIR/pi-ano/…`):
+
+```json
+{ "env": { "SOME_EXTENSION_FLAG": "0" } }
+```
+
+A variable already set in your shell always wins; a malformed file is ignored.
+
+## Recovery switches
+
+- `PI_ANO_DISABLE_UI=1 pi` starts without mounting the sidebar/status.
+- `/ui pane widget` falls back from the split column to panels above the editor.
+- `pi -ne` starts without extensions when a broken extension blocks every run.
+- `bunx @anorebel/pi-ano revert` (or `bun run pi-ano revert` in a checkout) restores the newest
+  `settings-*` backup (never UI/config files).
+- `bun run pi-ano doctor` (in a checkout) reports packaging, host floor, settings and config problems.
+
+## Development
+
+```bash
+bun install
+bun run ci          # build + packaging check + tests + render budget
+bun run pack        # pack every public package into .packs/
+bun run perf        # render budget, see docs/performance.md
+bun run upstream:check --offline
+```
+
+Releasing: see [.changeset/README.md](.changeset/README.md).
+
+## Documentation
+
+- [Installation](docs/installation.md), [Migrating from other Pi extensions](docs/migration.md)
+- [Capability map](docs/capability-map.md), [Modules](docs/modules.md)
+- [UI merge map](docs/ui-merge-map.md), [Verification](docs/verification.md), [Performance](docs/performance.md)
+- [Ask](docs/ask.md), [Automode](docs/automode.md), [Search](docs/search.md)
+
+## License
+
+MIT, see [LICENSE](LICENSE). `@anorebel/pi-ano-prompt-stash` keeps its upstream MIT notice
+([packages/prompt-stash/LICENSE](packages/prompt-stash/LICENSE)). Upstream
+credits are in [upstream/ledger.yaml](upstream/ledger.yaml).

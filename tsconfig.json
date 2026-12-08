@@ -1,0 +1,18 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/shared" },
+    { "path": "./packages/pi-ano" },
+    { "path": "./packages/settings" },
+    { "path": "./packages/ui" },
+    { "path": "./packages/misc" },
+    { "path": "./packages/clipboard" },
+    { "path": "./packages/diff-review" },
+    { "path": "./packages/pringled" },
+    { "path": "./packages/prompt-stash" },
+    { "path": "./packages/ask" },
+    { "path": "./packages/automode" },
+    { "path": "./packages/search" },
+    { "path": "./packages/panels" }
+  ]
+}

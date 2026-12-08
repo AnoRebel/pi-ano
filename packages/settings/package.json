@@ -1,0 +1,58 @@
+{
+  "name": "@anorebel/pi-ano-settings",
+  "version": "0.1.0",
+  "description": "Settings hub for Pi Coding Agent, with an owner registry other packages plug into",
+  "license": "MIT",
+  "author": "Ano Rebel",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AnoRebel/pi-ano.git",
+    "directory": "packages/settings"
+  },
+  "homepage": "https://github.com/AnoRebel/pi-ano/tree/main/packages/settings#readme",
+  "bugs": "https://github.com/AnoRebel/pi-ano/issues",
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "pi-extension"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "pi": {
+    "extensions": [
+      "./dist/index.js"
+    ]
+  },
+  "dependencies": {
+    "@anorebel/pi-ano-shared": "workspace:*",
+    "@anorebel/pi-ano-ui": "workspace:*"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "bunx tsc -b"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./contracts": {
+      "types": "./dist/contracts.d.ts",
+      "import": "./dist/contracts.js"
+    },
+    "./owners": {
+      "types": "./dist/owners/v2.d.ts",
+      "import": "./dist/owners/v2.js"
+    }
+  }
+}

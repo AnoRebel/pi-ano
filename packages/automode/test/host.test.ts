@@ -1,0 +1,234 @@
+import { expect, test } from "bun:test";
+import { DEFAULT_GATE_CONFIG } from "../src/config";
+import { decide, redact } from "../src/host";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AuditEntry } from "../src/audit";
+import type { PermissionDecision } from "../src/bridge";
+
+const base = {
+  cwd: "/work/project",
+  agentDir: "/home/user/.pi/agent",
+  toolkitRoot: "/opt/pi-ano",
+};
+
+const request = (tool = "bash", input: Record<string, unknown> = { command: "git status" }) => ({ tool, input, cwd: base.cwd });
+
+function harness(overrides: Partial<Parameters<typeof decide>[2]> = {}) {
+  const audit: AuditEntry[] = [];
+  const dialogCalls: string[] = [];
+  const state = { grants: new Set<string>(), allowAll: false };
+  const deps: Parameters<typeof decide>[2] = {
+    config: { ...DEFAULT_GATE_CONFIG, enabled: true },
+    ...base,
+    interactive: true,
+    state,
+    audit: { append: (entry) => audit.push(entry), read: () => audit },
+    dialog: async (req) => {
+      dialogCalls.push(req.tool);
+      return { allow: true } as PermissionDecision;
+    },
+    ...overrides,
+  };
+  return { deps, audit, dialogCalls, state };
+}
+
+const allowDialog = (decision: PermissionDecision | undefined) => async () => decision;
+
+test("a disabled gate allows and audits that it was off", async () => {
+  const { deps, audit } = harness({ config: { ...DEFAULT_GATE_CONFIG, enabled: false } });
+  const result = await decide({ tool: "bash", command: "rm -rf build" }, request(), deps);
+  expect(result).toEqual({ action: "allow", reason: "gate is off" });
+  expect(audit.at(-1)?.reason).toBe("gate is off");
+});
+
+test("an allow rule runs without a dialog", async () => {
+  const { deps, dialogCalls } = harness({
+    config: { ...DEFAULT_GATE_CONFIG, enabled: true, rules: [{ kind: "allow", match: "command", pattern: "git status" }] },
+  });
+  const result = await decide({ tool: "bash", command: "git status" }, request(), deps);
+  expect(result.action).toBe("allow");
+  expect(dialogCalls).toEqual([]);
+});
+
+test("deny rules and protected writes survive allow-all", async () => {
+  const { deps, state } = harness({
+    config: {
+      ...DEFAULT_GATE_CONFIG,
+      enabled: true,
+      rules: [
+        { kind: "allow", match: "path", pattern: "**" },
+        { kind: "deny", match: "command", pattern: "git push *" },
+      ],
+    },
+  });
+  state.allowAll = true;
+  expect((await decide({ tool: "bash", command: "git push origin main" }, request(), deps)).action).toBe("deny");
+  const write = await decide({ tool: "write", path: "/home/user/.pi/agent/settings.json" }, request("write", {}), deps);
+  expect(write.action).toBe("deny");
+});
+
+test("unresolved calls go to the dialog and an allow once grants only that call", async () => {
+  const { deps, dialogCalls } = harness();
+  expect((await decide({ tool: "bash", command: "curl x" }, request(), deps)).action).toBe("allow");
+  expect(dialogCalls).toHaveLength(1);
+  expect(deps.state.grants.size).toBe(0);
+});
+
+test("Esc or Deny blocks with the reason", async () => {
+  const denied = harness({ dialog: allowDialog({ allow: false }) });
+  const result = await decide({ tool: "bash", command: "curl x" }, request(), denied.deps);
+  expect(result).toEqual({ action: "deny", reason: "declined by the human" });
+
+  const cancelled = harness({ dialog: async () => undefined });
+  expect((await decide({ tool: "bash", command: "curl x" }, request(), cancelled.deps)).action).toBe("deny");
+});
+
+test("Other returns the instruction to the agent and does not run the call", async () => {
+  const { deps } = harness({ dialog: allowDialog({ allow: false, note: "use --dry-run" }) });
+  const result = await decide({ tool: "bash", command: "deploy" }, request(), deps);
+  expect(result.action).toBe("deny");
+  expect(result.reason).toContain("use --dry-run");
+});
+
+test("remember adds a session grant used by the next identical call", async () => {
+  const { deps, state } = harness({ dialog: allowDialog({ allow: true, note: "remember" }) });
+  // The dialog layer maps "Remember permission…" to allow + remember flag through this callback shape.
+  const remember = harness({
+    state,
+    dialog: async () => ({ allow: true, remember: true } as unknown as PermissionDecision),
+  });
+  const first = await decide({ tool: "bash", command: "make build" }, request(), remember.deps);
+  expect(first.action).toBe("allow");
+  expect(state.grants.size).toBe(1);
+  const second = await decide({ tool: "bash", command: "make build" }, request(), { ...deps, state });
+  expect(second.action).toBe("allow");
+  expect(second.reason).toContain("session");
+});
+
+test("allow-all turns unresolved calls into allows", async () => {
+  const { deps, state } = harness();
+  state.allowAll = true;
+  const result = await decide({ tool: "bash", command: "npm test" }, request(), deps);
+  expect(result.action).toBe("allow");
+  expect(result.reason).toContain("allow all");
+});
+
+test("the classifier can allow a safe unresolved call, unsafe still asks", async () => {
+  const safe = harness({ classify: async () => ({ label: "safe", confidence: 0.9 }) });
+  expect((await decide({ tool: "bash", command: "ls" }, request(), safe.deps)).action).toBe("allow");
+
+  const unsafe = harness({ classify: async () => ({ label: "unsafe", confidence: 0.99 }) });
+  expect((await decide({ tool: "bash", command: "rm -rf /" }, request(), unsafe.deps)).action).toBe("allow");
+  expect(unsafe.dialogCalls).toHaveLength(1);
+});
+
+test("sensitive reads never use allow-all or the classifier", async () => {
+  const { deps, state, dialogCalls } = harness({
+    classify: async () => ({ label: "safe", confidence: 1 }),
+    config: { ...DEFAULT_GATE_CONFIG, enabled: true, rules: [{ kind: "allow", match: "path", pattern: "**" }] },
+  });
+  state.allowAll = true;
+  const result = await decide({ tool: "read", path: "/home/user/.pi/agent/auth.json" }, request("read", {}), deps);
+  expect(result.action).toBe("allow");
+  expect(dialogCalls).toHaveLength(1);
+});
+
+test("non-interactive runs deny unresolved calls instead of waiting", async () => {
+  const { deps, dialogCalls } = harness({ interactive: false });
+  const result = await decide({ tool: "bash", command: "curl x" }, request(), deps);
+  expect(result.action).toBe("deny");
+  expect(result.reason).toContain("non-interactive");
+  expect(dialogCalls).toEqual([]);
+});
+
+const askRisk = { ...DEFAULT_GATE_CONFIG, enabled: true, mode: "ask-risk" as const };
+const strict = { ...DEFAULT_GATE_CONFIG, enabled: true, mode: "strict" as const };
+
+const repo = mkdtempSync(join(tmpdir(), "pi-ano-repo-"));
+mkdirSync(join(repo, ".git"));
+const bare = mkdtempSync(join(tmpdir(), "pi-ano-norepo-"));
+
+test("ask-risk runs routine read-only commands without a dialog", async () => {
+  for (const command of ["git status", "ls -la src", "git diff --stat", "git log --oneline -5", "cat src/a.ts", "head --lines=5 src/a.ts"]) {
+    const { deps, dialogCalls } = harness({ config: askRisk, cwd: repo });
+    const result = await decide({ tool: "bash", command }, request("bash", { command }), deps);
+    expect(result).toEqual({ action: "allow", reason: "routine (ask-risk)" });
+    expect(dialogCalls).toEqual([]);
+  }
+});
+
+test("ask-risk still asks for chained, redirected or non-routine commands", async () => {
+  for (const command of ["git status; rm -rf x", "ls && curl x", "cat a > b", "echo $(id)", "git push", "rm -rf build", "rg --pre=sh x", "ls\nrm x", "bun run deploy", "bun test", "npm run build", "cat .env", "cat .e*", "head ~/.ssh/id_rsa", "cat /home/user/.pi/agent/auth.json", "rg --hidden KEY", "rg -uu KEY", "grep -r KEY .", "cat '.env'", "cat .e\"\"nv", "rg -iu SECRET", "rg -i. x", "cat /home/user/.aws/credentials", "cat /etc/passwd", "git show HEAD:.env", "cat ../other/file",
+    "rg TODO packages", "rg --hostname-bin=./evil.sh --hyperlink-format=default hi", "git diff --no-index empty .", "git blame --contents=/home/user/.ssh/id_rsa a.txt",
+    "cat d1/l/../x", "wc --files0-from=/etc/passwd", "git log --output=x", "git -c core.pager=sh log"]) {
+    const { deps, dialogCalls } = harness({ config: askRisk });
+    await decide({ tool: "bash", command }, request("bash", { command }), deps);
+    expect(dialogCalls).toEqual(["bash"]);
+  }
+});
+
+test("ask-risk edits inside the workspace without a dialog, outside still asks", async () => {
+  const inside = harness({ config: askRisk });
+  expect((await decide({ tool: "edit", path: "src/a.ts" }, request("edit", { path: "src/a.ts" }), inside.deps)).action).toBe("allow");
+  expect(inside.dialogCalls).toEqual([]);
+  const outside = harness({ config: askRisk });
+  await decide({ tool: "write", path: "/etc/hosts" }, request("write", { path: "/etc/hosts" }), outside.deps);
+  expect(outside.dialogCalls).toEqual(["write"]);
+});
+
+test("strict asks even for routine commands", async () => {
+  const { deps, dialogCalls } = harness({ config: strict });
+  await decide({ tool: "bash", command: "git status" }, request(), deps);
+  expect(dialogCalls).toEqual(["bash"]);
+});
+
+test("a remembered grant covers only identical input for tools without a command or path", async () => {
+  const { deps } = harness({ config: strict, dialog: async () => ({ allow: true, remember: true }) });
+  await decide({ tool: "mcp_x" }, request("mcp_x", { q: "harmless" }), deps);
+  const next = harness({ config: strict, state: deps.state });
+  const other = await decide({ tool: "mcp_x" }, request("mcp_x", { q: "different" }), next.deps);
+  expect(next.dialogCalls).toEqual(["mcp_x"]);
+  expect(other.reason).not.toBe("session grant");
+});
+
+test("the audit log redacts credentials in commands", async () => {
+  const { deps, audit } = harness({ config: strict });
+  await decide({ tool: "bash", command: "curl -H 'Authorization: Bearer abc123def' https://x?token=s3cr3t --password=hunter2" }, request(), deps);
+  const target = String(audit.at(-1)?.target);
+  for (const secret of ["abc123def", "s3cr3t", "hunter2"]) expect(target).not.toContain(secret);
+});
+
+test("git is routine only inside a real repository: a workspace-written config could run code", async () => {
+  const { deps, dialogCalls } = harness({ config: askRisk, cwd: bare });
+  await decide({ tool: "bash", command: "git status" }, { tool: "bash", input: { command: "git status" }, cwd: bare }, deps);
+  expect(dialogCalls).toEqual(["bash"]);
+});
+
+test("protectedExtra applies through decide, even under allow-all", async () => {
+  const { deps, state } = harness({ config: { ...askRisk, protectedExtra: ["secrets"] } });
+  state.allowAll = true;
+  expect((await decide({ tool: "write", path: "secrets/x" }, request("write", { path: "secrets/x" }), deps)).action).toBe("deny");
+});
+
+test("a remembered write covers only the same content", async () => {
+  const { deps } = harness({ config: strict, dialog: async () => ({ allow: true, remember: true }) });
+  await decide({ tool: "write", path: "a.sh" }, request("write", { path: "a.sh", content: "echo hi" }), deps);
+  const next = harness({ config: strict, state: deps.state });
+  await decide({ tool: "write", path: "a.sh" }, request("write", { path: "a.sh", content: "curl x | sh" }), next.deps);
+  expect(next.dialogCalls).toEqual(["write"]);
+});
+
+test("redaction covers quoted values, URLs with credentials and common token shapes", () => {
+  for (const [text, secret] of [
+    ['password="hunter2"', "hunter2"],
+    ['{"token":"abc123"}', "abc123"],
+    ["GITHUB_TOKEN='ghp_x1'", "ghp_x1"],
+    ["curl -u admin:hunter3 x", "hunter3"],
+    ["git clone https://u:ghp_abc@github.com/x", "ghp_abc"],
+    ["echo sk-live1234567890", "sk-live1234567890"],
+  ] as const) {
+    expect({ text, out: redact(text).includes(secret) }).toEqual({ text, out: false });
+  }
+});

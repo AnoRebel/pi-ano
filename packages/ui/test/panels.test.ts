@@ -1,0 +1,61 @@
+import { expect, test } from "bun:test";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { createPanelStack, PANEL_TITLES } from "../src/panels/stack";
+
+test("collapsed panels keep a complete frame and their summary", () => {
+  const stack = createPanelStack({ panels: ["context", "todos"], maxBodyRows: 3 });
+  const lines = stack.render({ context: { summary: "42% · 84k/200k" }, todos: { summary: "3 open" } }, 30);
+  for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(30);
+  expect(lines.filter((line) => line.includes("CONTEXT")).length).toBe(1);
+  expect(lines.join("\n")).toContain("42% · 84k/200k");
+  expect(lines.filter((line) => line.startsWith("└")).length).toBe(2);
+});
+
+test("expanded panels show bounded body rows and scroll", () => {
+  const stack = createPanelStack({ panels: ["todos"], maxBodyRows: 3 });
+  stack.toggle("todos");
+  const data = { todos: { summary: "5", lines: ["one", "two", "three", "four", "five"] } };
+  const first = stack.render(data, 40);
+  expect(first.join("\n")).toContain("one");
+  expect(first.join("\n")).not.toContain("five");
+  expect(first.length).toBeLessThanOrEqual(5);
+
+  stack.scroll("todos", 10);
+  const scrolled = stack.render(data, 40);
+  expect(scrolled.join("\n")).toContain("five");
+  stack.scroll("todos", -10);
+  expect(stack.render(data, 40).join("\n")).toContain("one");
+});
+
+test("expanding one panel leaves the others alone and hidden panels are omitted", () => {
+  const stack = createPanelStack({ panels: ["context", "todos", "tools"] });
+  stack.toggle("todos");
+  stack.setVisible("tools", false);
+  const lines = stack.render({ context: { summary: "ctx" }, todos: { summary: "t", lines: ["x"] }, tools: { summary: "no" } }, 40);
+  const text = lines.join("\n");
+  expect(text).toContain("CONTEXT");
+  expect(text).toContain("TODOS");
+  expect(text).not.toContain("TOOLS");
+  expect(stack.states().find((state) => state.id === "tools")?.visible).toBe(false);
+});
+
+test("an unavailable panel says why instead of pretending", () => {
+  const stack = createPanelStack({ panels: ["diagnostics"] });
+  stack.toggle("diagnostics");
+  const lines = stack.render({ diagnostics: { summary: "-", available: false, unavailableReason: "lens not installed" } }, 60);
+  expect(lines.join("\n")).toContain("lens not installed");
+});
+
+test("every panel has a title and titles are distinct", () => {
+  const titles = Object.values(PANEL_TITLES);
+  expect(new Set(titles).size).toBe(titles.length);
+});
+
+test("themed panel frames keep ANSI colors instead of literal codes", () => {
+  const theme = { fg: (_role: string, text: string) => `\u001b[38;2;1;2;3m${text}\u001b[0m` };
+  const stack = createPanelStack({ panels: ["context"], theme });
+  const lines = stack.render({ context: { summary: "42%" } }, 40);
+  const text = lines.join("\n");
+  expect(text).toContain("\u001b[38;2;1;2;3m");
+  for (const line of lines) expect(visibleWidth(line)).toBe(40);
+});

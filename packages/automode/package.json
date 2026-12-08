@@ -1,0 +1,56 @@
+{
+  "name": "@anorebel/pi-ano-automode",
+  "version": "0.1.0",
+  "description": "Permission gate for Pi Coding Agent: rules, protected paths, classifier, approval dialog and audit",
+  "license": "MIT",
+  "author": "Ano Rebel",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AnoRebel/pi-ano.git",
+    "directory": "packages/automode"
+  },
+  "homepage": "https://github.com/AnoRebel/pi-ano/tree/main/packages/automode#readme",
+  "bugs": "https://github.com/AnoRebel/pi-ano/issues",
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "pi-extension"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./migrate": {
+      "types": "./dist/migrate.d.ts",
+      "import": "./dist/migrate.js"
+    }
+  },
+  "dependencies": {
+    "@anorebel/pi-ano-shared": "workspace:*",
+    "@anorebel/pi-ano-settings": "workspace:*",
+    "@anorebel/pi-ano-ui": "workspace:*",
+    "@anorebel/pi-ano-ask": "workspace:*"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "bunx tsc -b"
+  },
+  "pi": {
+    "extensions": [
+      "./dist/index.js"
+    ]
+  }
+}

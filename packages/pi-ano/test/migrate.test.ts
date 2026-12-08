@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { applyLegacy, planLegacy } from "../src/legacy";
+import { isMigrationApplied, planMigration } from "../src/migrate";
+
+let root: string;
+let agentDir: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "pi-ano-migrate-root-"));
+  agentDir = mkdtempSync(join(tmpdir(), "pi-ano-migrate-agent-"));
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+});
+afterEach(() => {
+  delete process.env.PI_CODING_AGENT_DIR;
+  rmSync(root, { recursive: true, force: true });
+  rmSync(agentDir, { recursive: true, force: true });
+});
+
+test("the plan replaces duplicate providers and adds local packages", () => {
+  const settings = {
+    theme: "system",
+    packages: ["npm:pi-lens", "npm:pi-atelier", { source: "npm:pi-web-access" }, "npm:pi-memory"],
+  };
+  const plan = planMigration({ root, settings });
+  expect(plan.removed).toEqual(["npm:pi-atelier", "npm:pi-web-access"]);
+  expect(plan.next.packages).toEqual(expect.arrayContaining([{ source: `${root}/packages/ask` }]));
+  expect(plan.kept).toContain("npm:pi-lens");
+  expect(plan.next.theme).toBe("system");
+  expect(plan.warnings.join(" ")).toContain("docs/migration.md");
+});
+
+test("applying the plan is idempotent", () => {
+  const settings = { packages: ["npm:pi-atelier"] };
+  const first = planMigration({ root, settings });
+  expect(isMigrationApplied(first.next)).toBe(true);
+  const second = planMigration({ root, settings: first.next });
+  expect(second.removed).toEqual([]);
+  expect(second.added).toHaveLength(11);
+});
+
+test("the plan never drops unrelated packages", () => {
+  const settings = { packages: ["npm:pi-lens", "npm:pi-memory", { source: "npm:pi-pigment", themes: [] }] };
+  const plan = planMigration({ root, settings });
+  expect(plan.removed).toEqual([]);
+  expect(plan.next.packages).toHaveLength(3 + 11);
+});
+
+test("a missing packages array is created, not crashed", () => {
+  const plan = planMigration({ root, settings: { theme: "dark" } });
+  expect(plan.added).toHaveLength(11);
+  expect(Array.isArray(plan.next.packages)).toBe(true);
+});
+
+test("applied settings still parse and keep their other keys", () => {
+  const path = join(agentDir, "settings.json");
+  writeFileSync(path, JSON.stringify({ theme: "dark", model: "x" }));
+  const plan = planMigration({ root, settings: JSON.parse(readFileSync(path, "utf8")) });
+  writeFileSync(path, JSON.stringify(plan.next));
+  expect(JSON.parse(readFileSync(path, "utf8")).model).toBe("x");
+});
+
+test("versioned duplicate sources are still replaced, and ask is skipped while permissions is active", () => {
+  const settings = { packages: ["npm:pi-ask-user@0.16.0", "npm:pi-polish@0.1.19"] };
+  const plan = planMigration({ root, settings, skipAsk: true });
+  expect(plan.removed).toEqual(["npm:pi-ask-user@0.16.0"]);
+  expect(plan.added.some((source) => source.endsWith("/packages/ask"))).toBe(false);
+  expect(plan.added).toHaveLength(10);
+});
+
+test("a rerun from another clone replaces earlier pi-ano entries instead of duplicating them", () => {
+  const settings = {
+    packages: [
+      "/opt/old-clone/pi-ano/packages/ask",
+      { source: "/srv/elsewhere/packages/settings/" },
+      "/home/user/src/pi-ano/packages/pi-ano",
+      "npm:@anorebel/pi-ano-search@0.1.0",
+      `${root}/packages/ui`,
+      "/opt/unrelated/packages/tools",
+      "npm:pi-lens",
+    ],
+  };
+  const plan = planMigration({ root, settings });
+  expect(plan.kept).toEqual(["/opt/unrelated/packages/tools", "npm:pi-lens"]);
+  const sources = (plan.next.packages as unknown[]).map((entry) => (typeof entry === "string" ? entry : (entry as { source: string }).source));
+  expect(new Set(sources).size).toBe(sources.length);
+  expect(sources.filter((source) => source.endsWith("/packages/ask"))).toEqual([`${root}/packages/ask`]);
+  const again = planMigration({ root, settings: plan.next });
+  expect(again.next.packages).toEqual(plan.next.packages);
+});
+
+test("the meta package is not added as a Pi package and is not required for an applied migration", () => {
+  const plan = planMigration({ root, settings: {} });
+  expect(plan.added.some((source) => source.endsWith("/packages/pi-ano"))).toBe(false);
+  expect(isMigrationApplied(plan.next)).toBe(true);
+});
+
+test("shipped migrate code carries no author-specific path", () => {
+  const source = readFileSync(join(import.meta.dir, "..", "src", "migrate.ts"), "utf8");
+  expect(source).not.toContain("/Code/pi-ano");
+});
+
+// --- legacy runtime configs and the local permissions extension -----------------
+
+const legacyPermissions = { version: 1, mode: "strict", rules: [{ id: "a", action: "allow", tool: "bash", exact: "git status" }, { id: "b", action: "ask", tool: "bash" }] };
+const writeJson = (path: string, value: unknown): void => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(value));
+};
+const writeLegacyExtension = (): void => writeJson(join(agentDir, "extensions", "permissions", "index.ts"), "export default () => {}");
+
+test("legacy permissions and web-search configs convert into missing pi-ano configs", () => {
+  writeJson(join(agentDir, "permissions", "config.json"), legacyPermissions);
+  writeJson(join(agentDir, "web-search.json"), { searchRouting: { providers: ["exa", "brave"] } });
+  const plan = planLegacy(agentDir);
+  expect(plan.conversions.map(({ pkg, status, imported, dropped }) => ({ pkg, status, imported, dropped }))).toEqual([
+    { pkg: "automode", status: "convert", imported: ["a"], dropped: ["b"] },
+    { pkg: "search", status: "convert", imported: ["exa"], dropped: ["brave"] },
+  ]);
+  expect(existsSync(join(agentDir, "pi-ano", "automode.json"))).toBe(false);
+
+  applyLegacy(agentDir, plan, join(agentDir, "pi-ano", "backups"), "stamp");
+  const automode = JSON.parse(readFileSync(join(agentDir, "pi-ano", "automode.json"), "utf8"));
+  expect(automode).toMatchObject({ enabled: true, mode: "strict", rules: [{ kind: "allow", match: "command", pattern: "git status" }] });
+  expect(JSON.parse(readFileSync(join(agentDir, "pi-ano", "search.json"), "utf8")).providers).toEqual(["exa"]);
+  // The legacy files stay in place for rollback.
+  expect(existsSync(join(agentDir, "web-search.json"))).toBe(true);
+});
+
+test("an existing pi-ano config is never overwritten", () => {
+  writeJson(join(agentDir, "web-search.json"), { searchRouting: { providers: ["exa"] } });
+  writeJson(join(agentDir, "pi-ano", "search.json"), { version: 1, providers: ["duckduckgo"] });
+  const plan = planLegacy(agentDir);
+  expect(plan.conversions).toMatchObject([{ pkg: "search", status: "exists" }]);
+  applyLegacy(agentDir, plan, join(agentDir, "pi-ano", "backups"), "stamp");
+  expect(JSON.parse(readFileSync(join(agentDir, "pi-ano", "search.json"), "utf8")).providers).toEqual(["duckduckgo"]);
+});
+
+test("an unrecognised or unreadable legacy file is reported and skipped", () => {
+  writeFileSync(join(agentDir, "web-search.json"), "{broken");
+  writeJson(join(agentDir, "permissions", "config.json"), { something: "else" });
+  writeLegacyExtension();
+  const plan = planLegacy(agentDir);
+  expect(plan.conversions.map(({ pkg, status }) => [pkg, status])).toEqual([["automode", "unrecognized"], ["search", "unrecognized"]]);
+  expect(plan.disableExtension).toBe(false);
+  applyLegacy(agentDir, plan, join(agentDir, "pi-ano", "backups"), "stamp");
+  expect(existsSync(join(agentDir, "pi-ano", "automode.json"))).toBe(false);
+  expect(existsSync(join(agentDir, "extensions", "permissions", "index.ts"))).toBe(true);
+});
+
+test("converting the permissions config moves the legacy extension into the backups", () => {
+  writeJson(join(agentDir, "permissions", "config.json"), legacyPermissions);
+  writeLegacyExtension();
+  const plan = planLegacy(agentDir);
+  expect(plan.disableExtension).toBe(true);
+  const backups = join(agentDir, "pi-ano", "backups");
+  const moved = applyLegacy(agentDir, plan, backups, "stamp");
+  expect(moved).toBe(join(backups, "extension-permissions-stamp"));
+  expect(existsSync(join(agentDir, "extensions", "permissions"))).toBe(false);
+  expect(existsSync(join(moved!, "index.ts"))).toBe(true);
+});
+
+test("nothing legacy means nothing to do", () => {
+  expect(planLegacy(agentDir)).toEqual({ conversions: [], disableExtension: false });
+});

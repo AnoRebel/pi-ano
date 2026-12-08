@@ -1,0 +1,174 @@
+# Releases, started by hand (Actions → Release → Run workflow), on main:
+# 1. version: applies the pending changesets (the thirteen @anorebel/pi-ano* packages share one version), runs the build and
+#    tests, packs, commits, tags `v<version>`, pushes. With no changesets it releases the current version
+#    once, if it has no tag yet (the first release). A dry run stops before pushing.
+# 2. npm: publishes the packed tarballs through trusted publishing: an OIDC token from this workflow, no
+#    npm token stored here. Provenance is added by npm itself, once the repository is public. Staged by
+#    default: nothing is live until approved on npmjs.com (Staged Packages, with 2FA).
+# 3. jsr: off by default (needs the @anorebel scope and each package linked on jsr.io) (tick `jsr`, or run jsr.yml afterwards).
+# 4. github: a GitHub release for the tag, with the version's changelog.
+# The publish jobs are called from here, not triggered by the tag: a push made with GITHUB_TOKEN starts
+# no workflows. Releasing by hand, and npm and JSR setup: .changeset/README.md.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      npm_tag:
+        description: npm dist-tag (`latest` is what a plain `npm i` installs)
+        type: choice
+        options: [latest, next]
+        default: latest
+      stage:
+        description: Stage on npm (live only once approved on npmjs.com)
+        type: boolean
+        default: true
+      jsr:
+        description: Also publish to JSR (needs the @anorebel scope and packages on jsr.io)
+        type: boolean
+        default: false
+      dry_run:
+        description: Dry run (version, test and pack; publish nothing)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    environment: release
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      sha: ${{ steps.tag.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Apply changesets
+        run: |
+          if [ -n "$(find .changeset -name '*.md' ! -name README.md)" ]; then
+            bun run release:version
+          else
+            version=$(node -p 'require("./packages/pi-ano/package.json").version')
+            if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+              echo "::error::No changesets to release, and v$version is already tagged."
+              exit 1
+            fi
+            echo "No changesets: releasing v$version as it is (first release)."
+          fi
+      # build + packaging check + tests + render budget
+      - run: bun run ci
+      - run: bun run pack
+      - name: Commit and tag
+        id: tag
+        run: |
+          version=$(node -p 'require("./packages/pi-ano/package.json").version')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "chore(release): v$version"
+          git tag -a "v$version" -m "v$version"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          {
+            echo "### v$version"
+            printf -- '- %s\n' .packs/*.tgz
+            git show --stat --format= HEAD
+          } >> "$GITHUB_STEP_SUMMARY"
+      # a dry run pushes with --dry-run: write access is checked, nothing changes
+      - name: Push
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: git push ${DRY_RUN:+"$DRY_RUN"} --follow-tags origin HEAD:main
+
+  npm:
+    needs: version
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun run pack
+      # trusted publishing needs npm 11.5+, staging 11.15+, dist-tags over OIDC 11.21+
+      - run: npm install -g npm@12.2.3
+      - name: Publish
+        env:
+          NPM_TAG: ${{ inputs.npm_tag }}
+          STAGE: ${{ inputs.stage && 'stage' || '' }}
+        run: |
+          for tarball in .packs/*.tgz; do
+            id=$(tar -xOzf "$tarball" package/package.json | node -p 'const p = JSON.parse(require("fs").readFileSync(0)); p.name + "@" + p.version')
+            if npm view "$id" version >/dev/null 2>&1; then
+              echo "$id is already on npm"
+            else
+              npm ${STAGE:+"$STAGE"} publish "$tarball" --tag "$NPM_TAG" --access public
+            fi
+          done
+
+  # in jsr.yml, which can also be started by hand; npm and the GitHub release don't wait for it
+  jsr:
+    needs: [version, npm]
+    if: ${{ inputs.jsr }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/jsr.yml
+    with:
+      ref: ${{ needs.version.outputs.sha }}
+
+  github:
+    needs: [version, npm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PRERELEASE: ${{ inputs.npm_tag != 'latest' && '--prerelease' || '' }}
+        run: |
+          version=${TAG#v}
+          # this version's section of each package's changelog
+          for log in packages/*/CHANGELOG.md; do
+            section=$(awk -v v="$version" '$0 == "## " v {on=1; next} /^## / {on=0} on' "$log")
+            if [ -n "$section" ]; then
+              printf '## %s\n%s\n\n' "$(node -p "require('./$(dirname "$log")/package.json').name")" "$section"
+            fi
+          done > notes.md
+          [ -s notes.md ] || echo "pi-ano $version. See the [README](https://github.com/AnoRebel/pi-ano#readme)." > notes.md
+          gh release create "$TAG" --title "$TAG" --notes-file notes.md ${PRERELEASE:+"$PRERELEASE"}
