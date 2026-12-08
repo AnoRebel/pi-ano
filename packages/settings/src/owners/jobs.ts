@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SettingsOwner } from "@anorebel/pi-ano-shared";
+import type { SettingsOwner, SettingsRow } from "@anorebel/pi-ano-shared";
 
 const REQUEST = "pi-background-tasks:host:request:v1";
 const RESPONSE = "pi-background-tasks:host:response:v1";
@@ -87,8 +87,21 @@ export function createJobsOwner(pi: Pick<ExtensionAPI, "events">, ctx: Extension
       disposed = true;
     },
     rows: () => {
+      const refreshRow: SettingsRow = {
+        id: "jobs:refresh",
+        label: "Refresh",
+        group: "Actions",
+        scope: "Owner",
+        kind: "action",
+        value: "refresh",
+        choices: [{ label: "Refresh now", value: "refresh" }],
+        help: "Re-read the job list.",
+      };
       if (snapshot.error) {
-        return [{ id: "jobs:error", label: "Jobs unavailable", group: "Jobs", scope: "Owner", kind: "readonly", value: snapshot.error, help: "pi-background-tasks host API is not answering." }];
+        return [
+          { id: "jobs:error", label: "Jobs unavailable", group: "Jobs", scope: "Owner", kind: "readonly", value: snapshot.error, help: "pi-background-tasks host API is not answering.", changeHint: "Load pi-background-tasks, then Refresh." },
+          refreshRow,
+        ];
       }
       const counts = snapshot.counts;
       const running = snapshot.jobs.filter((job) => job.state === "running" || job.state === "started");
@@ -99,48 +112,41 @@ export function createJobsOwner(pi: Pick<ExtensionAPI, "events">, ctx: Extension
           group: "Jobs",
           scope: "Owner",
           kind: "readonly",
-          value: `${running.length} running · ${Number(counts.completed ?? 0)} done · ${Number(counts.failed ?? 0)} failed`,
+          value: snapshot.jobs.length ? `${running.length} running · ${Number(counts.completed ?? 0)} done · ${Number(counts.failed ?? 0)} failed` : "none yet",
           help: "From pi-background-tasks; stop acts on the exact task id.",
+          changeHint: "A summary; stop a running job from its row below.",
         },
-        {
-          id: "jobs:refresh",
-          label: "Refresh",
-          group: "Actions",
-          scope: "Owner",
-          kind: "choice",
-          value: "refresh",
-          choices: [{ label: "Refresh now", value: "refresh" }],
-          help: "Re-read the job list.",
-        },
+        refreshRow,
         {
           id: "jobs:stop-all",
           label: "Stop all running",
           group: "Actions",
           scope: "Owner",
-          kind: "choice",
+          kind: "action",
           value: running.length > 0 ? "stop" : "none",
           choices: running.length > 0 ? [{ label: `Stop ${running.length} jobs`, value: "stop" }] : [],
-          help: running.length > 0 ? "Stops exactly the jobs listed now." : "Nothing is running.",
+          help: running.length > 0 ? "Stops exactly the jobs listed now; asks first." : "Nothing is running.",
           ...(running.length > 0 ? {} : { unavailable: "no running jobs" }),
         },
-        ...snapshot.jobs.map((job) => ({
-          id: `jobs:${job.id}`,
-          label: job.name,
-          group: "Jobs",
-          scope: "Owner" as const,
-          kind: (job.state === "running" || job.state === "started" ? "choice" : "readonly") as "choice" | "readonly",
-          value: job.state,
-          help: job.state === "running" || job.state === "started" ? `Stop ${job.id}` : (job.detail ?? job.id),
-          ...(job.state === "running" || job.state === "started"
-            ? { choices: [{ label: "Stop", value: "stop" }] }
-            : {}),
-        })),
+        ...snapshot.jobs.map((job): SettingsRow => {
+          const live = job.state === "running" || job.state === "started";
+          return live
+            ? { id: `jobs:${job.id}`, label: job.name, group: "Jobs", scope: "Owner", kind: "action", value: "stop", choices: [{ label: `Stop · ${job.state}`, value: "stop" }], help: `Stops ${job.id}; asks first.` }
+            : { id: `jobs:${job.id}`, label: job.name, group: "Jobs", scope: "Owner", kind: "readonly", value: job.state, help: job.detail ?? job.id, changeHint: `${job.state}: a finished job has nothing to change.` };
+        }),
       ];
+    },
+    confirm(id, value) {
+      if (value !== "stop") return undefined;
+      if (id === "jobs:stop-all") return { title: "Stop every running job?", message: "Stops exactly the running jobs listed now." };
+      const job = snapshot.jobs.find((entry) => `jobs:${entry.id}` === id);
+      return { title: `Stop ${job?.name ?? id.slice("jobs:".length)}?`, message: "The job is stopped; its output so far is kept." };
     },
     async set(id, value) {
       if (value !== "stop") {
-        await refresh();
-        return;
+        if (!lease) await this.start();
+        else await refresh();
+        return snapshot.error ? undefined : `Jobs refreshed · ${snapshot.jobs.length} listed`;
       }
       try {
         if (id === "jobs:stop-all") {

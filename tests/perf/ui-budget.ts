@@ -12,6 +12,9 @@ import type { DiffHighlighter } from "../../packages/ui/src/transcript/diff-high
 import { ReadGrouper, readCallText, readItemFromArgs } from "../../packages/ui/src/transcript/read-group";
 import { mountPane } from "../../packages/ui/src/pane/adapter";
 import { contextPanel, todosPanel, subagentsPanel } from "../../packages/ui/src/panels/data";
+import { createSettingsHubView } from "../../packages/settings/src/view";
+import { createHubState } from "../../packages/settings/src/state";
+import { modelChoices } from "../../packages/settings/src/editors";
 
 const BUDGET_MS = 12;
 const SAMPLE_ITERATIONS = 200;
@@ -71,7 +74,26 @@ const fakeTui = {
 };
 const pane = mountPane(fakeTui, (width) => stack.render(panelData, width), { width: 40, side: "right" });
 
+// The settings hub: a 60-row owner tab, then the same frame with a 300-model picker open.
+const hubTheme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
+const hubRows = Array.from({ length: 60 }, (_, index) => ({ id: `row:${index}`, label: `Setting ${index}`, group: `Group ${index % 6}`, scope: "Owner" as const,
+  kind: (["toggle", "choice", "readonly", "number"] as const)[index % 4]!, value: index % 4 === 0 ? true : `value ${index}`, choices: [{ label: `value ${index}`, value: `value ${index}` }], help: "Help text for this setting." }));
+const hubTabs = ["general", "search"] as const;
+const hubState = createHubState({ general: { quietStartup: false, collapseChangelog: true } }, { general: { quietStartup: false, collapseChangelog: true } }, hubTabs);
+hubState.tab = "search";
+const hubModels = modelChoices(Array.from({ length: 300 }, (_, index) => ({ provider: `provider-${index % 12}`, id: `model-${index}` })));
+const hubView = createSettingsHubView({ state: hubState, tabs: hubTabs, getViewport: () => ({ width: 200, height: 50 }), getTheme: () => hubTheme,
+  getRows: () => [...hubRows, { id: "model", label: "Model", group: "Models", scope: "Owner", kind: "model", value: "provider-0/model-0", help: "" }],
+  isSaving: () => false, requestRender() {}, onChange() {}, onAction() {}, getModelChoices: () => hubModels });
+const hubPicker = createSettingsHubView({ state: hubState, tabs: hubTabs, getViewport: () => ({ width: 200, height: 50 }), getTheme: () => hubTheme,
+  getRows: () => [{ id: "model", label: "Model", group: "Models", scope: "Owner", kind: "model", value: "provider-0/model-0", help: "" }],
+  isSaving: () => false, requestRender() {}, onChange() {}, onAction() {}, getModelChoices: () => hubModels });
+hubPicker.render(200);
+hubPicker.handleInput("\r");
+
 const results = [
+  measure("settings hub render(200), 60 rows", () => { hubView.invalidate(); hubView.render(200); }),
+  measure("settings hub, 300-model picker render(200)", () => { hubPicker.invalidate(); hubPicker.render(200); }),
   measure("diff card, cold (parse + render 200)", () => new DiffView(patch, "src/file.ts", "edit", false, appearance, highlighter, () => {}).render(200)),
   measure("diff card, cached render(200)", () => cachedDiff.render(200)),
   measure(`read groups, ${SESSION_CALLS} labels`, () => {

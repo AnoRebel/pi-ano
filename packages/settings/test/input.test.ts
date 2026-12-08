@@ -27,12 +27,14 @@ async function fixture() {
 test('settings hub input keyboard retains tab drafts and native search semantics through resize', async () => {
   const f = await fixture(); f.view.focused = true;
   expect(f.state.tab).toBe('general'); f.render(); f.view.handleInput('\r');
+  // Enter opens the picker; ↓ Enter picks the next option.
+  expect(f.state.read().general.quietStartup).toBe(false); f.view.handleInput('\x1b[B'); f.view.handleInput('\r');
   expect(f.state.read().general.quietStartup).toBe('header');
   f.view.handleInput('\t'); expect(f.state.tab).toBe('search');
   f.render(); f.view.handleInput('/'); f.view.handleInput('s'); expect(f.actions).toEqual([]);
   expect(f.state.query.search).toBe('s'); f.view.handleInput('\x15'); f.view.handleInput('density');
   const marker = f.view.render(80).join('\n'); expect(marker).toContain(tui.CURSOR_MARKER);
-  f.view.handleInput('\x1b'); f.render(); f.view.handleInput(' ');
+  f.view.handleInput('\x1b'); f.render(); f.view.handleInput(' '); f.view.handleInput('\x1b[B'); f.view.handleInput('\r');
   expect(f.owner.density).toBe('compact');
   const focus = f.state.focus.search;
   for (const width of [180,80,180]) { f.viewport.width = width; f.render(); expect(f.state.focus.search).toBe(focus); }
@@ -42,7 +44,7 @@ test('settings hub input keyboard retains tab drafts and native search semantics
 
 test('settings hub input disables edits while saving and keeps actions keyboard accessible on tiny screens', async () => {
   const f = await fixture(); f.render(); f.saving(true); f.view.handleInput('\r'); expect(f.state.read().general.quietStartup).toBe(false);
-  f.saving(false); f.view.handleInput('\r'); expect(f.state.read().general.quietStartup).toBe('header');
+  f.saving(false); f.view.handleInput('\r'); f.view.handleInput('\x1b[B'); f.view.handleInput('\r'); expect(f.state.read().general.quietStartup).toBe('header');
   f.viewport.width = 8; f.viewport.height = 1;
   for (let i=0;i<20;i++) { f.view.handleInput('\x1b[B'); f.render(); if (f.state.focus.general === 'action:undo') break; }
   expect(f.state.focus.general).toBe('action:undo'); f.view.handleInput('\r'); expect(f.state.read().general.quietStartup).toBe(false);
@@ -111,7 +113,7 @@ test('settings hub input works through the real regular-mode keyboard host witho
   const host: any = new TuiMainScreen(terminal); host.requestRender = () => {};
   const overlay = host.showOverlay(f.view, { width: 80, maxHeight: 24, row: 0, col: 0, margin: 0 });
   try {
-    f.render(); host.handleTerminalInput('\r'); expect(f.state.read().general.quietStartup).toBe('header');
+    f.render(); host.handleTerminalInput('\r'); host.handleTerminalInput('\x1b[B'); host.handleTerminalInput('\r'); expect(f.state.read().general.quietStartup).toBe('header');
     host.handleTerminalInput('\t'); expect(f.state.tab).toBe('search');
     expect(writes.join('')).not.toContain('\x1b[?1002h'); expect(writes.join('')).not.toContain('\x1b[?1006h');
   } finally { overlay.hide(); }

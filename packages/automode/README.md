@@ -28,7 +28,7 @@ As a library (gate, rules, classifier adapter, audit, legacy migration):
 | Hook | `tool_call` | Allows or blocks each call, and pins the approved arguments so a later extension can't change them. |
 | Dialog | approval | Allow once, Deny, Remember (identical calls, this session), Allow all for this session, Other (deny with a note for the model), View full request. Remember and Allow all ask for confirmation. |
 | Status | `permissions` key | `Strict`, `Ask risky` or `Allow all (session)` while the gate is on. |
-| Settings tab | Automode | Mode, classifier, rules, protected paths, audit log (read-only). |
+| Settings tab | Automode | Gate on/off, mode (Strict, Ask risky, Allow all for the session), classifier model and threshold apply at once; turning the gate off, Allow all, a classifier or a lower threshold asks first, as `/automode` does. Rules and the log open `/automode rules` and `/automode logs`; protected paths are read-only. All read-only while the config is invalid. |
 
 **`shift+tab` is reserved by Pi** for its thinking-level cycle, and Pi skips extension shortcuts
 on that key. Move thinking-level cycling elsewhere in `~/.pi/agent/keybindings.json` so automode

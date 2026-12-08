@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_GATE_CONFIG, saveGateConfig } from "../src/config";
+import { DEFAULT_GATE_CONFIG, loadGateConfig, saveGateConfig } from "../src/config";
 import { createOwnerRegistry, OWNER_REGISTER_EVENT } from "@anorebel/pi-ano-settings/owners";
-import { DEFAULT_GATE_CONFIG } from "../src/config";
 import automode from "../src/index";
-import { createAutomodeOwner } from "../src/settings";
+import { ALLOW_ALL_CONFIRM, createAutomodeOwner } from "../src/settings";
 
 let dir = "";
 beforeEach(() => {
@@ -61,14 +60,17 @@ test("the automode owner reports mode, classifier, rules and protections", () =>
   expect(owner.tabs).toEqual(["automode"]);
   const rows = owner.rows();
   expect(rows.map((row) => row.id)).toEqual([
+    "automode:enabled",
     "automode:mode",
     "automode:classifier",
     "automode:rules",
     "automode:protected",
     "automode:audit",
   ]);
-  expect(rows[0]?.value).toBe("strict");
-  expect(rows[2]?.value).toBe("1");
+  // Without a control (no running extension) the tab is read-only and says how to change it.
+  expect(rows.every((row) => row.kind === "readonly" && row.changeHint)).toBe(true);
+  expect(rows[1]?.value).toBe("strict");
+  expect(rows[3]?.value).toBe("1");
 });
 
 test("session_start registers the owner and publishes the status key", () => {
@@ -92,4 +94,58 @@ test("the automode command reports the current state", async () => {
   automode(pi);
   await commands.get("automode")?.handler("", ctx);
   expect(notices.join(" ")).toContain("Automode: off");
+});
+
+async function hubOwner() {
+  const host = fakeHost();
+  const registry = createOwnerRegistry();
+  host.pi.events.on(OWNER_REGISTER_EVENT, (request: any) => {
+    request.result = registry.register(request);
+  });
+  automode(host.pi);
+  await host.handlers.get("session_start")?.[0]?.({}, host.ctx);
+  const owner = registry.list("session-1")[0]!;
+  const value = (id: string) => owner.rows().find((row) => row.id === id)?.value;
+  return { ...host, owner, value };
+}
+
+test("the hub edits the gate, mode, classifier and threshold, saving like /automode", async () => {
+  const { owner, value, statuses } = await hubOwner();
+  expect(owner.rows().find((row) => row.id === "automode:enabled")?.kind).toBe("toggle");
+  await owner.set!("automode:enabled", true);
+  expect(loadGateConfig().enabled).toBe(true);
+  expect(statuses.at(-1)).toBe("Ask risky");
+  await owner.set!("automode:mode", "strict");
+  expect(loadGateConfig().mode).toBe("strict");
+  await owner.set!("automode:classifier", "openai/small");
+  await owner.set!("automode:threshold", 0.8);
+  expect(loadGateConfig()).toMatchObject({ classifierModel: "openai/small", threshold: 0.8 });
+  await owner.set!("automode:classifier", "");
+  expect(loadGateConfig().classifierModel).toBeUndefined();
+  // Allow all is session state: confirmed in the hub, never saved.
+  await owner.set!("automode:mode", "session-allow");
+  expect(value("automode:mode")).toBe("session-allow");
+  expect(loadGateConfig().mode).toBe("strict");
+  expect(statuses.at(-1)).toBe("Allow all (session)");
+  await expect(Promise.resolve().then(() => owner.set!("automode:threshold", 2))).rejects.toThrow();
+});
+
+test("changes that relax the gate ask for the same confirmation; tightening does not", async () => {
+  const { owner } = await hubOwner();
+  await owner.set!("automode:enabled", true);
+  expect(owner.confirm!("automode:mode", "session-allow")).toEqual(ALLOW_ALL_CONFIRM);
+  expect(owner.confirm!("automode:enabled", false)?.title).toContain("off");
+  expect(owner.confirm!("automode:classifier", "openai/small")?.title).toContain("classifier");
+  expect(owner.confirm!("automode:threshold", 0.1)?.title).toContain("Lower");
+  expect(owner.confirm!("automode:threshold", 0.9)).toBeUndefined();
+  expect(owner.confirm!("automode:mode", "strict")).toBeUndefined();
+  expect(owner.confirm!("automode:classifier", "")).toBeUndefined();
+});
+
+test("an invalid config keeps every hub row read-only and refuses changes", async () => {
+  writeFileSync(join(dir, "pi-ano", "automode.json"), "{broken");
+  const { owner } = await hubOwner();
+  expect(owner.rows().every((row) => row.kind === "readonly")).toBe(true);
+  expect(owner.rows().find((row) => row.id === "automode:mode")?.changeHint).toContain("invalid");
+  await expect(Promise.resolve().then(() => owner.set!("automode:enabled", false))).rejects.toThrow(/invalid/);
 });

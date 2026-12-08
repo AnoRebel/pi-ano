@@ -27,17 +27,44 @@ dialog is open.
 
 | Tab | Source | Rows |
 |---|---|---|
-| General | Pi settings | Startup display, collapse changelog (saved as User defaults); `/settings` handoff. |
-| Models | built in | Current model, choose model, thinking level, providers. |
+| General | Pi settings | Startup display, collapse changelog (saved as User defaults with Save); `/settings` handoff. |
+| Models | built in | This session's model and thinking level; the default model, default thinking and the models Ctrl+P cycles through (saved to Pi's settings); `/login`, `/logout`. |
 | Tools | built in | One toggle per tool, for this session only; permission policy points to the Automode tab. |
-| MCP | built in | Servers found in `~/.pi/agent/mcp.json`, `.pi/mcp.json`, `.mcp.json` and `~/.config/mcp/mcp.json`; `/mcp` handoff when pi-mcp-adapter is loaded. |
-| Jobs | built in | Background jobs from pi-background-tasks: list, refresh, stop one, stop all. |
+| MCP | built in | Servers found in `~/.pi/agent/mcp.json`, `.pi/mcp.json`, `.mcp.json` and `~/.config/mcp/mcp.json`. With pi-mcp-adapter loaded, a server row prepares `/mcp-adapter enable\|disable <name>`; `/mcp` adds, signs in or removes. |
+| Jobs | built in | Background jobs from pi-background-tasks: refresh, stop one, stop all (both ask first). |
 | Appearance, Ask, Search, Automode, Helpers | other packages | Shown only when that package (ui, ask, search, automode, pringled) registered its owner this session. |
 
+### Rows and what Enter does
+
+The value column shows what a row does: `[x]` toggles, `▾` opens a picker, `✎` an input, `›` a
+list editor, `▶` runs, `↗` hands off. Read-only rows are dimmed and tagged `(read-only)`.
+
+| Kind | Enter |
+|---|---|
+| toggle | Flips the value. |
+| choice | Opens a picker of every option with its description, the current one marked `●`. Type to filter, `↑`/`↓`, Enter selects, Esc clears the filter, then cancels. |
+| model | The same picker over the models of signed-in providers, grouped by provider; optional model rows start with Off. |
+| text, number, secret | An inline input. Enter validates (ranges, whole numbers, the owner's check) and saves; the error shows in red until fixed. A secret starts empty, is masked while typed, and is never displayed. |
+| list | A multi-select: Space enables or disables, `shift+↑`/`shift+↓` (or `alt`) or the `↑ ↓` marks reorder enabled items, Enter saves, Esc cancels. Clicking an item toggles it. |
+| action | Runs now (for example Refresh, Stop); destructive ones ask first. |
+| handoff | Closes the hub and puts its command in an empty composer; you press Enter. |
+| readonly | Shows where and how to change the value. |
+
+The editor takes the list's place; the tabs, help and footer stay where they are, and the key
+line describes the open editor. An unavailable row says why on Enter.
+
+### When changes apply
+
+- General drafts its edits: Save writes the User defaults, Undo and Default reset the draft,
+  and closing with unsaved edits asks first.
+- Every other tab applies a change at once through its owner ("Changes apply immediately" in
+  the footer), shows `✓ <setting>: <value>` (or `✗` and the reason), and offers Undo for the
+  last change on that tab. A change that relaxes a protection (automode off, Allow all, a
+  classifier, a lower threshold) asks the owner's confirmation first, Undo included.
+
 Keys: `tab`/`shift+tab` or `←`/`→` switch tabs, `↑`/`↓` move, `enter`/`space` change or open a
-row, `/` searches, `ctrl+↑`/`ctrl+↓` jump between groups, `esc`
-closes. Closing with unsaved edits asks first. A handoff row closes the hub and puts its command
-in an empty composer; you press Enter.
+row, `/` searches, `ctrl+↑`/`ctrl+↓` jump between groups, `esc` closes (or closes the open
+editor). The mouse selects rows, options and buttons, and scrolls.
 
 ## How it connects
 
@@ -53,11 +80,22 @@ pi.on("session_start", (_event, ctx) => {
   try {
     registerOwner(pi, ctx.sessionManager.getSessionId(), {
       id: "mine", title: "Mine", tabs: ["tools"],
-      rows: () => [{ id: "mine:x", label: "X", group: "Mine", scope: "Owner", kind: "readonly", value: "on", help: "…" }],
+      rows: () => [
+        { id: "mine:on", label: "Enabled", group: "Mine", scope: "Owner", kind: "toggle", value: enabled, help: "…" },
+        { id: "mine:model", label: "Model", group: "Mine", scope: "Owner", kind: "model", optional: true, value: model ?? "", help: "…" },
+        { id: "mine:x", label: "X", group: "Mine", scope: "Owner", kind: "readonly", value: "on", help: "…", changeHint: "Edit mine.json." },
+      ],
+      set(id, value) { /* validate, persist, apply; a returned string replaces the ✓ line */ },
+      confirm(id, value) { return id === "mine:on" && value === false ? { title: "Turn it off?", message: "…" } : undefined; },
     });
   } catch { /* hub not installed */ }
 });
 ```
+
+The row contract (`SettingsRow` in `@anorebel/pi-ano-shared`) is additive: rows written for the
+older `toggle | choice | handoff | readonly` kinds work unchanged. Model rows need no choices; the
+hub lists the host's available models (`provider/id` values). The picker and inputs are exported
+from `@anorebel/pi-ano-settings/editors` (`createPicker`, `createInputEditor`, `modelChoices`).
 
 - [`ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#readme),
   [`ask`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ask#readme),
@@ -69,6 +107,12 @@ pi.on("session_start", (_event, ctx) => {
   takes a lease or a question or permission wait starts.
 - Jobs talks to pi-background-tasks over its host EventBus v1
   (`pi-background-tasks:host:request:v1`); without it the tab says the service is not answering.
+- Models saves defaults through Pi's `SettingsManager` (as General does). Each method is probed,
+  so on a host without one (Pi-Bolt's 1.7 API may lack some) that row turns read-only and points
+  to `/model`, `/settings` or `/scoped-models`. The Ctrl+P list applies to new sessions; there is
+  no extension API to change the current session's scope.
+- The hub never writes MCP config: pi-mcp-adapter owns it, so server rows prepare its own
+  `/mcp-adapter enable|disable` command (plain server names only) and are read-only without it.
 
 See the [module map](https://github.com/AnoRebel/pi-ano/blob/main/docs/modules.md#anorebelpi-ano-settings--settings-hub).
 

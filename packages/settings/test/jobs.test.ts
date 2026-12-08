@@ -31,7 +31,9 @@ test("jobs owner lists tasks and stops an exact id", async () => {
   await owner.start();
   const rows = owner.rows();
   expect(rows.find((row) => row.id === "jobs:summary")?.value).toContain("1 running");
-  expect(rows.find((row) => row.id === "jobs:t1")?.kind).toBe("choice");
+  expect(rows.find((row) => row.id === "jobs:t1")?.kind).toBe("action");
+  expect(rows.find((row) => row.id === "jobs:t2")?.kind).toBe("readonly");
+  expect(owner.confirm?.("jobs:t1", "stop")?.title).toContain("dev server");
   const stopped: string[] = [];
   events.on("pi-background-tasks:host:request:v1", (req: any) => { if (req.operation === "stop") stopped.push(req.payload.taskId); });
   await owner.set("jobs:t1", "stop");

@@ -42,12 +42,15 @@ const NATIVE_HANDOFFS = ['/settings', '/model', '/login', '/logout'];
 const EXTENSION_HANDOFFS: Record<string, string> = {
   '/helpers': 'helpers', '/recap': 'recap', '/heads-up': 'heads-up', '/next': 'next',
   '/diff': 'diff', '/feedback': 'feedback', '/ask-settings': 'ask-settings', '/search': 'search',
-  '/automode': 'automode', '/subagents-fleet': 'subagents-fleet', '/mcp': 'mcp',
+  '/automode': 'automode', '/automode rules': 'automode', '/automode logs': 'automode', '/subagents-fleet': 'subagents-fleet', '/mcp': 'mcp',
   '/lens-toggle': 'lens-toggle', '/lens-context-toggle': 'lens-context-toggle',
   '/lens-widget-toggle': 'lens-widget-toggle', '/lens-health': 'lens-health',
 };
+export const MCP_TOGGLE = /^\/mcp-adapter (?:enable|disable) [A-Za-z0-9][\w.@-]{0,63}$/;
 export function resolveHubHandoff(command: string, commands: readonly { name: string }[]): string | undefined {
   if (NATIVE_HANDOFFS.includes(command)) return command;
+  // pi-mcp-adapter owns server enable/disable; only a plain server name is ever prepared.
+  if (MCP_TOGGLE.test(command)) return commands.some(entry => entry.name === 'mcp-adapter') ? command : undefined;
   const owner = Object.hasOwn(EXTENSION_HANDOFFS, command) ? EXTENSION_HANDOFFS[command] : undefined;
   return owner && commands.some(entry => entry.name === owner) ? command : undefined;
 }

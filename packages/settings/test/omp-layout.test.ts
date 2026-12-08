@@ -57,7 +57,11 @@ test('OMP narrow section jump bar and revealed native search keep correct row hi
   f.view.focused = true; f.view.handleInput('/'); f.view.handleInput('Display preset');
   const raw = f.view.render(80).join('\n'); expect(raw).toContain(tui.CURSOR_MARKER);
   f.view.handleInput('\x1b'); lines = f.render(); const rowY = lines.findIndex(line => line.includes('Display preset') && line.includes('editorial'));
-  expect(rowY).toBeGreaterThan(2); f.click(5, rowY); expect(f.edits).toEqual([['preset', 'minimal']]);
+  expect(rowY).toBeGreaterThan(2); f.click(5, rowY); expect(f.edits).toEqual([]);
+  // The click opened the picker in the list's place; clicking an option selects it.
+  lines = f.render(); const optionY = lines.findIndex(line => line.includes('○ minimal'));
+  expect(lines.some(line => line.includes('● editorial (current)'))).toBe(true);
+  f.click(lines[optionY].indexOf('minimal'), optionY); expect(f.edits).toEqual([['preset', 'minimal']]);
 });
 
 test('OMP headings do not steal focus and keyboard reveals settings after wheel and resize', async () => {

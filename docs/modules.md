@@ -21,8 +21,8 @@ Every package, its files and what each file owns. Behaviour lives in the specs u
 | `src/overflow.ts` | `fitLine`, `truncateWithMarker`, `wrapCell`, `boundedHeight`; ANSI-preserving |
 | `src/host.ts` | capability probe: mode, UI surfaces, widgets, overlays, mouse, event bus, Pi-Bolt detection |
 | `src/display.ts` | display model, templates, segment/panel layout helpers |
-| `src/dialogs.ts` | dialog placement config (`dialogs.json`) with per-dialog overrides |
-| `src/settings.ts` | settings owner contract, registry, event-bus registration |
+| `src/dialogs.ts` | dialog placement config (`dialogs.json`) with per-dialog overrides; `saveDialogPlacement` keeps other keys |
+| `src/settings.ts` | settings owner contract (row kinds, `set`, `confirm`), registry, event-bus registration |
 | `src/packaging.ts` | manifest/import/publish checks used by CI and doctor |
 | `src/abort.ts` | abortable UI wrapper used by ask/automode |
 
@@ -34,14 +34,20 @@ Every package, its files and what each file owns. Behaviour lives in the specs u
 |---|---|
 | `src/index.ts` | extension: `/settings-hub`, dialog host, lease/blocked checks, owner registration, native owners |
 | `src/contracts.ts` | hub row/tab aliases over the shared contract |
-| `src/state.ts` | per-tab drafts, dirty markers, undo/defaults, applied snapshots |
-| `src/view.ts` | tab bar, section rail, rows, search, details, help, mouse and keyboard |
+| `src/state.ts` | General's drafts, dirty markers, undo/defaults, applied snapshots |
+| `src/view.ts` | tab bar, section rail, rows with kind marks, search, details, help, mouse and keyboard; hosts the inline editor; Enter behaviour per row kind |
+| `src/editors.ts` | searchable single/multi/ordered picker, text/number/secret input with validation, model choices grouped by provider |
 | `src/layout.ts` | responsive hub layout + viewport height |
 | `src/providers.ts` | native rows (General, Models, Tools) and the handoff command allowlist |
 | `src/owners/v2.ts` | re-exports the shared owner registry; dynamic tab helper |
-| `src/owners/native.ts` | live Models (model, thinking, providers) and Tools (toggles) owners |
-| `src/owners/mcp.ts` | MCP tab: discovers servers from Pi/project/shared configs, `/mcp` handoff |
-| `src/owners/jobs.ts` | Jobs tab over pi-background-tasks host EventBus v1: list, refresh, stop, stop-all |
+| `src/owners/native.ts` | Models (session model/thinking; default model, default thinking and Ctrl+P models through Pi's SettingsManager, probed) and Tools (toggles) owners |
+| `src/owners/mcp.ts` | MCP tab: discovers servers from Pi/project/shared configs; `/mcp-adapter enable\|disable` and `/mcp` handoffs |
+| `src/owners/jobs.ts` | Jobs tab over pi-background-tasks host EventBus v1: refresh, stop, stop-all (confirmed) |
+
+Row kinds (`SettingsRow.kind` in shared): toggle, choice, model, text, number, secret, list,
+action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓` line and Undo;
+`confirm()` gates changes that relax a protection. See the
+[settings README](../packages/settings/README.md#rows-and-what-enter-does).
 
 ![MCP tab in the settings hub](images/mcp.png)
 
@@ -97,7 +103,7 @@ Every package, its files and what each file owns. Behaviour lives in the specs u
 | `src/paste.ts` | paste files, images and text into a form |
 | `src/config.ts` | `pi-ano/ask.json`: `legacyTool`, `notify` |
 | `src/guard.ts` | duplicate tool registration detection |
-| `src/settings.ts` | Ask owner rows |
+| `src/settings.ts` | Ask owner rows: placement (dialogs.json), legacyTool and notify (ask.json) editable |
 | `src/index.ts` | extension wiring and `/ask-settings` |
 
 ## `@anorebel/pi-ano-automode`
@@ -116,7 +122,7 @@ Every package, its files and what each file owns. Behaviour lives in the specs u
 | `src/config.ts` | `automode.json` validation |
 | `src/migrate.ts` | legacy permissions conversion |
 | `src/host.ts` | resolve one call: rules → grants → allow-all → classifier → dialog → non-interactive deny |
-| `src/settings.ts` | Automode owner rows |
+| `src/settings.ts` | Automode owner rows: gate, mode, classifier model, threshold editable with confirmations; rules and log hand off |
 | `src/relay-server.ts` | socket relay, child carrier, required child registration (pi-subagents' versioned global registry, no package import), question forwarding |
 | `src/index.ts` | `tool_call` hook, relay wiring, config, audit, status, `/automode` |
 
@@ -137,7 +143,7 @@ Child carriers register through `Symbol.for("pi-subagents.required-child-extensi
 | `src/providers/exa-sourcegraph.ts` | optional keyed web/code providers |
 | `src/config.ts` | `search.json` |
 | `src/migrate.ts` | legacy web-search config import |
-| `src/settings.ts` | Search owner rows |
+| `src/settings.ts` | Search owner rows: provider order and toggles, masked keys, ranking/off-topic models, limits |
 | `src/index.ts` | `search` tool registration, `/search`, ranking |
 
 ## Other packages

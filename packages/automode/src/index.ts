@@ -16,7 +16,7 @@ import type { ToolCall } from "./gate.js";
 import { decide, KNOWN_TOOLS, type HostDialogResult, type HostState } from "./host.js";
 import { describeRule, editRules, formatLog, rulesDialog } from "./commands.js";
 import { applyFrozen, freezeArgs } from "./freeze.js";
-import { createAutomodeOwner } from "./settings.js";
+import { ALLOW_ALL_CONFIRM, createAutomodeOwner, type AutomodeControl } from "./settings.js";
 import { publishStatus } from "./status.js";
 import type { Request } from "./types.js";
 import type { AutomodeHealth } from "./launcher.js";
@@ -276,6 +276,40 @@ function setup(pi: ExtensionAPI, options: AutomodeOptions): void {
     publishStatus(ctx.ui, state.allowAll ? "session-allow" : config.mode);
   };
 
+  // The settings hub's Automode tab; it asks the confirmations (owner.confirm) before calling here.
+  const hubControl: AutomodeControl = {
+    broken: () => loaded.error,
+    allowAll: () => state.allowAll,
+    async apply(change) {
+      const ctx = sessionCtx;
+      if (!ctx) throw new Error("no active session");
+      if (loaded.error) throw new Error(`the automode config is invalid; fix it first: ${loaded.error}`);
+      const next: GateConfig = { ...config };
+      let allowAll = state.allowAll;
+      if (change.enabled !== undefined) next.enabled = change.enabled;
+      if (change.mode === "session-allow") {
+        allowAll = true;
+        next.enabled = true;
+      } else if (change.mode) {
+        allowAll = false;
+        next.mode = change.mode;
+      }
+      if (change.classifierModel !== undefined) {
+        if (change.classifierModel) next.classifierModel = change.classifierModel;
+        else delete next.classifierModel;
+      }
+      if (change.threshold !== undefined) next.threshold = change.threshold;
+      // saved first: the live gate never runs with settings that did not persist
+      saveGateConfig(next);
+      const wasEnabled = config.enabled;
+      config = next;
+      state = next.enabled ? { ...state, allowAll } : { grants: new Set(), allowAll: false };
+      if (next.enabled && !wasEnabled) await relay.start(ctx).catch(() => undefined);
+      else if (!next.enabled && wasEnabled) await relay.stop();
+      publish(ctx);
+    },
+  };
+
   pi.on("session_start", async (_event, ctx) => {
     sessionCtx = ctx;
     lifetime = new AbortController();
@@ -286,7 +320,7 @@ function setup(pi: ExtensionAPI, options: AutomodeOptions): void {
     state = { grants: new Set(), allowAll: false };
     budget = createReviewBudget();
     try {
-      owner = registerOwner(pi, ctx.sessionManager.getSessionId(), createAutomodeOwner(() => config));
+      owner = registerOwner(pi, ctx.sessionManager.getSessionId(), createAutomodeOwner(() => config, hubControl));
     } catch {
       owner = undefined;
     }
@@ -362,10 +396,7 @@ function setup(pi: ExtensionAPI, options: AutomodeOptions): void {
         } else if (config.mode === "strict") {
           config = { ...config, mode: "ask-risk" };
         } else {
-          const ok = await ctx.ui.confirm(
-            "Allow all for this session?",
-            "Every unresolved call runs without asking until the session ends. Deny rules and protected paths still block.",
-          );
+          const ok = await ctx.ui.confirm(ALLOW_ALL_CONFIRM.title, ALLOW_ALL_CONFIRM.message);
           if (!ok || !sameSession(ctx)) return;
           state = { ...state, allowAll: true };
         }

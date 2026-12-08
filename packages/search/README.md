@@ -26,7 +26,7 @@ or `jsr:@anorebel/pi-ano-search`, with subpath `./migrate`.
 |---|---|---|
 | Tool | `search` | Exactly one of `query`, `urls` or `ref`; optional `scope` (`web`, `code`, `both`), `recency`, `domains`, `effort` (`fast`, `thorough`), `find`. |
 | Command | `/search` | Panel to toggle providers and set keys, the ranking model and the off-topic model. |
-| Settings tab | Search | Provider toggles; key status (set in `/search`), models, budget, cache, reader limit. |
+| Settings tab | Search | Provider order (enable and reorder) and toggles, keys (typed masked, stored like `/search` does, only their source shown), ranking and off-topic models, budget, cache and reader limit; each saves at once. Read-only while `search.json` is invalid. |
 
 ```json
 { "query": "useSyncExternalStore repo:vercel/next.js", "scope": "code" }

@@ -1,8 +1,10 @@
 import { Input, ScrollView, matchesKey, sliceByColumn, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type Focusable, type TuiMouseEvent, type TuiMouseEventResult } from '@earendil-works/pi-tui';
+import type { SettingsChoice } from '@anorebel/pi-ano-shared';
 import { HUB_TABS, type HubRow, type HubTab, type RowValue } from './contracts.js';
 import type { HubState } from './state.js';
 import { computeHubLayout, type HubRect } from './layout.js';
 import type { ThemeLike } from './contracts.js';
+import { createInputEditor, createPicker, type EditorHit, type FieldEditor } from './editors.js';
 
 export type HubAction = 'save' | 'undo' | 'defaults' | 'close' | 'handoff';
 export interface SettingsHubViewOptions {
@@ -14,13 +16,38 @@ export interface SettingsHubViewOptions {
   getRows(tab: HubTab): HubRow[];
   isSaving(tab: HubTab): boolean;
   requestRender(): void;
+  /** Every value change and every `action` row (value = the row's value) goes through here. */
   onChange(row: HubRow, value: RowValue): void;
   onAction(action: HubAction, command?: string): void;
   getNotice?(): string;
+  /** Shows a one-line notice: read-only rows and unavailable rows explain themselves here. */
+  notify?(text: string): void;
+  /** Model rows list these (grouped by provider). */
+  getModelChoices?(): SettingsChoice[];
+  /** Owner tabs apply immediately; Undo is offered while the last change can be reverted. */
+  canUndo?(tab: HubTab): boolean;
 }
 type Item = HubRow & { action?: HubAction | 'details' };
 type Line = { item: Item } | { group: string };
-type Hit = HubRect & ({ kind: 'row'; item: Item } | { kind: 'tab'; tab: HubTab } | { kind: 'section'; group: string } | { kind: 'search' });
+type Hit = HubRect & ({ kind: 'row'; item: Item } | { kind: 'tab'; tab: HubTab } | { kind: 'section'; group: string } | { kind: 'search' } | { kind: 'editor'; index: number; part: EditorHit['part'] });
+
+/** The value column: the value plus a mark of what Enter does. */
+export function rowDisplay(row: HubRow): string {
+  const label = row.choices?.find(choice => choice.value === row.value)?.label;
+  const text = Array.isArray(row.value)
+    ? (row.value.length ? row.value.map(value => row.choices?.find(choice => choice.value === value)?.label ?? value).join(row.ordered ? ' → ' : ', ') : 'none')
+    : label ?? (typeof row.value === 'boolean' ? (row.value ? 'On' : 'Off') : String(row.value));
+  switch (row.kind) {
+    case 'toggle': return `${row.value ? '[x]' : '[ ]'} ${text}`;
+    case 'choice': case 'model': return `${text || 'Off'} ▾`;
+    case 'text': case 'number': case 'secret': return `${text} ✎`;
+    case 'list': return `${text} ›`;
+    case 'action': return `▶ ${text}`;
+    case 'handoff': return `${text} ↗`;
+    default: return text;
+  }
+}
+const EDITS = new Set(['toggle', 'choice', 'model', 'text', 'number', 'secret', 'list', 'action', 'handoff']);
 const labels: Record<HubTab, string> = { general: 'General', appearance: 'Appearance', ask: 'Ask', search: 'Search', automode: 'Automode', mcp: 'MCP', jobs: 'Jobs', models: 'Models', tools: 'Tools & safety', helpers: 'Helpers' };
 const icons: Record<HubTab, string> = { general: '⚙', appearance: '◈', ask: '?', search: '⌕', automode: '⚿', mcp: '⇄', jobs: '▦', models: '◇', tools: '⚒', helpers: '✧' };
 const fit = (text: string, width: number): string => {
@@ -35,6 +62,8 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
   const tabs = options.tabs ?? HUB_TABS;
   const search = new Input({ prompt: '/ ', placeholder: 'Filter settings' });
   let focused = false, editingSearch = false, details = false, hover = '', reveal = true;
+  let editor: { field: FieldEditor; row: Item; tab: HubTab } | undefined;
+  const notify = (text: string): void => { options.notify?.(text); };
   let last: { key: string; layout: ReturnType<typeof computeHubLayout>; hits: Hit[]; help: HubRect; search?: HubRect } | undefined;
   const viewportKey = (): string => { const size = options.getViewport(); return `${size.width}:${size.height}`; };
   const request = (): void => { last = undefined; options.requestRender(); };
@@ -55,12 +84,13 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
   };
   const actions = (): Item[] => {
     const tab = state.tab, editable = tab === 'general';
-    const make = (action: Item['action'], label: string, disabled = false): Item => ({ id: `action:${action}`, label, group: 'Actions', scope: editable ? 'User' : 'Owner',
-      kind: 'readonly', value: '', help: action === 'details' ? 'Read the selected setting help on very short screens; Escape returns.' : label,
-      action, unavailable: disabled || options.isSaving(tab) ? 'Unavailable while saving or without pending changes' : undefined });
+    const make = (action: Item['action'], label: string, disabled = false, help = label): Item => ({ id: `action:${action}`, label, group: 'Actions', scope: editable ? 'User' : 'Owner',
+      kind: 'readonly', value: '', help: action === 'details' ? 'Read the selected setting help on very short screens; Escape returns.' : help,
+      action, unavailable: disabled || options.isSaving(tab) ? (editable ? 'Nothing to do: no pending changes (or a save is running).' : 'Nothing to undo yet.') : undefined });
     const size = options.getViewport();
     return [
-      ...(editable ? [make('save', 'Save user defaults', !state.isDirty(tab)), make('undo', 'Undo', !state.isDirty(tab)), make('defaults', 'Default')] : []),
+      ...(editable ? [make('save', 'Save user defaults', !state.isDirty(tab)), make('undo', 'Undo', !state.isDirty(tab)), make('defaults', 'Default')]
+        : options.canUndo ? [make('undo', 'Undo', !options.canUndo(tab), 'Reverts the last change made on this tab.')] : []),
       ...(computeHubLayout(size.width, size.height, editingSearch).help.height ? [] : [make('details', 'Details')]), make('close', 'Close'),
     ];
   };
@@ -76,7 +106,7 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
   };
   const groups = (): string[] => [...new Set(dataRows().map(row => row.group).filter(Boolean))];
   const switchTab = (tab: HubTab): void => {
-    state.tab = tab; search.setValue(state.query[tab]); editingSearch = false; search.focused = false; details = false; hover = ''; reveal = false; request();
+    state.tab = tab; editor = undefined; search.setValue(state.query[tab]); editingSearch = false; search.focused = false; details = false; hover = ''; reveal = false; request();
   };
   const stepTab = (delta: number): void => {
     const index = tabs.indexOf(state.tab);
@@ -91,13 +121,27 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
     const all = groups(), current = selected();
     jumpGroup(all[Math.max(0, Math.min(all.length - 1, all.indexOf(current.group) + direction))]);
   };
+  const open = (item: Item, field: FieldEditor): void => { editor = { field, row: item, tab: state.tab }; field.focused = focused; request(); };
+  const close = (): void => { editor = undefined; request(); };
+  const commit = (item: Item) => (value: RowValue): void => { close(); options.onChange(item, value); request(); };
   const activate = (item: Item): void => {
-    if (item.unavailable || options.isSaving(state.tab)) return;
+    if (options.isSaving(state.tab)) { notify('Wait for the current save to finish.'); request(); return; }
+    if (item.unavailable) { notify(`${rowLabel(item)}: ${item.unavailable}`); request(); return; }
     if (item.action === 'details') { details = !details; request(); return; }
     if (item.action) options.onAction(item.action);
-    else if (item.kind === 'handoff' && item.command) options.onAction('handoff', item.command);
+    else if (item.kind === 'handoff') { if (item.command) options.onAction('handoff', item.command); else notify(`${rowLabel(item)}: its command is not available.`); }
     else if (item.kind === 'toggle') options.onChange(item, !item.value);
-    else if (item.kind === 'choice' && item.choices?.length) options.onChange(item, item.choices[(item.choices.findIndex(choice => choice.value === item.value) + 1) % item.choices.length].value);
+    else if (item.kind === 'action') options.onChange(item, item.value);
+    else if (item.kind === 'choice' || item.kind === 'model') {
+      const choices = item.kind === 'model' && !item.choices ? [...(item.optional ? [{ label: 'Off', value: '', description: 'Turn this off' }] : []), ...(options.getModelChoices?.() ?? [])] : item.choices ?? [];
+      if (!choices.length) notify(`${rowLabel(item)}: no options are available${item.kind === 'model' ? ' (no signed-in model provider)' : ''}.`);
+      else open(item, createPicker({ title: rowLabel(item), choices, value: item.value, onSubmit: commit(item), onCancel: close }));
+      return;
+    }
+    else if (item.kind === 'list') { open(item, createPicker({ title: rowLabel(item), choices: item.choices ?? [], value: item.value, multiple: true, ordered: item.ordered, onSubmit: commit(item), onCancel: close })); return; }
+    else if (item.kind === 'text' || item.kind === 'number' || item.kind === 'secret') { open(item, createInputEditor(item, commit(item), close)); return; }
+    else if (item.id === 'empty') notify(item.help);
+    else notify(`${rowLabel(item)} is read-only. ${item.changeHint ?? item.help}`.trim());
     request();
   };
   const move = (delta: number): void => {
@@ -107,9 +151,10 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
   };
   return {
     get focused() { return focused; },
-    set focused(value: boolean) { focused = value; search.focused = value && editingSearch; },
+    set focused(value: boolean) { focused = value; search.focused = value && editingSearch; if (editor) editor.field.focused = value; },
     invalidate() { last = undefined; search.invalidate(); },
     handleInput(data) {
+      if (editor) { editor.field.handleInput(data); request(); return; }
       if (editingSearch) {
         if (matchesKey(data, 'escape') || matchesKey(data, 'enter') || matchesKey(data, 'tab')) { editingSearch = false; search.focused = false; reveal = true; request(); return; }
         search.handleInput(data); state.query[state.tab] = search.getValue(); reveal = true; request(); return;
@@ -144,7 +189,8 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
         return;
       }
       if (event.type === 'wheel') {
-        if (inside(frame.help, event.x, event.y)) help().scrollBy(event.wheelDelta ?? 0);
+        if (editor && inside(frame.layout.list, event.x, event.y)) editor.field.scroll(event.wheelDelta ?? 0);
+        else if (inside(frame.help, event.x, event.y)) help().scrollBy(event.wheelDelta ?? 0);
         else if (inside(frame.layout.list, event.x, event.y)) { list().scrollBy(event.wheelDelta ?? 0); state.scroll[state.tab] = list().scrollTop; reveal = false; }
         else return { handled: true, render: false };
         // Pane bounds survive scrolling; row hit maps do not. Keep wheel bursts inside the hub.
@@ -156,11 +202,15 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
         options.requestRender(); return result;
       }
       if (event.type !== 'click' || event.button !== 'left' || !hit) return;
+      if (hit.kind === 'editor') { editor?.field.click(hit.index, hit.part); request(); return { handled: true, focus: true }; }
+      if (editor && hit.kind !== 'tab') return { handled: true };
       if (hit.kind === 'tab') switchTab(hit.tab);
       else if (hit.kind === 'section') jumpGroup(hit.group);
       else if (hit.kind === 'search') { editingSearch = true; search.focused = focused; request(); }
       else {
-        selected(); state.focus[state.tab] = hit.item.id; activate(hit.item);
+        // The ‹ › arrows of a squeezed button bar only move focus to the neighbouring button.
+        selected(); state.focus[state.tab] = hit.item.id;
+        if (hit.item.action || !hit.item.id.startsWith('action:')) activate(hit.item); else request();
       }
       return { handled: true, focus: true };
     },
@@ -174,12 +224,27 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
       const bodyItems = layout.footerRows ? rows : all;
       const listRect = details ? { ...layout.list, height: 0 } : layout.list;
       const helpRect = details ? { x: layout.inset, y: layout.headerRows, width: Math.max(0, layout.width - 2 * layout.inset), height: layout.bodyHeight } : layout.help;
-      const output = Array.from({ length: layout.height }, () => fit('', layout.width));
+      // Each line is a list of non-overlapping column spans; a later put trims what it covers.
+      // Slicing only happens on overlap, so a frame costs one pass per span instead of two per put.
+      const spans: { x: number; end: number; text: string }[][] = Array.from({ length: layout.height }, () => []);
       const addHit = (hit: Hit): void => { if (hit.width > 0 && hit.height > 0) hits.push(hit); };
       const put = (x: number, y: number, text: string, size = visibleWidth(text)): void => {
         if (y < 0 || y >= layout.height || x < 0 || x >= layout.width) return;
         size = Math.min(size, layout.width - x);
-        output[y] = sliceByColumn(output[y], 0, x) + fit(text, size) + sliceByColumn(output[y], x + size, layout.width);
+        if (size <= 0) return;
+        const end = x + size, kept: { x: number; end: number; text: string }[] = [];
+        for (const span of spans[y]) {
+          if (span.end <= x || span.x >= end) { kept.push(span); continue; }
+          if (span.x < x) kept.push({ x: span.x, end: x, text: sliceByColumn(span.text, 0, x - span.x) });
+          if (span.end > end) kept.push({ x: end, end: span.end, text: sliceByColumn(span.text, end - span.x, span.end - end) });
+        }
+        kept.push({ x, end, text: fit(text, size) });
+        spans[y] = kept;
+      };
+      const compose = (line: { x: number; end: number; text: string }[]): string => {
+        let text = '', column = 0;
+        for (const span of [...line].sort((a, b) => a.x - b.x)) { text += ' '.repeat(Math.max(0, span.x - column)) + span.text; column = span.end; }
+        return text + ' '.repeat(Math.max(0, layout.width - column));
       };
       const border = (y: number, left: string, right: string): void => put(0, y, theme.fg('border', left + '─'.repeat(layout.width - 2) + right));
       const highlight = (text: string): string => theme.bg?.('selectedBg', text) ?? text;
@@ -247,10 +312,10 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
       const textFor = (row: Item): string => {
         const active = row.id === state.focus[state.tab];
         const size = contentWidth;
-        const value = row.choices?.find(choice => choice.value === row.value)?.label ?? (typeof row.value === 'boolean' ? row.value ? 'On' : 'Off' : row.value);
-        const label = `${active ? '›' : ' '} ${rowLabel(row)}${row.unavailable ? ' (unavailable)' : ''}`;
-        const text = row.action || row.id === 'empty' ? fit(label, size) : size >= 20 ? fit(label, Math.min(valueColumn, size - 6)) + fit(String(value), Math.max(0, size - Math.min(valueColumn, size - 6))) : fit(`${label}: ${value}`, size);
-        const styled = row.unavailable || options.isSaving(state.tab) ? theme.fg('muted', text) : active ? theme.bold(theme.fg('accent', text)) : theme.fg('text', text);
+        const value = rowDisplay(row), locked = !row.action && row.id !== 'empty' && !EDITS.has(row.kind);
+        const label = `${active ? '›' : ' '} ${rowLabel(row)}${row.unavailable ? ' (unavailable)' : locked ? ' (read-only)' : ''}`;
+        const text = row.action || row.id === 'empty' ? fit(label, size) : size >= 20 ? fit(label, Math.min(valueColumn, size - 6)) + fit(value, Math.max(0, size - Math.min(valueColumn, size - 6))) : fit(`${label}: ${value}`, size);
+        const styled = row.unavailable || locked || options.isSaving(state.tab) ? (active ? theme.bold(theme.fg('muted', text)) : theme.fg('dim', text)) : active ? theme.bold(theme.fg('accent', text)) : theme.fg('text', text);
         return row.id === hover ? highlight(styled) : styled;
       };
       lists.get(state.tab)!.content.lines = lines.map(line => {
@@ -266,18 +331,25 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
         if (index >= list().scrollTop + listRect.height) list().scrollTo(index - listRect.height + 1);
       }
       reveal = false; state.scroll[state.tab] = list().scrollTop;
-      const listLines = list().render(contentWidth);
-      for (let y = 0; y < listRect.height; y++) {
+      if (editor) {
+        // The editor takes the list's place: header, sections, help and footer keep their rows.
+        const frame = editor.field.render(contentWidth, listRect.height, theme);
+        for (let y = 0; y < listRect.height; y++) put(listRect.x, listRect.y + y, frame.lines[y] ?? '', contentWidth);
+        for (const hit of frame.hits) if (hit.y < listRect.height) addHit({ kind: 'editor', index: hit.index, part: hit.part, x: listRect.x + hit.x, y: listRect.y + hit.y, width: Math.min(hit.width, contentWidth - hit.x), height: 1 });
+      }
+      const listLines = editor ? [] : list().render(contentWidth);
+      for (let y = 0; y < listRect.height && !editor; y++) {
         const line = lines[list().scrollTop + y]; if (!line) continue;
         put(listRect.x, listRect.y + y, listLines[list().scrollTop + y] ?? '', contentWidth);
         if ('item' in line) addHit({ kind: 'row', item: line.item, x: listRect.x, y: listRect.y + y, width: contentWidth, height: 1 });
       }
-      if (layout.framed && listRect.width > 1 && listRect.height && lines.length > listRect.height) {
+      if (!editor && layout.framed && listRect.width > 1 && listRect.height && lines.length > listRect.height) {
         const thumb = Math.max(1, Math.floor(listRect.height * listRect.height / lines.length));
         const top = Math.round((listRect.height - thumb) * list().scrollTop / Math.max(1, lines.length - listRect.height));
         for (let y = 0; y < listRect.height; y++) put(listRect.x + listRect.width - 1, listRect.y + y, theme.fg(y >= top && y < top + thumb ? 'accent' : 'border', y >= top && y < top + thumb ? '┃' : '│'));
       }
-      const description = `${details ? `DETAILS · ${target.label} · Escape returns\n` : ''}${target.unavailable ? target.unavailable + '\n' : ''}${target.help}\n${target.group} · ${target.scope}${target.source ? ' · Canonical source: ' + target.source : ''}`;
+      const about = editor?.row ?? target, problem = editor?.field.error;
+      const description = `${problem ? `✗ ${problem}\n` : ''}${details ? `DETAILS · ${about.label} · Escape returns\n` : ''}${about.unavailable ? about.unavailable + '\n' : ''}${about.help}\n${about.group} · ${about.scope}${about.source ? ' · Canonical source: ' + about.source : ''}`;
       const helpLines = wrapTextWithAnsi(description, Math.max(1, helpRect.width));
       helps.get(state.tab)!.content.lines = helpLines.map(line => theme.fg('muted', fit(line, helpRect.width)));
       help().updateLayout(helpLines.length, helpRect.height, request);
@@ -298,15 +370,16 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
           const index = buttons.indexOf(button);
           for (const [x, target] of [[layout.inset, buttons[(index + buttons.length - 1) % buttons.length]], [layout.width - layout.inset - 1, buttons[(index + 1) % buttons.length]]] as const) addHit({ kind: 'row', item: { ...target, action: undefined, kind: 'readonly' }, x, y, width: 1, height: 1 });
         }
-        const status = options.isSaving(state.tab) ? 'Saving…' : state.isDirty(state.tab) ? 'User defaults · unsaved' : 'No pending changes';
+        const status = options.isSaving(state.tab) ? 'Saving…' : state.tab !== 'general' ? 'Changes apply immediately' : state.isDirty(state.tab) ? 'Unsaved · Save applies' : 'No pending changes';
         if (layout.framed) {
           if (total + visibleWidth(status) + 4 <= innerWidth) put(layout.width - layout.inset - visibleWidth(status), y, theme.fg('accent', status));
-          put(layout.inset, layout.height - 2, theme.fg('muted', '↑↓ select · Enter change · Tab/←→ categories · Ctrl+↑↓ sections · / search · Esc close'), innerWidth);
+          const keys = editor ? `${editor.field.title} · ${editor.field.keys}` : '↑↓ select · Enter edit/open · Tab/←→ categories · Ctrl+↑↓ sections · / search · Esc close';
+          put(layout.inset, layout.height - 2, theme.fg('muted', keys), innerWidth);
           const notice = options.getNotice?.(); if (notice) put(layout.inset, layout.footerY, notice, innerWidth);
-        } else if (layout.footerRows === 2) put(0, layout.footerY, options.getNotice?.() || theme.fg('muted', `${labels[state.tab]} · ${status} · Tab categories / search ↑↓ rows`), layout.width);
+        } else if (layout.footerRows === 2) put(0, layout.footerY, options.getNotice?.() || theme.fg('muted', editor ? editor.field.keys : `${labels[state.tab]} · ${status} · Tab categories / search ↑↓ rows`), layout.width);
       }
       last = { key: viewportKey(), layout, hits, help: helpRect, search: searchRect };
-      return output.map(line => fit(line, layout.width));
+      return spans.map(line => fit(compose(line), layout.width));
     },
   };
 }

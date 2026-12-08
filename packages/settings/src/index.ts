@@ -1,8 +1,8 @@
 import { getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
-import { Editor, SelectList, stripTerminalSequences, truncateToWidth, type Component, type Focusable } from '@earendil-works/pi-tui';
+import { Editor, SelectList, stripTerminalSequences, truncateToWidth, wrapTextWithAnsi, type Component, type Focusable, type SelectItem } from '@earendil-works/pi-tui';
 import { getDisplaySettingsViewportHeight } from './layout.js';
 import { mountDialog } from '@anorebel/pi-ano-ui';
-import { dialogPlacement } from '@anorebel/pi-ano-shared';
+import { dialogPlacement, type SettingsOwner } from '@anorebel/pi-ano-shared';
 import { createGeneralBackend, buildHubRows, resolveHubHandoff } from './providers.js';
 import { createModelsOwner, createToolsOwner } from './owners/native.js';
 import { createMcpOwner } from './owners/mcp.js';
@@ -10,11 +10,21 @@ import { createJobsOwner } from './owners/jobs.js';
 import { availableHubTabs, createOwnerRegistry, registerOwner, OWNER_REGISTER_EVENT } from './owners/v2.js';
 import { createHubState } from './state.js';
 import { createSettingsHubView, type HubAction } from './view.js';
-import type { HubEdit, HubTab } from './contracts.js';
+import type { HubEdit, HubRow, HubTab, RowValue } from './contracts.js';
+import { modelChoices } from './editors.js';
 
 const safeError = (error: unknown): string => error instanceof SyntaxError ? 'Invalid settings JSON; fix the file before saving.'
   : stripTerminalSequences(error instanceof Error ? error.message : 'Settings operation failed').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').slice(0, 240);
 const inert: Component = { render: () => [], invalidate() {} };
+/** The confirmation line's value: choice labels, On/Off, never a secret. */
+export function describeValue(row: HubRow, value: RowValue): string {
+  if (row.kind === 'secret') return value ? 'saved (hidden)' : 'cleared';
+  const label = (entry: RowValue): string => String(row.choices?.find(choice => choice.value === entry)?.label ?? entry);
+  if (Array.isArray(value)) return value.length ? value.map(label).join(row.ordered ? ' → ' : ', ') : 'none';
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (value === '' && (row.kind === 'model' || row.optional)) return 'Off';
+  return label(value as RowValue);
+}
 export default function settingsHub(pi: ExtensionAPI, dependencies: { createGeneral?: (ctx: ExtensionContext) => ReturnType<typeof createGeneralBackend> } = {}): void {
   let generation = 0, active: { id: string; sessionId: string; cancel(): void } | undefined, question = false;
   const leases = new Set<string>();
@@ -52,7 +62,7 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
     if (sessionId === undefined) { retire(true); return; }
     try {
       const jobs = createJobsOwner(pi, ctx);
-      nativeOwners.push(registerOwner(pi, sessionId, createModelsOwner(pi, ctx)), registerOwner(pi, sessionId, createToolsOwner(pi)), registerOwner(pi, sessionId, createMcpOwner(pi, ctx.cwd)), registerOwner(pi, sessionId, jobs), { dispose: () => jobs.dispose() });
+      nativeOwners.push(registerOwner(pi, sessionId, createModelsOwner(pi, ctx, () => SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted: ctx.isProjectTrusted() }) as never)), registerOwner(pi, sessionId, createToolsOwner(pi)), registerOwner(pi, sessionId, createMcpOwner(pi, ctx.cwd)), registerOwner(pi, sessionId, jobs), { dispose: () => jobs.dispose() });
       void jobs.start();
     } catch { /* owners are optional */ }
     retire(true);
@@ -90,6 +100,8 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
         // Only General is drafted here; every owner tab applies its rows through the owner's set().
         const state = createHubState({ general: general.read().values }, { general: general.read().defaults }, tabs);
         let confirmation: SelectList | undefined, confirmationRows = 2, notice = '', requestRender = (): void => {};
+        // The open question: the discard prompt or an owner's confirmation before a change that relaxes a protection.
+        let question: { title: string; message: string; items: SelectItem[]; preselect: number; onSelect(value: string): void } | undefined;
         const live = (): boolean => !closed && active === run && current();
         const rows = (tab = state.tab) => {
           const ownerRows = registry.rows(sessionId, tab);
@@ -98,19 +110,48 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
           return buildHubRows({ tab, snapshot: state.read(), commands: pi.getCommands(), general: general.read(), ownerRows,
             model: ctx.model ? { id: ctx.model.id, provider: ctx.model.provider, thinkingLevel: pi.getThinkingLevel() } : undefined });
         };
+        const listFor = (capacity: number): SelectList => {
+          const theme = ctx.ui.theme, list = new SelectList(question!.items, capacity,
+            { selectedPrefix: text => theme.fg('accent', text), selectedText: text => theme.fg('accent', text), description: text => theme.fg('muted', text), scrollInfo: text => text, noMatch: text => text });
+          list.onCancel = () => { confirmation = undefined; question = undefined; requestRender(); };
+          list.onSelect = item => { const pending = question; confirmation = undefined; question = undefined; requestRender(); pending?.onSelect(item.value); };
+          return list;
+        };
+        const ask = (next: NonNullable<typeof question>): void => {
+          question = next; confirmationRows = 2; confirmation = listFor(2); confirmation.setSelectedIndex(next.preselect); requestRender();
+        };
+        const headerLines = (width: number, height: number): string[] => height <= 1 || !question ? []
+          : [ctx.ui.theme.bold(question.title), ...(question.message ? wrapTextWithAnsi(question.message, Math.max(1, width)).map(line => ctx.ui.theme.fg('muted', line)) : [])]
+            .slice(0, Math.max(1, height - Math.min(question.items.length, 2)));
         const applyEdit = (edit: HubEdit): void => {
-          state.change(edit); notice = ''; requestRender();
+          state.change(edit); requestRender();
         };
         const close = (command?: string): void => {
           if (saving.size) { notice = 'Wait for the current save before closing.'; requestRender(); return; }
           if (state.dirtyTabs().length === 0) { complete(command); return; }
-          const theme = ctx.ui.theme;
-          confirmationRows = 2;
-          confirmation = new SelectList([{ value: 'keep', label: 'Keep editing' }, { value: 'discard', label: 'Discard pending changes', description: 'Persisted User defaults and applied session choices remain.' }], 2,
-            { selectedPrefix: text => theme.fg('accent', text), selectedText: text => theme.fg('accent', text), description: text => theme.fg('muted', text), scrollInfo: text => text, noMatch: text => text });
-          confirmation.onCancel = () => { confirmation = undefined; requestRender(); };
-          confirmation.onSelect = item => { if (item.value === 'discard') complete(command); else { confirmation = undefined; requestRender(); } };
-          requestRender();
+          ask({ title: 'Discard unsaved changes?', message: '', preselect: 0,
+            items: [{ value: 'keep', label: 'Keep editing' }, { value: 'discard', label: 'Discard pending changes', description: 'Persisted User defaults and applied session choices remain.' }],
+            onSelect: value => { if (value === 'discard') complete(command); } });
+        };
+        // Owner tabs apply at once; the last change per tab can be undone through the same owner and confirmation.
+        const undoable = new Map<HubTab, { owner: SettingsOwner; row: HubRow; previous: RowValue }>();
+        const ownerOf = (tab: HubTab, id: string): SettingsOwner | undefined =>
+          registry.list(sessionId).find(entry => entry.tabs.includes(tab) && entry.rows().some(item => item.id === id));
+        const applyOwner = (tab: HubTab, owner: SettingsOwner, row: HubRow, value: RowValue, undo = false): void => {
+          const apply = (): void => {
+            void Promise.resolve().then(() => owner.set!(row.id, value)).then(message => {
+              if (!live()) return;
+              if (undo) undoable.delete(tab);
+              else if (row.kind !== 'action' && row.kind !== 'secret') undoable.set(tab, { owner, row, previous: row.value });
+              notice = `✓ ${typeof message === 'string' && message ? message : `${row.label}: ${describeValue(row, value)}`}${undo ? ' (undone)' : ''}`;
+              requestRender();
+            }).catch((error: unknown) => { if (live()) { notice = `✗ ${row.label}: ${safeError(error)}`; requestRender(); } });
+          };
+          const confirm = owner.confirm?.(row.id, value);
+          if (!confirm) { apply(); return; }
+          ask({ title: confirm.title, message: confirm.message, preselect: 0,
+            items: [{ value: 'cancel', label: 'Cancel', description: 'Nothing changes' }, { value: 'confirm', label: 'Confirm' }],
+            onSelect: choice => { if (choice === 'confirm' && live()) apply(); else { notice = `${row.label} unchanged.`; requestRender(); } } });
         };
         const perform = async (action: HubAction, command?: string): Promise<void> => {
           if (!live()) { complete(); return; }
@@ -122,6 +163,12 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
               close(allowed); return;
             }
             const tab = state.tab;
+            if (tab !== 'general' && action === 'undo') {
+              const last = undoable.get(tab);
+              if (!last) { notice = 'Nothing to undo on this tab.'; requestRender(); return; }
+              const row = rows(tab).find(item => item.id === last.row.id) ?? last.row;
+              applyOwner(tab, last.owner, row, last.previous, true); return;
+            }
             if (tab !== 'general' || saving.has(tab)) return;
             if (action === 'undo') state.markApplied(tab, general.read().values);
             else if (action === 'defaults') state.restoreDefaults(tab);
@@ -156,22 +203,29 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
             getViewport: () => ({ width: tui.terminal.columns, height: getDisplaySettingsViewportHeight(tui.terminal.rows) }),
             getRows: tab => rows(tab), isSaving: tab => saving.has(tab), requestRender: () => tui.requestRender(), getNotice: () => notice,
             onAction: (action, command) => { void perform(action, command); },
+            notify(text) { notice = text; requestRender(); },
+            getModelChoices() {
+              try { return modelChoices(ctx.modelRegistry.getAvailable()); } catch { return []; }
+            },
+            canUndo: tab => undoable.has(tab),
             onChange(row, value) {
               if (!live() || saving.has(state.tab)) return;
               try {
-                const actual = rows().find(item => item.id === row.id);
-                if (!actual || actual.unavailable || actual.kind !== 'toggle' && actual.kind !== 'choice') return;
-                const owner = registry.list(sessionId).find(entry => entry.tabs.includes(state.tab as never));
+                const tab = state.tab, actual = rows().find(item => item.id === row.id);
+                if (!actual) { notice = `${row.label} is no longer available.`; requestRender(); return; }
+                if (actual.unavailable) { notice = `${actual.label}: ${actual.unavailable}`; requestRender(); return; }
+                if (actual.kind === 'readonly' || actual.kind === 'handoff') return;
+                const owner = ownerOf(tab, actual.id);
                 if (owner) {
-                  if (!owner.set) { notice = `${owner.title} rows are read-only; change them with its command.`; requestRender(); return; }
-                  void Promise.resolve(owner.set(actual.id, value)).then(() => {
-                    if (!live()) return;
-                    notice = `${actual.label} saved`; requestRender();
-                  }).catch((error: unknown) => { if (live()) { notice = safeError(error); requestRender(); } });
+                  if (!owner.set) { notice = `${actual.label} is read-only. ${actual.changeHint ?? actual.help}`; requestRender(); return; }
+                  applyOwner(tab, owner, actual, value);
                   return;
                 }
-                if (state.tab === 'general') applyEdit({ tab: 'general', patch: { [row.id]: value } });
-              } catch (error) { notice = safeError(error); requestRender(); }
+                if (tab === 'general') {
+                  applyEdit({ tab: 'general', patch: { [row.id]: value } });
+                  notice = `${actual.label}: ${describeValue(actual, value)} · unsaved, Save applies`; requestRender();
+                }
+              } catch (error) { notice = `✗ ${safeError(error)}`; requestRender(); }
             },
           });
           const check = (): boolean => { if (!live()) { complete(); return false; } return true; };
@@ -179,16 +233,13 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
             get focused() { return view.focused; }, set focused(value: boolean) { view.focused = value; },
             render(width) {
               if (!check()) return [];
-              if (!confirmation) return view.render(width);
-              const height = getDisplaySettingsViewportHeight(tui.terminal.rows), header = height > 1 ? ['Discard unsaved changes?'] : [];
-              const capacity = Math.min(2, Math.max(1, height - header.length));
+              if (!confirmation || !question) return view.render(width);
+              const height = getDisplaySettingsViewportHeight(tui.terminal.rows), header = headerLines(width, height);
+              const capacity = Math.min(question.items.length, Math.max(1, height - header.length));
               if (capacity !== confirmationRows) {
-                const previous = confirmation;
-                confirmationRows = capacity;
-                confirmation = new SelectList([{ value: 'keep', label: 'Keep editing' }, { value: 'discard', label: 'Discard pending changes' }], capacity,
-                  { selectedPrefix: text => ctx.ui.theme.fg('accent', text), selectedText: text => ctx.ui.theme.fg('accent', text), description: text => text, scrollInfo: text => text, noMatch: text => text });
-                confirmation.onSelect = previous.onSelect; confirmation.onCancel = previous.onCancel;
-                confirmation.setSelectedIndex(previous.getSelectedItem()?.value === 'discard' ? 1 : 0);
+                const selected = confirmation.getSelectedItem()?.value;
+                confirmationRows = capacity; confirmation = listFor(capacity);
+                confirmation.setSelectedIndex(Math.max(0, question.items.findIndex(item => item.value === selected)));
               }
               return [...header, ...confirmation.render(width)].slice(0, height).map(line => truncateToWidth(line, width, ''));
             },
@@ -197,7 +248,7 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
               if (!check()) return;
               if (!confirmation) return view.handleMouse?.(event);
               if (event.shift || event.alt || event.ctrl) return;
-              const header = getDisplaySettingsViewportHeight(tui.terminal.rows) > 1 ? 1 : 0;
+              const header = headerLines(event.width, getDisplaySettingsViewportHeight(tui.terminal.rows)).length;
               if (event.y < header) return event.type === 'wheel' ? { handled: true, render: false } : undefined;
               return confirmation.handleMouse({ ...event, y: event.y - header, height: Math.max(0, event.height - header) });
             },

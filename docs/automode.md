@@ -39,6 +39,13 @@ on that key, so move thinking-level cycling to another key in `~/.pi/agent/keybi
 { "app.thinking.cycle": "alt+shift+a" }
 ```
 
+The Automode tab of `/settings-hub` changes the same state: the gate, the mode, the classifier
+model (picked from the signed-in models) and its threshold, each saved at once. Turning the gate
+off, Allow all, a classifier and a lower threshold ask first, with the same text the shortcut
+uses for Allow all; Undo goes through the same check. Rules and the log open `/automode rules`
+and `/automode logs`. Protected paths are never relaxed there. While the config file is invalid
+the tab is read-only and the file is not overwritten.
+
 ## MCP and extension tools
 
 The gate reads the command or target of Pi's own tools (`bash`, `powershell`, `read`, `write`,

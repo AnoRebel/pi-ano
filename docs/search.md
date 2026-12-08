@@ -58,7 +58,11 @@ settings tab report where a key comes from (`set (BRAVE_API_KEY)`, `set (search.
 sets or clears keys, the ranking model and the off-topic model. Keys are typed into Pi's input
 dialog. Outside the terminal UI, `/search` prints the current order and models.
 
-The Search tab of `/settings-hub` toggles providers directly; its key rows hand off to `/search`.
+The Search tab of `/settings-hub` edits the same settings and saves each change at once: the
+provider order (enable, disable and reorder), keys (typed masked and written to `search.json` as
+`/search` does; only their source is shown), the ranking and off-topic models (picked from the
+signed-in models), the inline budget, cache minutes and reader limit. While `search.json` is
+invalid every row is read-only.
 
 ## Results
 
