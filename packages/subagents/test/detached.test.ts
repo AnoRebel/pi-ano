@@ -102,7 +102,8 @@ test("detached runners: a dead runner's live runs show as interrupted and resuma
   write({ kind: "chain" }, { state: "done", chains: [chain] });
   bg.poll(); bg.poll();
   // The asking runner's pid is this process but its command line does not matter to listing; it is alive.
-  assert.deepEqual(wakes.slice(1).map(wake => wake.kind === "run" ? wake.event : wake.kind), ["question", "chain"]);
+  // two independent runners: each wakes once, in no particular order
+  assert.deepEqual(wakes.slice(1).map(wake => wake.kind === "run" ? wake.event : wake.kind).sort(), ["chain", "question"]);
   bg.close();
 
   const old = write({ createdAt: new Date(Date.now() - 30 * 86_400_000).toISOString() }, { state: "done", endedAt: new Date(Date.now() - 30 * 86_400_000).toISOString(), runs: [done] });

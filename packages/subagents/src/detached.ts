@@ -111,7 +111,8 @@ export function listRunners(agentDir: string): Runner[] {
   let names: string[];
   try { names = readdirSync(root); } catch { return []; }
   return names.filter(name => ID.test(name)).map(name => readRunner(path.join(root, name))).filter((runner): runner is Runner => Boolean(runner))
-    .sort((a, b) => Date.parse(a.job.createdAt) - Date.parse(b.job.createdAt));
+    // creation order; runners made in the same millisecond keep a stable order instead of the filesystem's
+    .sort((a, b) => Date.parse(a.job.createdAt) - Date.parse(b.job.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 /**
