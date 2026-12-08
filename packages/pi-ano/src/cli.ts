@@ -44,6 +44,7 @@ if (command === "doctor") {
   } catch (cause) {
     fail(cause);
   }
+  for (const source of result.replaced) console.log(`replaced  ${source}`);
   for (const name of result.installed) console.log(`installed ${name}`);
   for (const name of result.failed) console.error(`failed    ${name}`);
   if (result.installed.length === 0 && result.failed.length === 0) console.error("nothing to install");

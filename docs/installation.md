@@ -34,6 +34,11 @@ point the CLI at a checkout elsewhere.
 Every CLI install backs up `~/.pi/agent/settings.json` to `~/.pi/agent/pi-ano/backups/` before
 running `pi install` for each package. Restart or `/reload` afterwards.
 
+Installing from one source replaces pi-ano entries from another, so each package loads once: a
+checkout install removes `npm:@anorebel/pi-ano-*` entries and entries pointing at other clones, and
+an npm install removes checkout paths. Other packages in `settings.json` are left alone, and
+`pi-ano revert` restores the previous list.
+
 ## Where things live
 
 `~/.pi/agent` is Pi's agent directory; `PI_CODING_AGENT_DIR` overrides it.
@@ -54,7 +59,7 @@ Use `bunx @anorebel/pi-ano <command>` from npm, or `bun run pi-ano <command>` in
 |---|---|
 | `install` | install every extension package (from npm, or by path in a checkout) |
 | `install:local` | install every extension package of a checkout by path |
-| `doctor` | packaging, host floor, settings duplicates, config parse (checkout only) |
+| `doctor` | host floor, settings duplicates, config parse; workspace packaging too in a checkout |
 | `migrate` | dry-run settings migration; `--apply` writes with a backup (checkout only); see [migration.md](migration.md) |
 | `revert` | restore the newest `settings-*` backup; the current file is kept as `settings-*-pre-revert.json` |
 

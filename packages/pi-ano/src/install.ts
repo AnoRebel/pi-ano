@@ -1,11 +1,13 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PIANO_PACKAGES } from "./migrate.js";
+import { isPianoSource, PIANO_PACKAGES, sourceOf, stripVersion } from "./migrate.js";
 
 export interface InstallResult {
   ok: boolean;
   installed: string[];
   failed: string[];
+  /** pi-ano entries from another source that this install removed. */
+  replaced: string[];
   backup?: string;
 }
 
@@ -74,15 +76,38 @@ function backupSettings(agentDir: string, stamp: string, suffix = ".json"): stri
   return backup;
 }
 
+/**
+ * Removes pi-ano entries that point somewhere other than this install's sources (another clone, or
+ * npm when installing from a checkout and vice versa), so each package is loaded once. Runs after
+ * the settings backup, so revert undoes it.
+ */
+function dropOtherSources(agentDir: string, candidates: Candidate[]): string[] {
+  const path = join(agentDir, "settings.json");
+  if (!existsSync(path)) return [];
+  const settings = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+  if (!Array.isArray(settings.packages)) return [];
+  const wanted = new Set(candidates.map((candidate) => candidate.source.replace(/\/+$/, "")));
+  const replaced: string[] = [];
+  settings.packages = settings.packages.filter((entry) => {
+    const source = sourceOf(entry);
+    if (!source || !isPianoSource(source) || wanted.has(stripVersion(source).replace(/\/+$/, ""))) return true;
+    replaced.push(source);
+    return false;
+  });
+  if (replaced.length > 0) writeAtomic(path, `${JSON.stringify(settings, null, 2)}\n`);
+  return replaced;
+}
+
 function installAll(options: Omit<InstallOptions, "root">, candidates: Candidate[]): InstallResult {
   const backup = backupSettings(options.agentDir, options.stamp?.() ?? timestamp());
+  const replaced = dropOtherSources(options.agentDir, candidates);
   const installed: string[] = [];
   const failed: string[] = [];
   for (const candidate of candidates) {
     if (options.run(["pi", "install", candidate.source]) === 0) installed.push(candidate.name);
     else failed.push(candidate.name);
   }
-  return { ok: installed.length > 0 && failed.length === 0, installed, failed, ...(backup ? { backup } : {}) };
+  return { ok: installed.length > 0 && failed.length === 0, installed, failed, replaced, ...(backup ? { backup } : {}) };
 }
 
 /** Installs every extension package of a checkout by path; throws outside a checkout. */

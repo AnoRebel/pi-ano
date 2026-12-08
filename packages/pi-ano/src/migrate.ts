@@ -40,12 +40,12 @@ export const PIANO_PACKAGES = [
 const KNOWN_DIRS = [...PIANO_PACKAGES, "pi-ano", "shared"];
 
 /** Recognises pi-ano entries from any clone (including the paths being added) or from npm. */
-const isPianoSource = (source: string): boolean =>
+export const isPianoSource = (source: string): boolean =>
   source.startsWith("npm:@anorebel/pi-ano") || KNOWN_DIRS.some((dir) => source.replace(/\/+$/, "").endsWith(`/packages/${dir}`));
 
-const stripVersion = (source: string): string => source.replace(/^npm:(@?[^@]+)@[^@]+$/, "npm:$1");
+export const stripVersion = (source: string): string => source.replace(/^npm:(@?[^@]+)@[^@]+$/, "npm:$1");
 
-const sourceOf = (entry: unknown): string | undefined => {
+export const sourceOf = (entry: unknown): string | undefined => {
   if (typeof entry === "string") return entry;
   if (entry && typeof entry === "object" && typeof (entry as Record<string, unknown>).source === "string") {
     return (entry as Record<string, unknown>).source as string;

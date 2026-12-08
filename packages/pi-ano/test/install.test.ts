@@ -92,3 +92,24 @@ test("revert never clobbers a permissions extension that came back meanwhile", (
   expect(result.extension).toBeUndefined();
   expect(readFileSync(join(agentDir, "extensions", "permissions", "index.ts"), "utf8")).toBe("newer");
 });
+
+test("switching between npm and a checkout replaces the other source's pi-ano entries", () => {
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      packages: ["/old/clone/packages/ui", { source: "/old/clone/packages/settings/" }, "npm:other-extension", "npm:@anorebel/pi-ano-ui@0.0.9"],
+      theme: "dark",
+    }),
+  );
+  const result = installPublished({ agentDir, run: () => 0 });
+  const settings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8"));
+  expect(settings.packages).toEqual(["npm:other-extension", "npm:@anorebel/pi-ano-ui@0.0.9"]);
+  expect(settings.theme).toBe("dark");
+  expect(result.replaced).toEqual(["/old/clone/packages/ui", "/old/clone/packages/settings/"]);
+
+  writeExtension("settings");
+  writeExtension("ui");
+  const local = installLocal({ root, agentDir, run: () => 0 });
+  expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")).packages).toEqual(["npm:other-extension"]);
+  expect(local.replaced).toEqual(["npm:@anorebel/pi-ano-ui@0.0.9"]);
+});
