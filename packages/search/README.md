@@ -1,9 +1,11 @@
 # @anorebel/pi-ano-search
 
 One `search` tool for the web, public code and reading known URLs. Keyless providers work out of
-the box (DuckDuckGo, grep.app, direct fetch with a Jina Reader fallback), and Exa and Sourcegraph
-are used when their keys are set. A failing provider falls through to the next. Results are
-cached, carry stable references for follow-up reads, and can be re-ranked by a model you choose.
+the box (DuckDuckGo, Parallel, grep.app, Context7, and a direct reader with a Jina Reader
+fallback); Brave, Exa, GitHub and Sourcegraph are used when their keys are set. A failing or
+off-topic provider falls through to the next. Results show query-aware excerpts within one
+budget, are cached, carry stable references for follow-up reads, and can be re-ranked by a model
+you choose.
 
 ![Search settings](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/search.png)
 
@@ -23,11 +25,12 @@ or `jsr:@anorebel/pi-ano-search`, with subpath `./migrate`.
 | Kind | Name | Use |
 |---|---|---|
 | Tool | `search` | Exactly one of `query`, `urls` or `ref`; optional `scope` (`web`, `code`, `both`), `recency`, `domains`, `effort` (`fast`, `thorough`), `find`. |
-| Command | `/search` | Prints provider order, ranking model and cache lifetime. |
-| Settings tab | Search | Provider order, ranking, inline budget, cache, reader limit (read-only). |
+| Command | `/search` | Panel to toggle providers and set keys, the ranking model and the off-topic model. |
+| Settings tab | Search | Provider toggles; key status (set in `/search`), models, budget, cache, reader limit. |
 
 ```json
 { "query": "useSyncExternalStore repo:vercel/next.js", "scope": "code" }
+{ "query": "middleware library:/vercel/next.js", "scope": "code" }
 { "ref": "3", "find": "timeout" }
 ```
 
@@ -37,13 +40,17 @@ or `jsr:@anorebel/pi-ano-search`, with subpath `./migrate`.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `providers` | `["duckduckgo", "exa", "grep.app", "sourcegraph"]` | Order to try. Unknown names are ignored with a warning. |
+| `providers` | `["brave", "exa", "duckduckgo", "parallel", "grep.app", "github", "sourcegraph", "context7"]` | Order to try. Unknown names are ignored with a warning. |
+| `keys` | unset | Provider keys (`brave`, `exa`, `parallel`, `github`, `sourcegraph`, `context7`); environment variables win. |
 | `rankingModel` | unset | `provider/model` that orders `thorough` results and flags harmful ones. |
-| `maxInlineChars` | `8000` | Inline result budget; larger results return excerpts plus a reference. |
+| `offTopicModel` | unset | `provider/model` that judges fast web results; off-topic ones fall through to the next provider. |
+| `maxInlineChars` | `8000` | Inline budget shared by all results; each URL read gets its own share. |
 | `cacheTtlMs` | `3600000` | Cache lifetime (60 minutes). |
-| `readerLimit` | `8000` | Characters kept from a fetched page. |
+| `readerLimit` | `64000` | Characters stored from a fetched page; previews continue with `{"ref": "n@offset"}`. |
 
-Environment: `EXA_API_KEY` enables Exa, `SOURCEGRAPH_TOKEN` enables Sourcegraph.
+Environment: `BRAVE_API_KEY` (or `BRAVE_SEARCH_API_KEY`), `EXA_API_KEY`, `PARALLEL_API_KEY`,
+`GITHUB_TOKEN` (or `GH_TOKEN`), `SOURCEGRAPH_TOKEN`, `CONTEXT7_API_KEY`. Keys are never shown or
+logged.
 
 ## How it connects
 
@@ -51,6 +58,9 @@ Environment: `EXA_API_KEY` enables Exa, `SOURCEGRAPH_TOKEN` enables Sourcegraph.
 - [`@anorebel/pi-ano`](https://github.com/AnoRebel/pi-ano/tree/main/packages/pi-ano#readme)'s `migrate` imports
   an old `~/.pi/agent/web-search.json` through this package's `./migrate`.
 
-Providers, ranking and data handling: [docs/search.md](https://github.com/AnoRebel/pi-ano/blob/main/docs/search.md).
+Parts are adapted from [pi-web-search](https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-web-search)
+(MIT, Copyright (c) 2026 Gagan Devagiri).
+
+Providers, ranking, token footprint and data handling: [docs/search.md](https://github.com/AnoRebel/pi-ano/blob/main/docs/search.md).
 
 MIT License

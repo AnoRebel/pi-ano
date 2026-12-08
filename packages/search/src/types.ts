@@ -10,6 +10,8 @@ export interface SearchHit {
   line?: number;
   kind: "web" | "code" | "doc";
   flagged?: string;
+  /** For a page read: the exact `ref` that continues past this preview. */
+  more?: string;
 }
 
 export interface SearchFailure {
@@ -25,8 +27,12 @@ export interface ReadResult {
 
 export interface SearchResponse {
   hits: SearchHit[];
+  /** The queries joined; formatting picks query-aware excerpts with it. */
+  query?: string;
   content?: string;
   truncated?: boolean;
+  /** For a ref read: the exact `ref` that continues past this part. */
+  more?: string;
   failures?: SearchFailure[];
   error?: string;
   fromCache?: boolean;
@@ -42,11 +48,16 @@ export interface Provider {
   name: string;
   scopes: readonly ("web" | "code")[];
   search(query: string, options: ProviderSearchOptions): Promise<SearchHit[]>;
+  /** Tried first for queries it is made for, such as Context7 for `library:/owner/name`. */
+  prefers?(query: string): boolean;
 }
 
 export interface Reader {
   read(url: string, signal?: AbortSignal): Promise<ReadResult>;
 }
+
+/** True when the hits do not address the query; the search then tries the next provider. */
+export type OffTopicCheck = (query: string, hits: SearchHit[], signal?: AbortSignal) => Promise<boolean>;
 
 export type Ranker = (hits: SearchHit[], query: string) => Promise<SearchHit[]>;
 

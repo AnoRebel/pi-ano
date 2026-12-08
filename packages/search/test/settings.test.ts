@@ -58,16 +58,39 @@ test("exa and sourcegraph payloads become cited hits", () => {
 });
 
 test("the search owner reports providers, ranking, cache and limits", () => {
-  const owner = createSearchOwner(() => ({ ...DEFAULT_SEARCH_CONFIG, rankingModel: "openai/gpt-5" }));
+  const owner = createSearchOwner(() => ({ ...DEFAULT_SEARCH_CONFIG, rankingModel: "openai/gpt-5" }), undefined, {});
   expect(owner.tabs).toEqual(["search"]);
-  expect(owner.rows().map((row) => row.id)).toEqual([
+  const ids = owner.rows().map((row) => row.id);
+  expect(ids.filter((id) => !/^search:(provider|key):/.test(id))).toEqual([
     "search:providers",
     "search:ranking",
+    "search:offtopic",
     "search:budget",
     "search:cache",
     "search:reader",
   ]);
-  expect(owner.rows()[1]?.value).toBe("openai/gpt-5");
+  expect(ids).toContain("search:provider:brave");
+  expect(ids).toContain("search:key:parallel");
+  expect(owner.rows().find((row) => row.id === "search:ranking")?.value).toBe("openai/gpt-5");
+  // Without a writer every row is read-only.
+  expect(owner.set).toBeUndefined();
+});
+
+test("provider rows toggle and save; key rows show only where a key comes from", () => {
+  let config = { ...DEFAULT_SEARCH_CONFIG, keys: { brave: "stored-secret" } };
+  const owner = createSearchOwner(() => config, (next) => (config = next), { GITHUB_TOKEN: "env-secret" });
+  const rows = owner.rows();
+  const text = JSON.stringify(rows);
+  expect(text).not.toContain("stored-secret");
+  expect(text).not.toContain("env-secret");
+  expect(rows.find((row) => row.id === "search:key:brave")?.value).toBe("set (search.json)");
+  expect(rows.find((row) => row.id === "search:key:github")?.value).toBe("set (GITHUB_TOKEN)");
+  expect(rows.find((row) => row.id === "search:key:exa")?.value).toMatch(/^not set/);
+  owner.set!("search:provider:duckduckgo", false);
+  expect(config.providers).not.toContain("duckduckgo");
+  owner.set!("search:provider:duckduckgo", true);
+  expect(config.providers.at(-1)).toBe("duckduckgo");
+  expect(() => owner.set!("search:budget", true)).toThrow();
 });
 
 test("the extension registers the search tool and a settings command", () => {
