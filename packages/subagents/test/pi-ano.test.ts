@@ -32,7 +32,7 @@ test("nothing is registered at load; at session_start the tool, command and skil
   assert.deepEqual(h.hooks.get("resources_discover")!({}, {}), {});
   h.start();
   assert.deepEqual(h.tools.map(tool => tool.name), ["subagent"]);
-  assert.deepEqual(h.commands, ["subagents"]);
+  assert.deepEqual(h.commands, ["council", "subagents"]);
   const { skillPaths } = h.hooks.get("resources_discover")!({}, {}) as { skillPaths: string[] };
   assert.equal(skillPaths.length, 1);
   assert(existsSync(path.join(skillPaths[0]!, "subagents", "SKILL.md")));
@@ -81,8 +81,9 @@ test("token footprint stays under its ceiling", () => {
   const skill = readFileSync(new URL("../skills/subagents/SKILL.md", import.meta.url), "utf8");
   const listing = tokens(/^name: .*$/m.exec(skill)![0] + /^description: .*$/m.exec(skill)![0]);
   console.log(`subagent tool ≈ ${tool} tokens, skill listing ≈ ${listing} tokens, skill body ≈ ${tokens(skill)} tokens (read on demand)`);
-  // Measured: tool ≈ 616 (951 before chains, workflows, wait, merge and worktrees: the flat schema is cheaper
-  // than the old union of closed branches), listing ≈ 74. A little headroom, no more.
-  assert(tool <= 650, `tool definition ≈ ${tool} tokens`);
+  // Measured: tool ≈ 709 (616 before council, mission, schedule, detach and context:"fork"; 951 before chains,
+  // workflows, wait, merge and worktrees: the flat schema is cheaper than a union of closed branches), listing ≈ 74.
+  // Guidance for the new actions lives in the skill body, read on demand. A little headroom, no more.
+  assert(tool <= 730, `tool definition ≈ ${tool} tokens`);
   assert(listing <= 80, `skill listing ≈ ${listing} tokens`);
 });

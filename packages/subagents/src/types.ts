@@ -12,6 +12,12 @@ export interface Profile extends Limits {
   thinking?: Thinking;
   /** Narrows the mode's tools; `subagent` allows nesting. Undefined = every mode tool. */
   tools?: string[];
+  /** Skills the child loads (paths, or names of skills the owning session has). */
+  skills?: string[];
+  /** Extra extension files the child loads (edit-mode agents only). */
+  extensions?: string[];
+  /** Keeps notes across runs: injected at start, appended with the `remember` tool. */
+  memory?: boolean;
   prompt: string;
   source: string;
 }
@@ -30,6 +36,8 @@ export interface Task {
   worktree?: boolean;
   /** chain/workflow only: tasks with the same step run in parallel; steps run in ascending order. */
   step?: number;
+  /** "fork": the child starts with a copy of the agent's conversation (capped). */
+  context?: "fresh" | "fork";
 }
 export interface Watchdog extends Limits { idleMs: number; loopRepeats: number }
 export interface Config {
@@ -39,6 +47,12 @@ export interface Config {
   watchdog: Watchdog;
   /** Per-agent profiles, keyed by template name. */
   agents: Record<string, Partial<Pick<Profile, "model" | "thinking" | "tools"> & Limits>>;
+  /** /council members (provider/model or agent names) and the model that writes the synthesis. */
+  council: { members: string[]; synthesizer?: string };
+  /** Characters of the agent's conversation a forked child may start with. */
+  forkMaxChars: number;
+  /** How to start the detached runner: the Pi command (defaults to the running Pi). */
+  runner: { command?: string[] };
 }
 export type State = "starting" | "running" | "waiting_for_agent" | "cancelling"
   | "completed" | "failed" | "cancelled" | "interrupted" | "cleanup_unknown";
@@ -99,6 +113,10 @@ export interface RunRecord {
   turns?: number;
   /** Why the run guard stopped the run. */
   watchdog?: string;
+  /** Runs in a detached runner process (outlives Pi); its ID. */
+  runner?: string;
+  /** Started with a copy of the agent's conversation: "fork" (native) or "projection" (text). */
+  forked?: "fork" | "projection";
 }
 export interface WorktreeInfo { path: string; branch: string; base: string; repo: string; merged?: "applied" | "discarded" }
 export interface SubAgentResult { report: string; usage?: Usage; toolErrors: number }
@@ -147,6 +165,7 @@ export interface PreparedTask {
   spec?: Task;
   limits?: Limits;
   worktree?: WorktreeInfo;
+  forked?: "fork" | "projection";
   /** Recheck live policy before admission or resume mutates evidence/capacity. */
   validate(signal?: AbortSignal): void | Promise<void>;
   start(context: RunContext, resumeFrom?: ResumeFrom): Promise<SubAgent>;

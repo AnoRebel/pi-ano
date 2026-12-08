@@ -1,6 +1,7 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { Mailbox, type Mail } from "./mail.ts";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { ProviderBridge } from "./models.ts";
@@ -10,7 +11,9 @@ import { loadTemplates, projectTrusted, resolveRole } from "./templates.ts";
 import { TOOL_NAMES } from "./config.ts";
 import { capabilityCeiling } from "./compat.ts";
 import { parseTask } from "./tool.ts";
-import { Chain, type ChainRecord } from "./workflows.ts";
+import { Chain, type ChainRecord, type ChainState, type Gate, type Step } from "./workflows.ts";
+import type { ForkSeed } from "./fork.ts";
+import { memoryFile } from "./memory.ts";
 import { canonicalDirectory, workspaceRoot } from "./workspace.ts";
 import { planWorktree } from "./worktree.ts";
 import type { ArtifactStore } from "./artifacts.ts";
@@ -33,6 +36,14 @@ export interface Link {
   scoped: string[];
   extensions: string[];
   bridge?: Promise<ProviderBridge>;
+  /** The agent's conversation for `context: "fork"` tasks, taken when they launch. */
+  fork?: () => ForkSeed;
+  /** pi-ano-search's extension file, loaded into children whose tools include `search`. */
+  search?: string;
+  /** Skills the owning session has, by name, for agents that list skills by name. */
+  skills?: ReadonlyMap<string, string>;
+  /** Children run in a detached runner. */
+  detached?: boolean;
 }
 export type Wake = { kind: "run"; record: RunRecord; event: "question" | "finished"; finished: RunRecord[] } | { kind: "chain"; chain: ChainRecord } | { kind: "mail"; mail: Mail };
 /** Bound by the live extension runtime; absent while parked. */
@@ -61,9 +72,13 @@ export class Owner {
   private hooks?: Hooks;
   private queued: Wake[] = [];
   private readonly parents = new WeakMap<PreparedTask, { id?: string }>();
-  constructor(options: { owner: string; config: Config; store: ArtifactStore; admitted: number; link: Link; agentDir: string; unsafeCleanup(record: RunRecord): void; assertLaunchable(): void }) {
+  /** Where chain states are saved for resume; none, no persistence. */
+  private readonly chainDir?: string;
+  private readonly runner?: string;
+  constructor(options: { owner: string; config: Config; store: ArtifactStore; admitted: number; link: Link; agentDir: string; unsafeCleanup(record: RunRecord): void; assertLaunchable(): void; chainDir?: string; runner?: string }) {
     this.owner = options.owner; this.config = options.config; this.link = options.link; this.agentDir = options.agentDir;
-    this.manager = new RunManager({
+    this.chainDir = options.chainDir; this.runner = options.runner;
+    this.manager = new RunManager({ ...(options.runner ? { runner: options.runner } : {}),
       owner: options.owner, config: options.config, store: options.store, admitted: options.admitted,
       changed: () => { this.mail.flush(); this.hooks?.changed(); },
       recorded: record => this.hooks?.recorded(record),
@@ -119,6 +134,20 @@ export class Owner {
         throw new Error(`Agent '${task.template ?? "inline role"}' is outside the capability ceiling set by ${ceiling.sources.join(", ")}`);
       }
       if (ceiling?.allowedTools) profile = { ...profile, tools: (profile.tools ?? TOOL_NAMES).filter(tool => ceiling.allowedTools!.includes(tool)) };
+      const extensions = [...this.link.extensions];
+      if (profile.tools?.includes("search")) {
+        if (!this.link.search) throw new Error(`Agent '${profile.name}' needs web search: install @anorebel/pi-ano-search (pi install npm:@anorebel/pi-ano-search)`);
+        extensions.push(this.link.search);
+      }
+      if (ceiling?.allowedTools && profile.extensions?.length) throw new Error(`Agent '${profile.name}' loads extensions, which the capability ceiling set by ${ceiling.sources.join(", ")} does not allow`);
+      extensions.push(...profile.extensions ?? []);
+      const skills = (profile.skills ?? []).map(skill => {
+        const found = path.isAbsolute(skill) ? skill : this.link.skills?.get(skill);
+        if (!found || !existsSync(found)) throw new Error(`Agent '${profile.name}': skill '${skill}' not found${path.isAbsolute(skill) ? "" : " among this session's skills"}`);
+        return found;
+      });
+      const fork = task.context === "fork" ? this.link.fork?.() : undefined;
+      if (task.context === "fork" && !fork) throw new Error("context: \"fork\" needs the agent's conversation, which this runtime does not have");
       const model = task.model ?? profile.model ?? this.link.agentModel;
       if (model?.includes("/")) bridge.ensure(model.slice(0, model.indexOf("/")));
       let worktree, runCwd = cwd, runWorkspace = workspace;
@@ -132,7 +161,9 @@ export class Owner {
       const plan = prepareNative({
         agentDir: this.agentDir, runtime: bridge.runtime, checkAuth: bridge.checkAuth, task, profile,
         cwd: runCwd, workspace: runWorkspace, settingsCwd: cwd, agentModel: this.link.agentModel, agentThinking: this.link.thinking,
-        scopedModels: () => this.link.scoped, extensions: this.link.extensions,
+        scopedModels: () => this.link.scoped, extensions: [...new Set(extensions)],
+        ...(skills.length ? { skills } : {}), ...(fork ? { fork } : {}), ...(this.link.detached ? { detached: true } : {}),
+        ...(profile.memory ? { memoryFile: memoryFile(this.agentDir, workspace, profile.name) } : {}),
         ...(depth < this.config.maxDepth ? { delegate: this.delegate(parent, depth) } : {}),
         ...(worktree ? { worktree } : {}),
       });
@@ -186,18 +217,62 @@ export class Owner {
   }
 
   /** Starts a chain; its steps are collected here and it wakes the agent once, when it settles. */
-  chain(name: string, tasks: Task[], base: string, input?: string, quiet = false): Chain {
-    for (const [id, old] of this.chains) if (old.record.state !== "running" && this.chains.size >= 16) this.chains.delete(id);
-    const chain: Chain = new Chain(name, tasks, {
-      launch: (step, group, signal) => this.start(step, base, signal, { group, quiet: true }),
-      settled: id => this.manager.settledRecord(id),
-      stop: id => this.manager.stop(id, "Chain stopped"),
-      read: file => readFile(file, "utf8"),
-      changed: () => { this.mail.flush(); this.hooks?.changed(); },
-      finished: record => { if (!chain.quiet) this.deliver({ kind: "chain", chain: record }); },
-    }, input);
+  chain(name: string, tasks: Task[] | Step[], base: string, input?: string, quiet = false, options: { gate?: Gate; goal?: string; mission?: string; id?: string } = {}): Chain {
+    this.prune();
+    let chain!: Chain;
+    chain = new Chain(name, tasks, this.chainDeps(base, () => chain), input, { ...options, base, ...(this.runner ? { runner: this.runner } : {}) });
     chain.quiet = quiet;
     this.chains.set(chain.record.id, chain);
+    return chain;
+  }
+  private prune(): void {
+    for (const [id, old] of this.chains) if (old.record.state !== "running" && this.chains.size >= 16) this.chains.delete(id);
+  }
+  private chainDeps(base: string, chain: () => Chain) {
+    return {
+      launch: (step: Task[], group: string, signal: AbortSignal) => this.start(step, base, signal, { group, quiet: true }),
+      settled: (id: string) => this.manager.settledRecord(id),
+      stop: (id: string) => this.manager.stop(id, "Chain stopped"),
+      read: (file: string) => readFile(file, "utf8"),
+      changed: () => { this.mail.flush(); this.hooks?.changed(); },
+      finished: (record: ChainRecord) => { if (!chain().quiet) this.deliver({ kind: "chain", chain: record }); },
+      save: (state: ChainState) => this.saveChain(state),
+      status: (id: string) => this.manager.has(id) ? this.manager.status(id) : undefined,
+      resume: (id: string) => this.manager.resume(id),
+    };
+  }
+  /** Where a chain's state is kept; undefined when this owner does not persist chains. */
+  chainFile(id: string): string | undefined {
+    return this.chainDir && /^[a-f0-9-]{36}$/.test(id) ? path.join(this.chainDir, `${id}.json`) : undefined;
+  }
+  private saveChain(state: ChainState): void {
+    const file = this.chainFile(state.record.id);
+    if (!file) return;
+    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const temporary = `${file}.${randomUUID()}.tmp`;
+    writeFileSync(temporary, JSON.stringify(state), { mode: 0o600 });
+    renameSync(temporary, file);
+  }
+  /** A saved chain (after a restart, or from another runtime), shown as it was and ready to resume. */
+  restoreChain(file: string): Chain | undefined {
+    let state: ChainState;
+    try { state = JSON.parse(readFileSync(file, "utf8")) as ChainState; } catch { return undefined; }
+    if (state?.version !== 1 || !state.record?.id) return undefined;
+    const known = this.chains.get(state.record.id);
+    if (known) return known;
+    // Runs of the unfinished step that another runtime started: adopt them so they can be continued.
+    const adopt: RunRecord[] = [];
+    for (const id of state.stepRuns[state.done ?? 0] ?? []) {
+      const metadata = state.metadata[id];
+      if (this.manager.has(id) || !metadata) continue;
+      try { adopt.push(JSON.parse(readFileSync(metadata, "utf8")) as RunRecord); } catch { /* Launched again on resume. */ }
+    }
+    if (adopt.length) this.manager.restore(adopt, true);
+    this.prune();
+    let chain!: Chain;
+    chain = new Chain(state.record.name, [], this.chainDeps(state.base, () => chain), state.input, { state, ...(this.runner ? { runner: this.runner } : {}) });
+    this.chains.set(chain.record.id, chain);
+    if (this.chainFile(chain.record.id) !== file) this.saveChain(chain.saved());
     return chain;
   }
 

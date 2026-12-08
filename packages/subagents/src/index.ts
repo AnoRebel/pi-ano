@@ -1,6 +1,9 @@
 // Adapted from pi-subagents (MIT, GaganSD): https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-subagents
 import path from "node:path";
-import { createHash } from "node:crypto";
+import os from "node:os";
+import { existsSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type { JsonValue } from "@earendil-works/pi-ai";
 import {
   getAgentDir, SettingsManager, VERSION,
@@ -14,7 +17,7 @@ import { attach, parseCommand, resolveRun, type InspectActions } from "./inspect
 import {
   DESCRIPTION, OutputSchema, Parameters, parseRequest, presentFinished, presentLaunch, presentRun, presentSummary, presentWake, resultPreview,
 } from "./tool.ts";
-import { errorText, isLive, type Profile, type RunRecord } from "./types.ts";
+import { errorText, isLive, type Profile, type RunRecord, type Task } from "./types.ts";
 import { BoundaryEditor } from "./navigation.ts";
 import { batchSummary, HumanState, stateLabel } from "./presentation.ts";
 import { plain, syncWidget, type WidgetSlot } from "./ui.ts";
@@ -28,6 +31,15 @@ import { doctor } from "./doctor.ts";
 import { capabilityCeiling, costData, EVENTS, legacyState, registerDelegation, registerRpc, registerRuntimeAgents, type CompatHost } from "./compat.ts";
 import { frame } from "./mail.ts";
 import { formatUsage, measuredUsage, usageTotals } from "./usage.ts";
+import { Background } from "./background.ts";
+import { listRunners, prune, RUNNER_ENTRY, terminate, STALE_MS, type Job } from "./detached.ts";
+import { forkSeed } from "./fork.ts";
+import { councilMembers, councilSteps, describeEstimate, estimate } from "./council.ts";
+import { listMissions, MISSION_GATE, newMission, planStep, removeMission, saveMission, viewMission, type Mission } from "./missions.ts";
+import { createSchedule, fire, listSchedules, nextFire, removeSchedule, saveSchedule, schedulerRunning, type Schedule } from "./schedules.ts";
+import { workspaceRoot } from "./workspace.ts";
+import type { ManageOp } from "./tool.ts";
+import type { Gate, Step } from "./workflows.ts";
 
 /** The bundled skill folder (skills/subagents), offered through resources_discover. */
 export const SKILLS = path.dirname(path.dirname(STARTER));
@@ -47,6 +59,8 @@ export const OPEN_EVENT = "pi-ano:subagents:open:v1";
 export const FLEET_SHORTCUT = "ctrl+alt+s";
 /** Session entries recording each run, so a restarted Pi can show and resume interrupted ones. */
 export const RUN_ENTRY = "pi-ano-subagents:run";
+/** Session entries naming each chain's saved state, so a restarted Pi can resume the whole chain. */
+export const CHAIN_ENTRY = "pi-ano-subagents:chain";
 
 /** pi-subagents (npm) is loaded, or this is one of its children: it owns delegation, so this package stays out of the way. */
 export function piSubagentsLoaded(pi: ExtensionAPI): boolean {
@@ -63,6 +77,29 @@ export function piSubagentsLoaded(pi: ExtensionAPI): boolean {
  * forwards ask_user_question), plus the extension that owns /automode, which then forwards every
  * tool call's approval to the owning session through that carrier.
  */
+/** The extension that owns /automode (its gate), if it is a file children can load. */
+export function gatePath(pi: ExtensionAPI): string | undefined {
+  let gate: string | undefined;
+  try { gate = pi.getCommands().find(command => command.name === "automode")?.sourceInfo.path; } catch { /* not bound */ }
+  return gate && !gate.startsWith("<") && !gate.startsWith("builtin:") ? gate : undefined;
+}
+/** pi-ano-search's extension file, when that package (and its `search` tool) is loaded. */
+export function searchPath(pi: ExtensionAPI): string | undefined {
+  try {
+    const tool = pi.getAllTools().find(item => item.name === "search");
+    const file = tool?.sourceInfo?.path;
+    return file && /pi-ano-search|[\\/]packages[\\/]search[\\/]/.test(`${file} ${tool.sourceInfo.source}`) && existsSync(file) ? file : undefined;
+  } catch { return undefined; }
+}
+/** Skills this session loaded, by name, for agents that list skills. */
+export function skillPaths(pi: ExtensionAPI): Map<string, string> {
+  const skills = new Map<string, string>();
+  try {
+    for (const command of pi.getCommands()) if (command.source === "skill" && command.sourceInfo?.path) skills.set(command.name.replace(/^skill:/, ""), command.sourceInfo.path);
+  } catch { /* not bound */ }
+  return skills;
+}
+
 export function childExtensions(pi: ExtensionAPI, sessionId: string): string[] {
   const store = (globalThis as Record<symbol, unknown>)[Symbol.for("pi-subagents.required-child-extensions.v1")] as
     { version?: unknown; bySession?: unknown } | undefined;
@@ -85,6 +122,7 @@ function assertHealthy(): void {
 }
 // Persisted session entry type: kept from the upstream name so sessions recorded before the rename still replay.
 const ADMISSIONS = "minimal-subagents-admissions";
+const DETACHED_NOTE = "Receipt only. It runs in a detached process that keeps going if Pi quits; results wake you here, or the next session in this project.";
 /** print and json modes end when the prompt resolves: launches wait for their own results there. */
 const headless = (ctx: ExtensionContext) => ctx.mode === "print" || ctx.mode === "json";
 
@@ -111,9 +149,23 @@ export function recordedRuns(entries: readonly { type: string; customType?: stri
   }
   return [...runs.values()];
 }
+/** Saved chain states this owner recorded, oldest first (one per chain). */
+export function recordedChains(entries: readonly { type: string; customType?: string; data?: unknown }[], owner: string): string[] {
+  const files = new Map<string, string>();
+  for (const entry of entries) {
+    if (entry.type !== "custom" || entry.customType !== CHAIN_ENTRY) continue;
+    const data = entry.data as { owner?: string; id?: string; file?: string } | undefined;
+    if (data?.owner === owner && typeof data.id === "string" && typeof data.file === "string") files.set(data.id, data.file);
+  }
+  return [...files.values()];
+}
 const cost = (run: RunRecord) => { const usage = measuredUsage(run.usage); return usage?.cost ? `$${usage.cost.toFixed(usage.cost < 1 ? 3 : 2)}` : undefined; };
 
-interface Host { owner: string; ctx: ExtensionContext; own: Owner; widget: WidgetSlot; inspecting?: boolean; closeThread?: () => void; fleetOpen?: boolean }
+interface Host {
+  owner: string; ctx: ExtensionContext; own: Owner; widget: WidgetSlot; inspecting?: boolean; closeThread?: () => void; fleetOpen?: boolean;
+  /** Workspace root of the session: detached runs, missions and schedules belong to it. */
+  project: string; bg: Background; chainsRecorded: Set<string>;
+}
 
 export default function subagents(pi: ExtensionAPI): void {
   let host: Host | undefined;
@@ -192,8 +244,18 @@ export default function subagents(pi: ExtensionAPI): void {
       };
       ctx.ui.setEditorComponent(plainFactory);
     }
-    // Take over runs that kept working through a /reload, or show the ones a restart interrupted.
+    // Take over runs that kept working through a /reload, show the ones a restart interrupted, and pick up detached runs of this project.
     const waiting = parked().get(owner);
+    const project = await workspaceRoot(ctx.cwd).catch(() => ctx.cwd);
+    const detached = listRunners(agentDir).filter(runner => runner.job.project === project && runner.job.kind !== "scheduler");
+    if (detached.length || (typeof ctx.sessionManager.getEntries === "function" && recordedChains(ctx.sessionManager.getEntries(), owner).length)) {
+      try {
+        const state = await current(ctx);
+        const working = state.bg.runs().filter(run => isLive(run.state)).length;
+        if (working) ctx.ui.notify(`Sub-agents: ${working} detached run(s) still working in this project; /subagents to see them`, "info");
+      } catch (error) { try { ctx.ui.notify(`Sub-agents: detached runs not picked up: ${plain(errorText(error))}`, "warning"); } catch { /* No UI. */ } }
+    }
+    try { ensureScheduler(ctx); } catch (error) { try { ctx.ui.notify(`Sub-agents: scheduler not started: ${plain(errorText(error))}`, "warning"); } catch { /* No UI. */ } }
     if (waiting || (typeof ctx.sessionManager.getEntries === "function" && recordedRuns(ctx.sessionManager.getEntries(), owner).length)) {
       try {
         const state = await current(ctx);
@@ -227,6 +289,10 @@ export default function subagents(pi: ExtensionAPI): void {
   }
   function changed(): void {
     if (!host) return;
+    for (const [id] of host.own.chains) {
+      const file = host.own.chainFile(id);
+      if (file && !host.chainsRecorded.has(id)) { host.chainsRecorded.add(id); try { pi.appendEntry(CHAIN_ENTRY, { owner: host.owner, id, file }); } catch { /* Resume after a restart needs it; the run still goes on. */ } }
+    }
     for (const listener of inspectors) { try { listener(); } catch { /* Overlay never determines run success. */ } }
     if (!refresh) refresh = setTimeout(() => { refresh = undefined; draw(true); }, 100);
   }
@@ -239,8 +305,10 @@ export default function subagents(pi: ExtensionAPI): void {
       content = presentWake(wake.record, wake.event, wake.finished);
       details = { id: wake.record.id, kind: wake.event, title: titles.title(wake.record), state: stateLabel(wake.record), summary: batchSummary(wake.finished, wake.event === "question") };
     } else if (wake.kind === "chain") {
-      content = `Sub-agent chain ${wake.chain.state} (unverified): ${resultPreview(wake.chain)}\nRead the reports before acting.`;
-      details = { id: wake.chain.id, kind: "chain", title: `Chain ${wake.chain.name}`, state: wake.chain.state };
+      const what = wake.chain.mission ? "mission" : "chain";
+      content = `Sub-agent ${what} ${wake.chain.state === "interrupted" && wake.chain.error === "Paused" ? "paused" : wake.chain.state} (unverified): ${resultPreview(wake.chain)}\n`
+        + (wake.chain.state === "completed" ? "Read the reports before acting." : `Read the reports; resume continues it from step ${wake.chain.step}.`);
+      details = { id: wake.chain.id, kind: "chain", title: `${what === "mission" ? "Mission" : "Chain"} ${wake.chain.name}`, state: wake.chain.state };
     } else {
       content = frame(wake.mail);
       details = { id: wake.mail.id, kind: "message", title: `Message from ${wake.mail.fromName}`, state: "message" };
@@ -270,15 +338,25 @@ export default function subagents(pi: ExtensionAPI): void {
       // /tree remint stay resolvable instead of leaking into orphaned UUID trees.
       const store = new FileArtifacts(path.join(agentDir, "pi-ano", "subagents", ownerHash));
       own = new Owner({
-        owner, config, store, admitted: admittedCount(ctx, owner), agentDir,
+        owner, config, store, admitted: admittedCount(ctx, owner), agentDir, chainDir: path.join(agentDir, "pi-ano", "subagents", ownerHash, "chains"),
         link: { thinking: pi.getThinkingLevel(), scoped: [], extensions: [] },
         unsafeCleanup: record => { health[HEALTH] = { id: record.id, metadataPath: record.metadataPath }; },
         assertLaunchable: assertHealthy,
       });
-      if (typeof ctx.sessionManager.getEntries === "function") own.manager.restore(recordedRuns(ctx.sessionManager.getEntries(), owner));
+      if (typeof ctx.sessionManager.getEntries === "function") {
+        own.manager.restore(recordedRuns(ctx.sessionManager.getEntries(), owner));
+        for (const file of recordedChains(ctx.sessionManager.getEntries(), owner)) own.restoreChain(file);
+      }
     }
     refreshLink(own.link, ctx);
-    const state: Host = { owner, ctx, own, widget: { state: new HumanState() } };
+    const project = await workspaceRoot(ctx.cwd).catch(() => ctx.cwd);
+    // eslint-disable-next-line prefer-const
+    let state!: Host;
+    const bg = new Background({
+      agentDir, project, config: () => own.config, changed: () => changed(),
+      deliver: wake => { if (host === state) deliver(state, wake); },
+    });
+    state = { owner, ctx, own, widget: { state: new HumanState() }, project, bg, chainsRecorded: new Set(own.chains.keys()) };
     host = state;
     dashboardKey = "";
     announced.clear();
@@ -301,9 +379,14 @@ export default function subagents(pi: ExtensionAPI): void {
     publishDashboard(true);
     bindKeys(ctx);
     draw();
+    // Print and JSON sessions end with their prompt: detached results wait for an interactive session.
+    if (!headless(ctx) && bg.runners().length) bg.watch();
     return state;
   }
   function refreshLink(link: Link, ctx: ExtensionContext): void {
+    link.fork = () => forkSeed(ctx.sessionManager as unknown as Parameters<typeof forkSeed>[0], host?.own.config.forkMaxChars ?? 120000);
+    link.search = searchPath(pi);
+    link.skills = skillPaths(pi);
     link.registry = ctx.modelRegistry;
     link.agentModel = modelLabel(ctx);
     link.thinking = pi.getThinkingLevel();
@@ -312,15 +395,16 @@ export default function subagents(pi: ExtensionAPI): void {
   }
   function actions(state: Host): InspectActions {
     const manager = state.own.manager;
+    const remote = (id: string) => !manager.has(id) && state.bg.has(id);
     return {
-      status: id => manager.status(id),
-      preview: id => manager.preview(id),
-      steer: (id, message) => manager.steer(id, message),
-      followUp: (id, message) => manager.followUp(id, message),
-      reply: (id, requestId, message) => manager.reply(id, requestId, message),
-      resume: id => manager.resume(id),
-      stop: id => manager.stop(id),
-      live: () => manager.live(),
+      status: id => remote(id) ? state.bg.find(id)!.run! : manager.status(id),
+      preview: id => remote(id) ? [] : manager.preview(id),
+      steer: async (id, message) => { if (remote(id)) { await state.bg.send(id, { action: "steer", message }); return "sent"; } return manager.steer(id, message); },
+      followUp: async (id, message) => { if (remote(id)) { await state.bg.send(id, { action: "followUp", message }); return "sent"; } return manager.followUp(id, message); },
+      reply: (id, requestId, message) => remote(id) ? state.bg.send(id, { action: "reply", requestId, message }) : manager.reply(id, requestId, message),
+      resume: async id => { await resumeAny(state, id); },
+      stop: id => remote(id) ? state.bg.send(id, { action: "stop" }) : manager.stop(id),
+      live: () => [...manager.live(), ...state.bg.runs().filter(run => isLive(run.state))],
       subscribe: listener => { inspectors.add(listener); return () => { inspectors.delete(listener); }; },
       mail: id => {
         const thread = state.own.mail.thread(id);
@@ -334,18 +418,70 @@ export default function subagents(pi: ExtensionAPI): void {
   }
   function fleetActions(state: Host): FleetActions {
     return {
-      runs: () => state.own.manager.list(),
-      chains: () => [...state.own.chains.values()].map(chain => chain.snapshot()),
+      runs: () => [...state.own.manager.list(), ...state.bg.runs()],
+      chains: () => [...[...state.own.chains.values()].map(chain => chain.snapshot()), ...state.bg.chains()],
       open: id => { void openThread(state.ctx, id); },
-      stop: id => state.own.chains.has(id) ? state.own.chains.get(id)!.stop() : state.own.manager.stop(id),
-      resume: id => state.own.manager.resume(id),
+      stop: id => state.own.chains.has(id) ? state.own.chains.get(id)!.stop() : state.own.manager.has(id) ? state.own.manager.stop(id) : state.bg.send(id, { action: "stop" }),
+      resume: async id => { await resumeAny(state, id); },
       subscribe: listener => { inspectors.add(listener); return () => { inspectors.delete(listener); }; },
-      mail: id => state.own.mail.thread(id).length,
+      mail: id => state.own.manager.has(id) ? state.own.mail.thread(id).length : 0,
     };
+  }
+
+  /**
+   * Resume by ID: an in-process run or chain continues here; a detached one continues in a new
+   * runner (its old one is gone); a whole chain continues from its unfinished step.
+   */
+  async function resumeAny(state: Host, id: string, message?: string, signal?: AbortSignal): Promise<{ id: string; runner?: string }> {
+    const own = state.own;
+    const chain = own.chains.get(id);
+    if (chain) { void chain.resume(); return { id }; }
+    if (own.manager.has(id)) { await own.manager.resume(id, signal, message); return { id }; }
+    const found = state.bg.find(id);
+    if (!found) throw new Error("Unknown run or chain ID");
+    if (found.runner.alive) throw new Error("Its detached runner is still running; stop it first, or wait");
+    if (found.chain) {
+      const job = detachedJob(state, { kind: "chain-resume", cwd: found.runner.job.cwd, chainFile: path.join(found.runner.dir, "chains", `${found.chain.id}.json`) });
+      state.bg.launch(job);
+      return { id: found.chain.id, runner: job.id };
+    }
+    const run = found.run!;
+    if (!run.resume?.eligible) throw new Error("This run cannot resume: it needs an interrupted or transiently failed run with a saved transcript and resumes left");
+    const job = detachedJob(state, { kind: "resume", cwd: found.runner.job.cwd, records: [run] });
+    state.bg.launch(job);
+    return { id: run.id, runner: job.id };
+  }
+
+  /** A job for a detached runner, carrying what preparation needs from this session (model, scope, policy extensions). */
+  function detachedJob(state: Host, fields: Partial<Job> & Pick<Job, "kind">, steps = 1): Job {
+    const own = state.own, link = own.link, config = own.config;
+    const gate = gatePath(pi);
+    const hours = Math.min(24, Math.ceil((config.timeoutMs * steps + 15 * 60_000) / 3_600_000));
+    return {
+      version: 1, id: randomUUID(), project: state.project, cwd: state.ctx.cwd, owner: state.owner,
+      createdAt: new Date().toISOString(), deadline: new Date(Date.now() + hours * 3_600_000).toISOString(),
+      link: { ...(link.agentModel ? { model: link.agentModel } : {}), thinking: link.thinking, scoped: [...link.scoped],
+        // Only automode's gate: with no one to ask, it denies what it would ask about. Relay carriers die with this session.
+        extensions: gate ? [gate] : [], ...(link.search ? { search: link.search } : {}), skills: [...link.skills ?? []] },
+      config, runtimeAgents: [...runtimeAgents.values()],
+      ...fields,
+    };
+  }
+  /** Starts the scheduler (a detached runner) when schedules are active and none is running. */
+  function ensureScheduler(ctx: ExtensionContext): void {
+    if (!installed || !listSchedules(agentDir).some(schedule => !schedule.paused) || schedulerRunning(agentDir)) return;
+    const settings = SettingsManager.create(ctx.cwd, agentDir, { projectTrusted: ctx.isProjectTrusted() });
+    const { config } = loadSubagentsConfig(() => (settings.getSettings() as unknown as Record<string, unknown>).minimalSubagents);
+    const job: Job = {
+      version: 1, id: randomUUID(), kind: "scheduler", project: "", cwd: os.homedir(), owner: ctx.sessionManager.getSessionId(),
+      createdAt: new Date().toISOString(), deadline: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      link: { thinking: "off", scoped: [], extensions: [] }, config,
+    };
+    new Background({ agentDir, project: "", config: () => config, deliver: () => {}, changed: () => {} }).launch(job);
   }
   async function fleet(ctx: ExtensionContext): Promise<void> {
     if (!host || host.fleetOpen || host.inspecting) return;
-    if (ctx.mode !== "tui" || !host.own.manager.list().length) { ctx.ui.notify(fleetText(host), "info"); return; }
+    if (ctx.mode !== "tui" || (!host.own.manager.list().length && !host.bg.runs().length)) { ctx.ui.notify(fleetText(host), "info"); return; }
     const state = host;
     state.fleetOpen = true;
     try { await openFleet(ctx, fleetActions(state), state.widget.state!); }
@@ -353,7 +489,7 @@ export default function subagents(pi: ExtensionAPI): void {
     finally { state.fleetOpen = false; }
   }
   function fleetText(state: Host): string {
-    const runs = state.own.manager.list();
+    const runs = [...state.own.manager.list(), ...state.bg.runs()];
     if (!runs.length) return health[HEALTH] ? `Cleanup unknown; launches blocked. Evidence: ${JSON.stringify(health[HEALTH])}` : "No runs in this session.";
     return runs.map(run => `${run.id.slice(0, 8)} ${state.widget.state!.title(run)} · ${stateLabel(run)}${run.usage ? ` · ${formatUsage(run.usage, run.usagePartial)}` : ""}`).join("\n");
   }
@@ -407,6 +543,7 @@ export default function subagents(pi: ExtensionAPI): void {
   async function shutdown(reason: string): Promise<void> {
     if (closing) return closing; // Serialize: concurrent shutdowns share one teardown.
     const previous = host;
+    previous?.bg.close();
     try { unsubDashboard?.(); } catch { /* Runtime may already be disposed. */ }
     unsubDashboard = undefined; dashboardKey = "";
     if (previous) emit("pi:background-tasks", backgroundTaskSnapshot(previous.owner, []));
@@ -459,10 +596,138 @@ export default function subagents(pi: ExtensionAPI): void {
         await own.manager.stop(resolveRun(own.manager.list(), id).id);
       },
       resume: (id, message) => own.manager.resume(resolveRun(own.manager.list(), id).id, undefined, message),
+      manage(action, id) {
+        if (action === "schedule.list") return manageSchedule(state, state.ctx, "list");
+        const schedule = listSchedules(agentDir).find(item => item.project === state.project && (item.id === id || (id!.length >= 8 && item.id.startsWith(id!))));
+        if (!schedule) throw new Error("Unknown schedule ID for this project");
+        if (action === "schedule.show") return { schedule: scheduleView(schedule) };
+        if (action === "schedule.history") return { id: schedule.id, history: schedule.history };
+        if (action === "schedule.run") {
+          if (!state.ctx.isProjectTrusted()) throw new Error("Trust the agent project in Pi before delegating");
+          const fired = fire(agentDir, { ...schedule, nextAt: new Date().toISOString() });
+          return { ok: true, runner: fired.lastRunner, note: fired.history.at(-1)?.note };
+        }
+        return manageSchedule(state, state.ctx, action === "schedule.pause" ? "pause" : action === "schedule.resume" ? "resume" : "remove", schedule.id);
+      },
       settled: id => own.manager.settledRecord(id),
       read: file => import("node:fs/promises").then(fs => fs.readFile(file, "utf8")),
       parentUsage: () => undefined,
     };
+  }
+
+  /** Tasks with context "fork" take the conversation now; a detached runner gets it in its job. */
+  function forkFor(tasks: readonly ({ context?: string } | Step)[]): Pick<Job, "fork"> {
+    const flat = tasks.flatMap(task => "tasks" in task ? task.tasks : [task]) as { context?: string }[];
+    if (!flat.some(task => task.context === "fork") || !host) return {};
+    return { fork: host.own.link.fork!() };
+  }
+
+  /** Members, the price estimate (confirmed by the person when there is a UI) and the chain's steps. */
+  async function council(state: Host, ctx: ExtensionContext, question: string): Promise<{ steps: Step[]; note: string }> {
+    const config = state.own.config, link = state.own.link;
+    const members = councilMembers(config.council.members, link.scoped);
+    const synthesizer = config.council.synthesizer ?? link.agentModel;
+    const find = (name: string) => { const at = name.indexOf("/"); return at > 0 ? ctx.modelRegistry.find(name.slice(0, at), name.slice(at + 1)) : undefined; };
+    const value = estimate(question, members, name => { const cost = find(name)?.cost; return cost ? { input: cost.input, output: cost.output } : undefined; }, synthesizer);
+    const note = describeEstimate(value);
+    if (ctx.hasUI && ctx.mode === "tui" && !(await ctx.ui.confirm(`Council of ${members.length}: ${members.join(", ")}`, `${note}\n\nAsk them?`))) {
+      throw new Error("The person declined the council");
+    }
+    const steps = councilSteps(question, members, synthesizer);
+    // A member model that cannot think at the agent's level answers at its own nearest level.
+    for (const task of steps.flatMap(step => step.tasks)) {
+      const model = task.model ? find(task.model) : undefined;
+      if (!model) continue;
+      const levels = getSupportedThinkingLevels(model);
+      if (!levels.includes(link.thinking)) task.thinking = levels.includes("off") ? "off" : levels[0];
+    }
+    return { steps, note };
+  }
+
+  async function startMission(state: Host, ctx: ExtensionContext, goal: string, detach: boolean) {
+    const chainId = randomUUID();
+    const title = goal.split("\n")[0]!.slice(0, 80);
+    const base = { title, goal, project: state.project, cwd: ctx.cwd, chainId };
+    if (detach) {
+      const mission = newMission({ ...base, chainFile: "" });
+      const job = detachedJob(state, { kind: "chain", tasks: [planStep(goal)], name: "mission", gate: MISSION_GATE, goal, chainId, mission: mission.id }, 2 * 12 * 2 + 1);
+      saveMission(agentDir, { ...mission, runner: job.id, chainFile: path.join(state.bg.launch(job), "chains", `${chainId}.json`) });
+      return { runner: job.id, runs: [{ task: title }], note: `Mission ${mission.id}: ${DETACHED_NOTE}` };
+    }
+    const mission = newMission({ ...base, chainFile: state.own.chainFile(chainId)! });
+    saveMission(agentDir, mission);
+    const chain = state.own.chain("mission", [planStep(goal)], ctx.cwd, undefined, headless(ctx), { gate: MISSION_GATE, goal, mission: mission.id, id: chainId });
+    await chain.started;
+    return { chain: chain.snapshot(), mission: missionView(state, mission), note: "Receipt only. The mission wakes you when it finishes or stops; mission op resume continues it." };
+  }
+  function missionView(state: Host, mission: Mission) {
+    const live = state.own.chains.get(mission.chainId)?.snapshot() ?? state.bg.find(mission.chainId)?.chain;
+    return viewMission(mission, live);
+  }
+  async function manageMission(state: Host, op: ManageOp, id?: string) {
+    const missions = listMissions(agentDir, state.project);
+    if (op === "list") return { missions: missions.map(mission => missionView(state, mission)) };
+    const mission = missions.find(item => item.id === id || (id!.length >= 8 && item.id.startsWith(id!)));
+    if (!mission) throw new Error("Unknown mission ID for this project");
+    const chain = state.own.chains.get(mission.chainId);
+    const far = state.bg.find(mission.chainId);
+    const running = chain?.record.state === "running" || (far?.runner.alive && far.chain?.state === "running");
+    if (op === "pause") {
+      if (!running) throw new Error("This mission is not running");
+      if (chain) chain.pause(); else await state.bg.send(mission.chainId, { action: "pause" });
+      return { ok: true as const, note: "The mission pauses after its current step; mission op resume continues it" };
+    }
+    if (op === "remove") {
+      if (running) { if (chain) await chain.stop("Mission removed"); else await state.bg.send(mission.chainId, { action: "stop" }); }
+      removeMission(agentDir, mission);
+      return { ok: true as const, note: `Mission ${mission.id} removed` };
+    }
+    if (running) throw new Error("This mission is already running");
+    if (mission.runner) {
+      const job = detachedJob(state, { kind: "chain-resume", cwd: mission.cwd, chainFile: mission.chainFile }, 2 * 12 * 2 + 1);
+      saveMission(agentDir, { ...mission, runner: job.id, chainFile: path.join(state.bg.launch(job), "chains", `${mission.chainId}.json`) });
+      return { ok: true as const, note: `Mission continues in detached runner ${job.id}` };
+    }
+    const restored = chain ?? state.own.restoreChain(mission.chainFile);
+    if (!restored) throw new Error("The mission's saved state could not be read");
+    if (state.own.chainFile(mission.chainId) !== mission.chainFile) saveMission(agentDir, { ...mission, chainFile: state.own.chainFile(mission.chainId)! });
+    void restored.resume();
+    return { ok: true as const, note: `Mission continues from step ${restored.record.step || 1}; it wakes you when it finishes or stops` };
+  }
+
+  function scheduleView(schedule: Schedule) {
+    const { id, label, every, paused, nextAt, lastAt, lastRunner } = schedule;
+    return { id, label, every, paused, nextAt, ...(lastAt ? { lastAt } : {}), ...(lastRunner ? { lastRunner } : {}) };
+  }
+  async function createScheduled(state: Host, ctx: ExtensionContext, request: { every: string; tasks?: Task[]; name?: string; input?: string }) {
+    nextFire(request.every, new Date()); // Validates before anything is saved.
+    let fields: Partial<Job> & Pick<Job, "kind">, label: string, steps = 1;
+    if (request.tasks) {
+      if (request.tasks.some(task => task.context === "fork")) throw new Error("Scheduled runs start fresh: context \"fork\" is not available");
+      fields = { kind: "run", tasks: request.tasks };
+      label = `run: ${request.tasks.map(task => task.name ?? task.template ?? task.task.slice(0, 40)).join(", ")}`;
+    } else {
+      const workflow = (await loadWorkflows(agentDir, ctx.cwd, projectTrusted(agentDir, ctx.cwd))).workflows.get(request.name!);
+      if (!workflow) throw new Error(`Unknown workflow '${request.name}'`);
+      fields = { kind: "chain", tasks: workflow.tasks, name: workflow.name, ...(request.input ? { input: request.input } : {}), ...(workflow.gate ? { gate: workflow.gate } : {}) };
+      label = `workflow ${workflow.name}${request.input ? `: ${request.input.slice(0, 40)}` : ""}`;
+      steps = workflow.tasks.length;
+    }
+    const { version: _v, id: _i, createdAt: _c, deadline: _d, ...job } = detachedJob(state, fields, steps);
+    const schedule = createSchedule(agentDir, { label, project: state.project, every: request.every, job });
+    ensureScheduler(ctx);
+    return { schedule: scheduleView(schedule), note: `Runs detached every ${request.every} (next ${schedule.nextAt}), with Pi open or not; results wake a session in this project.` };
+  }
+  function manageSchedule(state: Host, ctx: ExtensionContext, op: ManageOp, id?: string) {
+    const schedules = listSchedules(agentDir).filter(schedule => schedule.project === state.project);
+    if (op === "list") return { schedules: schedules.map(scheduleView) };
+    const schedule = schedules.find(item => item.id === id || (id!.length >= 8 && item.id.startsWith(id!)));
+    if (!schedule) throw new Error("Unknown schedule ID for this project");
+    if (op === "remove") { removeSchedule(agentDir, schedule.id); return { ok: true as const, note: `Schedule ${schedule.id} removed; runs it started keep going` }; }
+    const paused = op === "pause";
+    saveSchedule(agentDir, { ...schedule, paused, ...(paused ? {} : { nextAt: nextFire(schedule.every, new Date()).toISOString() }) });
+    if (!paused) ensureScheduler(ctx);
+    return { ok: true as const, note: `Schedule ${schedule.id} ${paused ? "paused" : `resumed`}` };
   }
 
   function install(): void {
@@ -483,7 +748,13 @@ export default function subagents(pi: ExtensionAPI): void {
       if (renderContext?.isError) return new Text(theme.fg("error", plain(result.content.filter(block => block.type === "text").map(block => block.text).join(" "), 600)), 0, 0);
       if (expanded) return new Text(plain(JSON.stringify(result.details), 8192), 0, 0);
       const data = result.details as { runs?: { id: string }[]; id?: string; templates?: { name: string }[]; chain?: ChainRecord; op?: string; message?: string } | undefined;
-      if (data?.chain) return new Text(theme.fg("accent", `Chain ${plain(data.chain.name)} · step ${data.chain.step}/${data.chain.steps} · ${data.chain.state}`), 0, 0);
+      if (data?.chain) return new Text(theme.fg("accent", `${data.chain.mission ? "Mission" : data.chain.name === "council" ? "Council" : "Chain"} ${plain(data.chain.name)} · step ${data.chain.step}/${data.chain.steps} · ${data.chain.state}`), 0, 0);
+      const extra = result.details as { runner?: string; missions?: unknown[]; schedules?: unknown[]; schedule?: { label: string; every: string }; note?: string } | undefined;
+      if (extra?.runner) return new Text(theme.fg("accent", `Sub-agents · detached runner ${extra.runner.slice(0, 8)}`), 0, 0);
+      if (extra?.missions) return new Text(theme.fg("accent", `Missions: ${extra.missions.length}`), 0, 0);
+      if (extra?.schedules) return new Text(theme.fg("accent", `Schedules: ${extra.schedules.length}`), 0, 0);
+      if (extra?.schedule) return new Text(theme.fg("accent", `Scheduled ${plain(extra.schedule.label, 80)} · every ${plain(extra.schedule.every)}`), 0, 0);
+      if (extra?.note) return new Text(theme.fg("accent", plain(extra.note, 300)), 0, 0);
       if (data?.op) return new Text(theme.fg("accent", plain(data.message ?? data.op, 600)), 0, 0);
       const refs = data?.templates ? [] : data?.runs ?? (data?.id ? [{ id: data.id }] : []);
       const labels = refs.map(ref => {
@@ -497,7 +768,14 @@ export default function subagents(pi: ExtensionAPI): void {
       const state = await current(ctx);
       const own = state.own;
       const manager = own.manager;
-      const resolve = (id: string) => own.chains.has(id) ? id : resolveRun(manager.list(), id).id;
+      const bg = state.bg;
+      /** In-process IDs (and prefixes) first, then detached runs and chains of this project. */
+      const local = (id: string): string | undefined => {
+        if (own.chains.has(id)) return id;
+        try { return resolveRun(manager.list(), id).id; } catch { return undefined; }
+      };
+      const resolve = (id: string) => local(id) ?? (bg.has(id) ? id : resolveRun(manager.list(), id).id);
+      const remote = (id: string) => !local(id) && bg.has(id);
       let result: unknown;
       let details: unknown;
       const trusted = () => { if (!ctx.isProjectTrusted()) throw new Error("Trust the agent project in Pi before delegating"); assertHealthy(); };
@@ -532,14 +810,20 @@ export default function subagents(pi: ExtensionAPI): void {
         }
         case "status": {
           if (request.id && own.chains.has(request.id)) { result = { chain: own.chains.get(request.id)!.snapshot() }; break; }
+          if (request.id && remote(request.id)) {
+            const found = bg.find(request.id)!;
+            details = found.run ?? found.chain;
+            result = found.run ? presentRun(found.run) : { chain: found.chain! };
+            break;
+          }
           if (request.id) {
             const record = manager.status(resolve(request.id));
             const board = own.mail.boardOf(record);
             details = record; result = { ...presentRun(record), ...(Object.keys(board).length ? { board } : {}) };
           } else {
-            const all = manager.list();
+            const all = [...manager.list(), ...bg.runs()];
             const recent = all.filter(run => !isLive(run.state)).sort((a, b) => Date.parse(b.endedAt ?? b.startedAt) - Date.parse(a.endedAt ?? a.startedAt)).slice(0, 6);
-            const chains = [...own.chains.values()].map(chain => chain.snapshot()).filter(chain => chain.state === "running").slice(0, 8);
+            const chains = [...[...own.chains.values()].map(chain => chain.snapshot()), ...bg.chains()].filter(chain => chain.state === "running").slice(0, 8);
             const totals = usageTotals(all);
             result = { runs: [...all.filter(run => isLive(run.state)), ...recent].map(presentSummary),
               ...(chains.length ? { chains } : {}),
@@ -550,35 +834,61 @@ export default function subagents(pi: ExtensionAPI): void {
           break;
         }
         case "wait": {
-          const ids = request.ids?.map(resolve) ?? liveIds(own);
-          result = ids.length ? waitResult(await own.wait(ids, request.timeoutMs ?? 600_000, signal)) : { runs: [], note: "Nothing is running." };
+          const ids = request.ids?.map(resolve) ?? [...liveIds(own), ...bg.runs().filter(run => isLive(run.state)).map(run => run.id),
+            ...bg.chains().filter(chain => chain.state === "running").map(chain => chain.id)];
+          const near = ids.filter(id => !remote(id)), far = ids.filter(id => remote(id));
+          const timeout = request.timeoutMs ?? 600_000;
+          if (!ids.length) { result = { runs: [], note: "Nothing is running." }; break; }
+          const [a, b] = await Promise.all([near.length ? own.wait(near, timeout, signal) : undefined, far.length ? bg.wait(far, timeout, signal) : undefined]);
+          result = waitResult({ runs: [...a?.runs ?? [], ...b?.runs ?? []], chains: [...a?.chains ?? [], ...b?.chains ?? []],
+            timedOut: Boolean(a?.timedOut || b?.timedOut), question: Boolean(a?.question || b?.question) });
           break;
         }
-        case "steer": await manager.steer(resolve(request.id), request.message); result = { ok: true }; break;
-        case "followUp": await manager.followUp(resolve(request.id), request.message); result = { ok: true }; break;
+        case "steer":
+        case "followUp": {
+          const id = resolve(request.id);
+          if (remote(id)) await bg.send(id, { action: request.action, message: request.message });
+          else if (request.action === "steer") await manager.steer(id, request.message);
+          else await manager.followUp(id, request.message);
+          result = { ok: true };
+          break;
+        }
         case "stop": {
           const id = resolve(request.id);
           if (own.chains.has(id)) { await own.chains.get(id)!.stop(); result = { chain: own.chains.get(id)!.snapshot() }; break; }
+          if (remote(id)) { await bg.send(id, { action: "stop" }); result = { ok: true, note: "Stop sent to the detached runner" }; break; }
           await manager.stop(id);
           details = manager.status(id); result = presentRun(manager.status(id));
           break;
         }
         case "resume": {
           const id = resolve(request.id);
-          await manager.resume(id, signal, request.message);
+          const resumed = await resumeAny(state, id, request.message, signal);
+          if (resumed.runner) { result = { ok: true, note: `Continuing in detached runner ${resumed.runner}; results wake you here` }; break; }
+          if (own.chains.has(id)) { result = { chain: own.chains.get(id)!.snapshot(), note: "Receipt only. The chain wakes you once when it settles." }; break; }
           if (headless(ctx)) { result = await settle([id]); break; }
           details = manager.status(id); result = presentRun(manager.status(id));
           break;
         }
-        case "reply": await manager.reply(resolve(request.id), request.requestId, request.message); result = { ok: true }; break;
+        case "reply": {
+          const id = resolve(request.id);
+          if (remote(id)) await bg.send(id, { action: "reply", requestId: request.requestId, message: request.message });
+          else await manager.reply(id, request.requestId, request.message);
+          result = { ok: true };
+          break;
+        }
         case "merge": {
-          const record = manager.status(resolve(request.id));
+          const id = resolve(request.id);
+          const far = remote(id);
+          const record = far ? bg.find(id)!.run! : manager.status(id);
+          if (!record) throw new Error("Only a run can be merged");
           if (!record.worktree) throw new Error("This run has no worktree");
           if (isLive(record.state)) throw new Error("Wait for the run to settle before merging its worktree");
           if (record.worktree.merged) throw new Error(`This worktree was already ${record.worktree.merged}`);
           const merged = await mergeWorktree(record.worktree, request.op, `${record.agent}: ${record.task.slice(0, 60)}`);
           if (request.op !== "diff") {
-            await manager.markWorktree(record.id, request.op === "apply" ? "applied" : "discarded");
+            if (far) bg.markMerged(record.id, request.op === "apply" ? "applied" : "discarded");
+            else await manager.markWorktree(record.id, request.op === "apply" ? "applied" : "discarded");
             await removeWorktree(record.worktree).catch(() => {});
           }
           result = { id: record.id, op: request.op, branch: record.worktree.branch, ...merged };
@@ -587,6 +897,12 @@ export default function subagents(pi: ExtensionAPI): void {
         case "run": {
           trusted();
           signal?.throwIfAborted();
+          if (request.detach) {
+            const job = detachedJob(state, { kind: "run", tasks: request.tasks, ...forkFor(request.tasks) });
+            bg.launch(job);
+            result = { runner: job.id, runs: request.tasks.map(task => ({ task: task.task.slice(0, 80) })), note: DETACHED_NOTE };
+            break;
+          }
           const ids = await own.start(request.tasks, ctx.cwd, signal, { quiet: headless(ctx) });
           if (host !== state) throw new Error("Agent runtime ended during launch");
           result = headless(ctx) ? await settle(ids) : presentLaunch(ids.map(id => manager.status(id)));
@@ -595,24 +911,74 @@ export default function subagents(pi: ExtensionAPI): void {
         case "chain":
         case "workflow": {
           trusted();
-          let tasks = request.action === "chain" ? request.tasks : undefined, name = "chain", base = ctx.cwd, input: string | undefined;
+          let tasks = request.action === "chain" ? request.tasks : undefined, name = "chain", base = ctx.cwd, input: string | undefined, gate: Gate | undefined;
           if (request.action === "workflow") {
             base = await canonicalDirectory(path.resolve(ctx.cwd, request.cwd ?? "."));
             const loaded = await loadWorkflows(agentDir, base, projectTrusted(agentDir, base));
             const workflow = loaded.workflows.get(request.name);
             if (!workflow) throw new Error(`Unknown workflow '${request.name}'; list shows saved workflows${loaded.skipped.length ? ` (skipped: ${loaded.skipped.map(item => item.source).join(", ")})` : ""}`);
-            tasks = workflow.tasks; name = workflow.name; input = request.input;
+            tasks = workflow.tasks; name = workflow.name; input = request.input; gate = workflow.gate;
           }
-          const chain = own.chain(name, tasks!, base, input, headless(ctx));
+          if (request.detach) {
+            const job = detachedJob(state, { kind: "chain", cwd: base, tasks: tasks!, name, ...(input ? { input } : {}), ...(gate ? { gate } : {}), ...forkFor(tasks!) }, tasks!.length + (gate ? 2 * gate.loops + 1 : 0));
+            bg.launch(job);
+            result = { runner: job.id, runs: tasks!.map(task => ({ task: task.task.slice(0, 80) })), note: DETACHED_NOTE };
+            break;
+          }
+          const chain = own.chain(name, tasks!, base, input, headless(ctx), gate ? { gate } : {});
           await chain.started;
           result = headless(ctx)
             ? { chain: await chain.done }
             : { chain: chain.snapshot(), note: "Receipt only. The chain wakes you once when it settles." };
           break;
         }
+        case "council": {
+          trusted();
+          const { steps, note } = await council(state, ctx, request.input);
+          if (request.detach) {
+            const job = detachedJob(state, { kind: "chain", tasks: steps, name: "council" }, 2);
+            bg.launch(job);
+            result = { runner: job.id, runs: steps[0]!.tasks.map(task => ({ task: task.name ?? task.task.slice(0, 80) })), note: `${DETACHED_NOTE} Estimate: ${note}` };
+            break;
+          }
+          const chain = own.chain("council", steps, ctx.cwd, undefined, headless(ctx));
+          await chain.started;
+          result = headless(ctx) ? { chain: await chain.done, estimate: note } : { chain: chain.snapshot(), estimate: note, note: "Receipt only. The council wakes you once the synthesis is done." };
+          break;
+        }
+        case "mission": {
+          if ("op" in request) { result = await manageMission(state, request.op, request.id); break; }
+          trusted();
+          result = await startMission(state, ctx, request.input, Boolean(request.detach));
+          break;
+        }
+        case "schedule": {
+          if ("op" in request) { result = manageSchedule(state, ctx, request.op, request.id); break; }
+          trusted();
+          result = await createScheduled(state, ctx, request);
+          break;
+        }
       }
       draw();
       return { content: [{ type: "text", text: resultPreview(result) }], details: details ?? result, structuredContent: result as JsonValue };
+    },
+  });
+
+  pi.registerCommand("council", {
+    description: "Ask several models the same question, then get one synthesis: /council <question> (members: council.members in pi-ano/subagents.json, else your scoped models)",
+    async handler(args, ctx) {
+      try {
+        const question = args.trim();
+        if (!question) throw new Error("Usage: /council <question>");
+        if (!ctx.isProjectTrusted()) throw new Error("Trust the agent project in Pi before delegating");
+        assertHealthy();
+        const state = await current(ctx);
+        const { steps, note } = await council(state, ctx, question);
+        const chain = state.own.chain("council", steps, ctx.cwd);
+        await chain.started;
+        ctx.ui.notify(`Council started (${note}). The synthesis wakes the agent; /subagents shows it`, "info");
+        draw();
+      } catch (error) { ctx.ui.notify(plain(errorText(error)), "error"); }
     },
   });
 
@@ -622,7 +988,7 @@ export default function subagents(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("subagents", {
-    description: "Sub-agents fleet and control: /subagents [id | doctor | cost | resume|stop <id> | steer|followUp|reply <id> <text> | merge <id> diff|apply|discard]",
+    description: "Sub-agents fleet and control: /subagents [id | doctor | cost | cleanup | missions | schedules | resume|stop <id> | steer|followUp|reply <id> <text> | merge <id> diff|apply|discard | mission|schedule pause|resume|remove <id>]",
     async handler(args, ctx) {
       try {
         const request = parseCommand(args);
@@ -639,17 +1005,60 @@ export default function subagents(pi: ExtensionAPI): void {
             runs: host?.own.manager.list() ?? [], relay: childExtensions(pi, owner), blocked: health[HEALTH],
             ceiling: capabilityCeiling(owner), parked: [...parked().keys()].filter(key => key !== owner).length,
             templates: { builtin: true, runtime: runtimeAgents },
+            runners: listRunners(agentDir), runnerEntry: existsSync(RUNNER_ENTRY) ? RUNNER_ENTRY : undefined,
+            schedules: listSchedules(agentDir), gate: gatePath(pi), search: searchPath(pi),
           });
           ctx.ui.notify(["Sub-agents doctor", ...lines].join("\n"), lines.some(line => line.startsWith("fail")) ? "error" : lines.some(line => line.startsWith("warn")) ? "warning" : "info");
+          return;
+        }
+        if (request.action === "cleanup") {
+          let stopped = 0;
+          for (const runner of listRunners(agentDir)) {
+            const pid = runner.status?.pid;
+            const stale = runner.status?.state === "running" && !runner.alive && Date.now() - Date.parse(runner.status.heartbeatAt) > STALE_MS;
+            const overdue = runner.alive && Date.now() > Date.parse(runner.job.deadline) + 10 * 60_000;
+            if (pid && (stale || overdue) && await terminate(runner)) stopped++;
+          }
+          ctx.ui.notify(`Sub-agents cleanup: ${stopped} stuck runner(s) stopped, ${prune(agentDir)} old runner folder(s) removed`, "info");
           return;
         }
         const state = await current(ctx);
         const manager = state.own.manager;
         if (request.action === "list") { draw(); await fleet(ctx); return; }
+        if (request.action === "missions" || request.action === "mission") {
+          const result = await manageMission(state, request.action === "missions" ? "list" : request.op, request.action === "mission" ? request.id : undefined);
+          ctx.ui.notify("missions" in result && result.missions ? (result.missions.length ? result.missions.map(view => `${view.id.slice(0, 8)} ${view.title} · ${view.state} · step ${view.step}/${view.steps}${view.verdict ? ` · review ${view.verdict}` : ""}${view.runner ? " · detached" : ""}`).join("\n") : "No missions in this project.") : (result as { note: string }).note, "info");
+          return;
+        }
+        if (request.action === "schedules" || request.action === "schedule") {
+          const result = manageSchedule(state, ctx, request.action === "schedules" ? "list" : request.op, request.action === "schedule" ? request.id : undefined);
+          ctx.ui.notify("schedules" in result && result.schedules ? (result.schedules.length ? result.schedules.map(view => `${view.id.slice(0, 8)} ${view.label} · every ${view.every} · ${view.paused ? "paused" : `next ${view.nextAt}`}`).join("\n") : "No schedules in this project.") : (result as { note: string }).note, "info");
+          return;
+        }
         if (request.action === "cost") {
           const data = costData(compatHost()!);
           ctx.ui.notify([`Sub-agent cost: ${formatUsage({ ...data.childTotal })} across ${data.children.length} run(s)`,
             ...data.children.map(child => `  ${child.runId.slice(0, 8)} ${child.agent}: ${formatUsage({ ...child.usage })}`)].join("\n"), "info");
+          return;
+        }
+        const chainId = state.own.chains.has(request.id) ? request.id : undefined;
+        if (chainId && (request.action === "resume" || request.action === "stop")) {
+          if (request.action === "resume") await resumeAny(state, chainId); else await state.own.chains.get(chainId)!.stop();
+          draw();
+          return;
+        }
+        const far = !manager.list().some(run => run.id.startsWith(request.id)) ? state.bg.find(request.id) : undefined;
+        if (far) {
+          const id = far.run?.id ?? far.chain!.id;
+          if (request.action === "resume") ctx.ui.notify(`Continuing in detached runner ${(await resumeAny(state, id)).runner ?? ""}`, "info");
+          else if (request.action === "stop") await state.bg.send(id, { action: "stop" });
+          else if (request.action === "steer" || request.action === "followUp") await state.bg.send(id, { action: request.action, message: request.message });
+          else if (request.action === "reply") {
+            if (!far.run?.question) throw new Error("No matching pending question belongs to this run");
+            await state.bg.send(id, { action: "reply", requestId: far.run.question.id, message: request.message });
+          } else if (request.action === "attach") await openThread(ctx, id);
+          else throw new Error("Merge a detached run with the subagent tool's merge action");
+          draw();
           return;
         }
         const id = resolveRun(manager.list(), request.id).id;

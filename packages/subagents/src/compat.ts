@@ -41,7 +41,11 @@ export interface CompatHost {
   settled(id: string): Promise<RunRecord>;
   read(file: string): Promise<string>;
   parentUsage(): Usage | undefined;
+  /** Schedule management for RPC `manage` (this project's schedules). */
+  manage?(action: ManageAction, id: string | undefined): unknown;
 }
+export const MANAGE_ACTIONS = ["schedule.list", "schedule.show", "schedule.history", "schedule.pause", "schedule.resume", "schedule.run", "schedule.delete"] as const;
+export type ManageAction = typeof MANAGE_ACTIONS[number];
 
 class RpcError extends Error {
   readonly code: string;
@@ -100,7 +104,7 @@ function ping(host: CompatHost) {
     version: 1, provider: "@anorebel/pi-ano-subagents", methods: [...METHODS],
     capabilities: {
       status: true, statusProjection: { version: 1, untargeted: "in-memory-when-ready", targeted: "executor" },
-      managementActions: [], fleetStatus: { version: 1 }, asyncSpawn: true, steer: true, nonRecoveringSteer: true,
+      managementActions: host.manage ? [...MANAGE_ACTIONS] : [], fleetStatus: { version: 1 }, asyncSpawn: true, steer: true, nonRecoveringSteer: true,
       interrupt: true, stop: true, resume: true, cost: { version: 1 },
     },
     events: { ready: RPC_READY, request: RPC_REQUEST, replyPrefix: RPC_REPLY, ...EVENTS },
@@ -117,7 +121,13 @@ async function handle(host: CompatHost, method: string, params: Record<string, u
       const run = host.status(string(id, "id"));
       return { text: `${run.agent}: ${run.state}`, details: run, fleet: statusData(host).fleet };
     }
-    case "manage": throw new RpcError("unsupported", "Schedules are not supported by @anorebel/pi-ano-subagents");
+    case "manage": {
+      const action = string(params.action, "action");
+      if (!(MANAGE_ACTIONS as readonly string[]).includes(action)) throw new RpcError("unsupported", `Only schedule actions are managed over RPC: ${MANAGE_ACTIONS.join(", ")}`);
+      if (!host.manage) throw new RpcError("unsupported", "Schedules are not available in this session");
+      const id = action === "schedule.list" ? undefined : string(params.id, "id");
+      return host.manage(action as ManageAction, id);
+    }
     case "spawn": {
       if (params.script !== undefined || params.workflow === true) throw new RpcError("unsupported", "Workflow scripts are not supported; pass agent and task, or workflow with a saved workflow name");
       if (params.async === false) throw new RpcError("invalid_params", "RPC spawn is async-only");
@@ -203,7 +213,6 @@ export function registerDelegation(pi: ExtensionAPI, host: () => CompatHost | un
     if (active.has(key)) { respond({ status: "duplicate_node", error: "This node already has an active attempt" }); return; }
     const owner = host();
     if (!owner) { respond({ status: "unavailable_context", error: "No active session" }); return; }
-    if (request.context === "fork") { respond({ status: "failed", error: "Forked context is not supported; use context: \"fresh\"" }); return; }
     const result = record(request.result)!;
     const structured = result.kind === "structured" ? record(result.schema) : undefined;
     if (result.kind === "structured" && !structured) { respond({ status: "invalid_request", error: "result.schema must be an object" }); return; }
@@ -214,7 +223,7 @@ export function registerDelegation(pi: ExtensionAPI, host: () => CompatHost | un
       const task = structured
         ? `${request.task}\n\nReply with only one JSON value matching this JSON Schema, and nothing else:\n${JSON.stringify(structured)}`
         : request.task;
-      entry.runId = await owner.spawn({ template: request.agent, task,
+      entry.runId = await owner.spawn({ template: request.agent, task, ...(request.context === "fork" ? { context: "fork" as const } : {}),
         ...(typeof request.model === "string" ? { model: request.model } : {}),
         ...(typeof request.thinking === "string" ? { thinking: request.thinking as Task["thinking"] } : {}) }, true,
       typeof request.cwd === "string" ? request.cwd : undefined);

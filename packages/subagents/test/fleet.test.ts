@@ -70,7 +70,7 @@ test("doctor reports configuration, agents, workflows, git, artifacts and unmerg
   assert.match(text, /^ok   Pi 1\./m);
   assert.match(text, /depth 2/);
   assert.match(text, /profiles: worker/);
-  assert.match(text, /6 agents \(/);
+  assert.match(text, /8 agents \(/);
   assert.match(text, /2 workflows/);
   assert.match(text, /automode relay not running/);
   assert.match(text, /worktree\(s\) not merged/);

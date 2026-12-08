@@ -74,6 +74,8 @@ export interface ManagerOptions {
   assertLaunchable?(): void;
   cleanupMs?: number;
   validationMs?: number;
+  /** Set in a detached runner: stamped on every record. */
+  runner?: string;
 }
 
 /** Owns only this live agent. Files are evidence, never a source of launch authority. */
@@ -150,6 +152,7 @@ export class RunManager {
             ...(plan.spec ? { spec: plan.spec } : {}), depth: meta.depth ?? 1,
             ...(meta.parent ? { parent: meta.parent } : {}), ...(meta.group ? { group: meta.group } : {}),
             ...(plan.worktree ? { worktree: { ...plan.worktree } } : {}),
+            ...(plan.forked ? { forked: plan.forked } : {}), ...(this.options.runner ? { runner: this.options.runner } : {}),
           };
           const run: Run = { batch, record, plan, preview: [], controller: new AbortController(), work: Promise.resolve(), writes: Promise.resolve(), notified: false, cleaned: false, pendingWrites: new Set(), quiet: meta.quiet };
           staged.push(run);
@@ -320,11 +323,13 @@ export class RunManager {
    * Records from an earlier process (Pi exited or was killed). A record that was still live is
    * marked interrupted: nothing is running it any more. Each becomes a settled, inspectable run.
    */
-  restore(records: RunRecord[]): RunRecord[] {
+  restore(records: RunRecord[], adopt = false): RunRecord[] {
     const restored: RunRecord[] = [];
     for (const saved of records) {
-      if (this.runs.has(saved.id) || saved.owner !== this.options.owner) continue;
+      if (this.runs.has(saved.id) || (saved.owner !== this.options.owner && !adopt)) continue;
       const record = structuredClone(saved);
+      record.owner = this.options.owner;
+      if (this.options.runner) record.runner = this.options.runner; else delete record.runner;
       if (isLive(record.state) && record.state !== "cleanup_unknown") {
         record.state = "interrupted";
         record.error ??= "Pi stopped while this run was live";
@@ -337,7 +342,11 @@ export class RunManager {
         controller: new AbortController(), work: Promise.resolve(), writes: Promise.resolve(), notified: true, cleaned: true,
         pendingWrites: new Set(), restored: true };
       this.runs.set(record.id, run);
-      void this.persist(run).catch(() => {});
+      if (adopt && record.metadataPath !== path.join(this.options.store.directory(record.id), "run.json")) {
+        // Evidence moves to this store; the transcript stays where it was written.
+        record.metadataPath = path.join(this.options.store.directory(record.id), "run.json");
+        void this.io(signal => this.options.store.create(this.snapshot(run), signal)).catch(() => {});
+      } else void this.persist(run).catch(() => {});
       restored.push(this.snapshot(run));
     }
     if (restored.length) this.changed();

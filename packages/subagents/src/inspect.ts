@@ -11,13 +11,20 @@ import { threadOverlay } from "./fleet.ts";
 export type HumanCommand = { action: "list" } | { action: "attach"; id: string } | { action: "stop"; id: string }
   | { action: "resume"; id: string }
   | { action: "steer"; id: string; message: string } | { action: "followUp"; id: string; message: string } | { action: "reply"; id: string; message: string }
-  | { action: "doctor" } | { action: "cost" } | { action: "merge"; id: string; op: "diff" | "apply" | "discard" };
-export const USAGE = "Usage: /subagents [id | doctor | cost | resume <id> | stop <id> | steer <id> <text> | followUp <id> <text> | reply <id> <text> | merge <id> diff|apply|discard]";
+  | { action: "doctor" } | { action: "cost" } | { action: "merge"; id: string; op: "diff" | "apply" | "discard" }
+  | { action: "cleanup" } | { action: "missions" } | { action: "schedules" }
+  | { action: "mission" | "schedule"; op: "pause" | "resume" | "remove"; id: string };
+export const USAGE = "Usage: /subagents [id | doctor | cost | cleanup | missions | schedules | resume <id> | stop <id> | steer <id> <text> | followUp <id> <text> | reply <id> <text> | merge <id> diff|apply|discard | mission|schedule pause|resume|remove <id>]";
 export function parseCommand(args: string): HumanCommand {
   const trimmed = args.trim();
   if (!trimmed || trimmed === "fleet") return { action: "list" };
   const words = trimmed.split(/\s+/), head = words[0]!;
-  if ((head === "doctor" || head === "cost") && words.length === 1) return { action: head };
+  if ((head === "doctor" || head === "cost" || head === "cleanup" || head === "missions" || head === "schedules") && words.length === 1) return { action: head };
+  if (head === "mission" || head === "schedule") {
+    const op = words[1];
+    if (words.length !== 3 || (op !== "pause" && op !== "resume" && op !== "remove")) throw new Error(`Usage: /subagents ${head} pause|resume|remove <id>`);
+    return { action: head, op, id: words[2]! };
+  }
   if (head === "merge") {
     const op = words[2];
     if (words.length !== 3 || (op !== "diff" && op !== "apply" && op !== "discard")) throw new Error("Usage: /subagents merge <id> diff|apply|discard");

@@ -33,6 +33,32 @@ update:
   different folders; it still loads at runtime.
 - Pi-Bolt reports Pi 1.7.0; the packages target the 1.7 floor and probe for anything newer.
 
+## Detached sub-agent runs (Pi 1.8 and Pi-Bolt 1.4)
+
+Checked headless with a temporary `PI_CODING_AGENT_DIR` (a `models.json` pointing at a local fake
+OpenAI-compatible endpoint, so no real model or key was used), on both `pi` 1.8.0 and `pi-bolt`
+1.4.0 (Pi 1.7.0, JIT off):
+
+- `subagent` with `detach: true` from a `pi -p` session starts a runner (the same program: Node
+  plus script for Pi, the compiled binary for Pi-Bolt); the runs complete after that session has
+  exited, and a new `pi -p` session in the same folder lists them in `status`.
+- Stopping a detached chain through its control file ends it as `cancelled` and the runner exits;
+  no runner process is left. A runner killed with `SIGKILL` shows its chain and runs as
+  `interrupted` and resumable; `chain-resume` in a new runner finishes the chain from its step.
+- A due schedule is fired by a scheduler runner as its own detached run; removing the schedule
+  lets the scheduler exit.
+- With automode enabled (`ask-risk`) and its gate loaded into a detached edit child, a
+  `git push --force origin main` call is denied with `non-interactive: unresolved call` (logged in
+  the temp agent dir's `automode.jsonl`) and the child reports it; with automode disabled the call
+  runs, as it would in Pi.
+- `context: "fork"` copies the session natively on both hosts (the child's transcript starts with
+  the parent's messages); `researcher` loads pi-ano-search's extension when it is loaded and
+  fails with an install hint when it is not.
+
+Not checked live: the TUI fleet and thread with detached rows, `/council`'s confirmation dialog,
+missions with a real planner, and `pi-bolt compile` with the runner (the runner is loaded with
+`-e` from the package's `dist/`, outside the compiled set).
+
 ## Live UI (fallback)
 
 The UI extension mounts the panel stack as a widget above the editor and the activity line under

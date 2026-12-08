@@ -47,6 +47,13 @@ it back), or remove it yourself with `pi remove npm:pi-subagents`. The
 by feature. Extensions written for pi-subagents' `subagents:rpc:v1` and delegation events work
 with either.
 
+Detached sub-agent runs (`detach`, missions run detached, schedules) start a headless Pi with only
+the package's runner extension (`dist/runner.js`): `pi -p --no-session --no-extensions … -e
+runner.js`. It is the same program as the running Pi (Node or Bun plus its script, or a compiled
+`pi`/`pi-bolt`); set `runner.command` in `~/.pi/agent/pi-ano/subagents.json` (for example
+`["pi"]`) if that guess is wrong for your install. Runners keep a heartbeat, exit when their work
+settles or at their deadline, and are listed by `/subagents doctor`.
+
 ## Where things live
 
 `~/.pi/agent` is Pi's agent directory; `PI_CODING_AGENT_DIR` overrides it.
@@ -60,6 +67,8 @@ with either.
 | Subagent workflows | `~/.pi/agent/subagent-workflows/*.md`, `<project>/.pi/subagent-workflows/*.md` (trusted projects) |
 | Subagent settings and profiles | `~/.pi/agent/pi-ano/subagents.json` (legacy `minimalSubagents` in `settings.json` is read when it is missing) |
 | Subagent reports and transcripts | `~/.pi/agent/pi-ano/subagents/` |
+| Detached runners (job, status, reports, transcripts, control files, runner log) | `~/.pi/agent/pi-ano/subagents/runners/<id>/` (`/subagents cleanup` removes delivered ones older than 7 days) |
+| Subagent missions, schedules and agent memory | `~/.pi/agent/pi-ano/subagents/missions/`, `schedules/`, `memory/<project>/<agent>.md` |
 | Subagent worktrees | `~/.pi/agent/pi-ano/subagents/worktrees/` (removed by `merge` `apply` or `discard`) |
 | Settings backups | `~/.pi/agent/pi-ano/backups/settings-*.json` |
 | Keybindings (Pi) | `~/.pi/agent/keybindings.json` |

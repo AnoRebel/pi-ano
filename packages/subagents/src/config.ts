@@ -9,10 +9,13 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   maxConcurrent: 4, maxRuns: 32, timeoutMs: 1800000, maxDepth: 2,
   watchdog: Object.freeze({ idleMs: 600000, loopRepeats: 5 }),
   agents: Object.freeze({}),
+  council: Object.freeze({ members: [] as string[] }),
+  forkMaxChars: 120000,
+  runner: Object.freeze({}),
 });
 
-/** Tool names a template or profile may list; `subagent` grants nested delegation. */
-export const TOOL_NAMES = ["read", "grep", "find", "ls", "diff", "bash", "edit", "write", "subagent"] as const;
+/** Tool names a template or profile may list; `subagent` grants nested delegation, `search` web access (pi-ano-search). */
+export const TOOL_NAMES = ["read", "grep", "find", "ls", "diff", "bash", "edit", "write", "subagent", "search"] as const;
 const LIMITS = { timeoutMs: [1000, 21600000], maxTurns: [1, 10000], maxTokens: [1000, 1e9], maxCostUsd: [0.01, 1000] } as const;
 
 function bounded(value: unknown, label: string, [min, max]: readonly [number, number], integer = true): number {
@@ -41,12 +44,30 @@ export function parseTools(value: unknown, label: string): string[] {
 }
 
 export function parseConfig(value: unknown, root = "subagents.json"): Config {
-  const result: Config = { ...DEFAULT_CONFIG, watchdog: { ...DEFAULT_CONFIG.watchdog }, agents: {} };
+  const result: Config = { ...DEFAULT_CONFIG, watchdog: { ...DEFAULT_CONFIG.watchdog }, agents: {}, council: { members: [] }, runner: {} };
   if (value === undefined) return result;
   const source = object(value, root);
   // Accept the retired history limit without rewriting anyone's settings.
   const bounds = { maxConcurrent: [1, 4], maxRuns: [1, 256], timeoutMs: [1000, 21600000], historyLimit: [1, 200], maxDepth: [1, 4] } as const;
-  keys(source, [...Object.keys(bounds), "watchdog", "agents"], root);
+  keys(source, [...Object.keys(bounds), "watchdog", "agents", "council", "forkMaxChars", "runner"], root);
+  if (source.forkMaxChars !== undefined) result.forkMaxChars = bounded(source.forkMaxChars, `${root}.forkMaxChars`, [1000, 2_000_000]);
+  if (source.council !== undefined) {
+    const council = object(source.council, `${root}.council`);
+    keys(council, ["members", "synthesizer"], `${root}.council`);
+    if (council.members !== undefined) {
+      if (!Array.isArray(council.members) || council.members.length > 4) throw new Error(`${root}.council.members must list at most 4 models or agents`);
+      result.council.members = council.members.map(entry => member(entry, `${root}.council.members`));
+    }
+    if (council.synthesizer !== undefined) result.council.synthesizer = member(council.synthesizer, `${root}.council.synthesizer`);
+  }
+  if (source.runner !== undefined) {
+    const runner = object(source.runner, `${root}.runner`);
+    keys(runner, ["command"], `${root}.runner`);
+    if (runner.command !== undefined) {
+      if (!Array.isArray(runner.command) || runner.command.length < 1 || runner.command.length > 8) throw new Error(`${root}.runner.command must be a list: the program, then its arguments`);
+      result.runner.command = runner.command.map(part => text(part, `${root}.runner.command`, 4096));
+    }
+  }
   for (const key of Object.keys(bounds) as (keyof typeof bounds)[]) {
     if (source[key] === undefined) continue;
     const parsed = bounded(source[key], `${root}.${key}`, bounds[key]);
@@ -74,6 +95,14 @@ export function parseConfig(value: unknown, root = "subagents.json"): Config {
     }
   }
   return result;
+}
+
+/** A council member: an exact provider/model, or an agent (template) name. */
+function member(value: unknown, label: string): string {
+  const name = text(value, label, 512);
+  if (name.includes("/")) return modelName(name);
+  if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) throw new Error(`${label}: '${name}' is neither provider/model nor an agent name`);
+  return name;
 }
 
 /**

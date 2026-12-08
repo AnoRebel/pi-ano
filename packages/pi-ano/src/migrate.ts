@@ -27,10 +27,10 @@ export const REPLACED_SOURCES = [
 
 /** What users of npm:pi-subagents lose when migrate swaps it for @anorebel/pi-ano-subagents. */
 export const SUBAGENTS_WARNING =
-  "npm:pi-subagents is replaced by @anorebel/pi-ano-subagents (built-in agents, chains and saved workflows, background runs " +
-  "that survive /reload, worktree isolation, nesting, a run guard, a fleet view and subagents:rpc:v1). Not carried over: " +
-  "detached runs that outlive Pi (ours end interrupted and resumable), /council, missions and schedules, scripted workflows, " +
-  "forked-context children, the researcher and evidence-auditor agents, and the adversarial review watchdog. " +
+  "npm:pi-subagents is replaced by @anorebel/pi-ano-subagents (built-in agents incl. researcher and evidence-auditor, chains, " +
+  "saved workflows with acceptance gates, /council, missions, detached runs that outlive Pi, schedules, forked-context children, " +
+  "worktree isolation, nesting, a run guard, a fleet view and subagents:rpc:v1). Not carried over: scripted (JS) workflows, " +
+  "external CLI runners, prompt shortcuts and the watchdog's LSP checks. " +
   "Roles become templates in ~/.pi/agent/subagent-templates/. Keep pi-subagents by re-adding it after migrate (pi-ano-subagents then stays inactive), or run pi-ano revert.";
 
 /** Workspace packages that declare a Pi extension entry. */

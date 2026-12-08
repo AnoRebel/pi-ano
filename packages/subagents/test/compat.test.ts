@@ -68,7 +68,14 @@ test("subagents:rpc:v1 answers ping, status, spawn, steer, stop, resume and cost
   const cost = (await rpc(b, "cost")).data as { childTotal: { cost: number }; children: unknown[] };
   assert.equal(cost.children.length, 3);
   assert(cost.childTotal.cost > 0.019);
-  assert.equal((await rpc(b, "manage", { action: "list" })).error!.code, "unsupported");
+  assert.equal((await rpc(b, "manage", { action: "list" })).error!.code, "unsupported", "only schedule.* actions");
+  assert.equal((await rpc(b, "manage", { action: "schedule.list" })).error!.code, "unsupported", "a host without schedules");
+  const managed: unknown[] = [];
+  f.host.manage = (action, id) => { managed.push([action, id]); return { ok: true }; };
+  assert.deepEqual(((await rpc(b, "ping")).data as { capabilities: { managementActions: string[] } }).capabilities.managementActions.length, 7);
+  assert.deepEqual((await rpc(b, "manage", { action: "schedule.pause", id: "s-1" })).data, { ok: true });
+  assert.equal((await rpc(b, "manage", { action: "schedule.run" })).error!.code, "invalid_params", "all but list need an id");
+  assert.deepEqual(managed, [["schedule.pause", "s-1"]]);
   assert.equal((await rpc(b, "status", undefined, 2)).error!.code, "unsupported_version");
   assert.equal((await rpc(b, "explode")).error!.code, "unsupported_method");
   assert.equal((await rpc(b, "steer", { id: "run-a" })).error!.code, "invalid_params");
@@ -77,7 +84,7 @@ test("subagents:rpc:v1 answers ping, status, spawn, steer, stop, resume and cost
   assert.equal((await rpc(none, "status")).error!.code, "no_active_session");
 });
 
-test("structured delegation: text and schema-checked JSON results, duplicate nodes, invalid requests, fork refused", async () => {
+test("structured delegation: text and schema-checked JSON results, duplicate nodes, invalid requests, forked context passed on", async () => {
   const b = bus();
   const f = fakeHost([]);
   registerDelegation(b.pi, () => f.host);
@@ -98,7 +105,8 @@ test("structured delegation: text and schema-checked JSON results, duplicate nod
   f.reports.set("/reports/new-2", "{\"files\": 3}");
   assert.equal((await ask({ result: { kind: "structured", schema } })).status, "structured_output_failed");
   assert.equal((await ask({ task: "" })).status, "invalid_request");
-  assert.equal((await ask({ context: "fork" })).status, "failed");
+  await ask({ context: "fork" });
+  assert.equal((f.calls.at(-1) as [string, { context?: string }])[1].context, "fork", "the forked conversation is passed to the child");
   // A second request for a node still running is refused.
   let release!: () => void;
   f.host.settled = id => new Promise(resolve => { release = () => resolve({ ...run(id), state: "completed", reportPath: `/reports/${id}` }); });
