@@ -6,6 +6,8 @@ import { git } from "./workspace.ts";
 import { loadTemplates, projectTrusted, type LoadOptions } from "./templates.ts";
 import { loadWorkflows } from "./workflows.ts";
 import { errorText, isLive, type Config, type RunRecord } from "./types.ts";
+import { pidAlive, runnerRuns, STALE_MS, type Runner } from "./detached.ts";
+import type { Schedule } from "./schedules.ts";
 
 export interface DoctorInput {
   agentDir: string;
@@ -22,6 +24,12 @@ export interface DoctorInput {
   ceiling?: { allowedAgents?: string[]; allowedTools?: string[]; sources: string[] };
   parked: number;
   templates: LoadOptions;
+  /** Detached runners (all projects), the runner file, schedules, automode's gate and pi-ano-search, when known. */
+  runners?: Runner[];
+  runnerEntry?: string;
+  schedules?: Schedule[];
+  gate?: string;
+  search?: string;
 }
 
 /** One line per check: `ok`, `warn` or `fail`, then what was found. Reads only; changes nothing. */
@@ -69,5 +77,35 @@ export async function doctor(input: DoctorInput): Promise<string[]> {
   if (worktrees.length) check("warn", `${worktrees.length} worktree(s) not merged or discarded: ${worktrees.map(run => `${run.id.slice(0, 8)} ${run.worktree!.branch}`).join(", ")} (/subagents merge <id> diff|apply|discard)`);
   const resumable = input.runs.filter(run => run.resume?.eligible);
   if (resumable.length) check("warn", `${resumable.length} resumable run(s): ${resumable.map(run => run.id.slice(0, 8)).join(", ")}`);
+  if (input.runners) detached(input, check);
   return lines;
+}
+
+/** Detached runners, the scheduler and what detached children get. */
+function detached(input: DoctorInput, check: (level: "ok" | "warn" | "fail", text: string) => void): void {
+  check(input.runnerEntry ? "ok" : "fail", input.runnerEntry ? `detached runner: ${input.runnerEntry}` : "detached runner file is missing: detach, detached missions and schedules cannot start");
+  check(input.gate ? "ok" : "warn", input.gate
+    ? "detached children load automode's gate: what it would ask about is denied (no one to ask), the rest follows its rules"
+    : "automode is not loaded: detached children run without approvals");
+  check(input.search ? "ok" : "warn", input.search ? `web search for children (researcher, evidence-auditor): ${input.search}` : "pi-ano-search is not loaded: researcher and evidence-auditor cannot start");
+  const runners = input.runners ?? [];
+  const live = runners.filter(runner => runner.alive);
+  check("ok", `${live.length} detached runner(s) running, ${runners.length - live.length} finished or stopped`);
+  for (const runner of runners.slice(-12)) {
+    const status = runner.status;
+    const age = status ? Math.round((Date.now() - Date.parse(status.heartbeatAt)) / 1000) : undefined;
+    const runs = runnerRuns(runner);
+    const stale = status?.state === "running" && !runner.alive;
+    const lingering = stale && pidAlive(status?.pid);
+    const label = `runner ${runner.id.slice(0, 8)} ${runner.job.kind}${runner.job.schedule ? " (scheduled)" : ""} · ${runner.alive ? "running" : status?.state ?? "not started"} · pid ${status?.pid ?? "-"}`
+      + `${age !== undefined ? ` · heartbeat ${age}s ago` : ""} · ${runs.length} run(s), ${runs.filter(run => isLive(run.state)).length} live${runner.job.project ? ` · ${runner.job.project}` : ""}`;
+    check(lingering ? "fail" : stale ? "warn" : "ok", lingering ? `${label}: process alive without heartbeat for over ${STALE_MS / 1000}s (/subagents cleanup stops it)`
+      : stale ? `${label}: ended without finishing; its runs are interrupted and can resume` : label);
+  }
+  const schedules = input.schedules ?? [];
+  if (schedules.length) {
+    const active = schedules.filter(schedule => !schedule.paused);
+    const scheduler = runners.some(runner => runner.job.kind === "scheduler" && runner.alive);
+    check(active.length && !scheduler ? "warn" : "ok", `${schedules.length} schedule(s), ${active.length} active; scheduler ${scheduler ? "running" : active.length ? "not running (starts with the next Pi session)" : "not needed"}`);
+  }
 }

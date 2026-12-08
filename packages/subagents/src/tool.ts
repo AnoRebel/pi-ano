@@ -4,7 +4,8 @@ import { THINKING_LEVELS, type RunRecord, type Task } from "./types.ts";
 import { measuredUsage } from "./usage.ts";
 import { keys, modelName, object, text, thinkingLevel } from "./validation.ts";
 
-export const ACTIONS = ["run", "chain", "workflow", "list", "status", "wait", "stop", "resume", "steer", "followUp", "reply", "merge"] as const;
+export const ACTIONS = ["run", "chain", "workflow", "council", "mission", "schedule", "list", "status", "wait", "stop", "resume", "steer", "followUp", "reply", "merge"] as const;
+export const OPS = ["diff", "apply", "discard", "list", "pause", "resume", "remove"] as const;
 export type Action = typeof ACTIONS[number];
 const ThinkingSchema = Type.String({ enum: [...THINKING_LEVELS] });
 const NameSchema = Type.String({ minLength: 1, maxLength: 64, pattern: "^[a-z][a-z0-9-]*$" });
@@ -20,6 +21,7 @@ const TaskSchema = Type.Object({
   thinking: Type.Optional(ThinkingSchema),
   worktree: Type.Optional(Type.Boolean()),
   step: Type.Optional(Type.Integer({ minimum: 1, maximum: 16 })),
+  context: Type.Optional(Type.String({ enum: ["fresh", "fork"] })),
 }, { additionalProperties: false });
 /**
  * One flat object: every action shares one field set, so the schema costs far fewer tokens than a
@@ -35,25 +37,31 @@ export const Parameters = Type.Object({
   name: Type.Optional(NameSchema),
   input: Type.Optional(Type.String({ minLength: 1, maxLength: 32768 })),
   cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
-  op: Type.Optional(Type.String({ enum: ["diff", "apply", "discard"] })),
+  op: Type.Optional(Type.String({ enum: [...OPS] })),
   timeoutMs: Type.Optional(Type.Integer({ minimum: 1000, maximum: 3600000 })),
+  detach: Type.Optional(Type.Boolean()),
+  every: Type.Optional(Type.String({ minLength: 2, maxLength: 64 })),
 }, { additionalProperties: false });
 
+export type ManageOp = "list" | "pause" | "resume" | "remove";
 export type Request =
-  | { action: "run"; tasks: Task[] }
-  | { action: "chain"; tasks: Task[] }
-  | { action: "workflow"; name: string; input?: string; cwd?: string }
+  | { action: "run"; tasks: Task[]; detach?: boolean }
+  | { action: "chain"; tasks: Task[]; detach?: boolean }
+  | { action: "workflow"; name: string; input?: string; cwd?: string; detach?: boolean }
+  | { action: "council"; input: string; detach?: boolean }
+  | { action: "mission"; input: string; detach?: boolean } | { action: "mission"; op: ManageOp; id?: string }
+  | { action: "schedule"; every: string; tasks?: Task[]; name?: string; input?: string } | { action: "schedule"; op: ManageOp; id?: string }
   | { action: "list"; cwd?: string }
   | { action: "status"; id?: string }
   | { action: "wait"; ids?: string[]; timeoutMs?: number }
   | { action: "stop"; id: string }
-  | { action: "resume"; id: string; message?: string }
+  | { action: "resume"; id: string; message?: string; detach?: boolean }
   | { action: "steer"; id: string; message: string }
   | { action: "followUp"; id: string; message: string }
   | { action: "reply"; id: string; requestId: string; message: string }
   | { action: "merge"; id: string; op: "diff" | "apply" | "discard" };
 
-const TASK_KEYS = ["task", "mode", "role", "template", "name", "cwd", "model", "thinking", "worktree", "step"];
+const TASK_KEYS = ["task", "mode", "role", "template", "name", "cwd", "model", "thinking", "worktree", "context", "step"];
 /** One task, validated before any model or directory discovery. `chain` allows `step`. */
 export function parseTask(input: unknown, chain = false): Task {
   const task = object(input, "task");
@@ -63,6 +71,7 @@ export function parseTask(input: unknown, chain = false): Task {
   if (task.mode !== undefined && task.mode !== "inspect" && task.mode !== "edit") throw new Error("mode must be inspect or edit");
   if (task.worktree !== undefined && typeof task.worktree !== "boolean") throw new Error("worktree must be true or false");
   if (task.step !== undefined && (!Number.isSafeInteger(task.step) || (task.step as number) < 1 || (task.step as number) > 16)) throw new Error("step must be an integer from 1 to 16");
+  if (task.context !== undefined && task.context !== "fresh" && task.context !== "fork") throw new Error("context must be fresh or fork");
   return {
     task: text(task.task, "task"),
     ...(task.mode === undefined ? {} : { mode: task.mode }),
@@ -73,6 +82,7 @@ export function parseTask(input: unknown, chain = false): Task {
     ...(task.model === undefined ? {} : { model: modelName(task.model) }),
     ...(task.thinking === undefined ? {} : { thinking: thinkingLevel(task.thinking) }),
     ...(task.worktree === undefined ? {} : { worktree: task.worktree as boolean }),
+    ...(task.context === "fork" ? { context: "fork" as const } : {}),
     ...(task.step === undefined ? {} : { step: task.step as number }),
   };
 }
@@ -82,10 +92,35 @@ export function parseRequest(input: unknown): Request {
   const value = object(input, "subagent");
   const id = () => text(value.id, "id", 64);
   const message = () => text(value.message, "message", 8192);
+  if (value.detach !== undefined && typeof value.detach !== "boolean") throw new Error("detach must be true or false");
+  const detach = value.detach === true ? { detach: true as const } : {};
+  const manage = (action: "mission" | "schedule") => {
+    keys(value, ["action", "op", "id"], `${action} ${String(value.op)}`);
+    if (!["list", "pause", "resume", "remove"].includes(value.op as string)) throw new Error(`${action} op must be list, pause, resume or remove`);
+    if (value.op !== "list" && value.id === undefined) throw new Error(`${action} ${String(value.op)} needs id`);
+    return { action, op: value.op as ManageOp, ...(value.id === undefined ? {} : { id: id() }) };
+  };
   switch (value.action) {
+    case "council":
+      keys(value, ["action", "input", "detach"], "council");
+      return { action: "council", input: text(value.input, "input"), ...detach };
+    case "mission":
+      if (value.op !== undefined) return manage("mission");
+      keys(value, ["action", "input", "detach"], "mission");
+      return { action: "mission", input: text(value.input, "input"), ...detach };
+    case "schedule": {
+      if (value.op !== undefined) return manage("schedule");
+      keys(value, ["action", "every", "tasks", "name", "input"], "schedule");
+      if ((value.tasks === undefined) === (value.name === undefined)) throw new Error("schedule needs tasks (a run) or name (a workflow), not both");
+      if (value.tasks !== undefined && (!Array.isArray(value.tasks) || value.tasks.length < 1 || value.tasks.length > 4)) throw new Error("A scheduled run has 1–4 tasks");
+      return { action: "schedule", every: text(value.every, "every", 64),
+        ...(value.tasks === undefined ? {} : { tasks: (value.tasks as unknown[]).map(task => parseTask(task)) }),
+        ...(value.name === undefined ? {} : { name: roleName(value.name, "name") }),
+        ...(value.input === undefined ? {} : { input: text(value.input, "input") }) };
+    }
     case "run":
     case "chain": {
-      keys(value, ["action", "tasks"], value.action);
+      keys(value, ["action", "tasks", "detach"], value.action);
       const max = value.action === "run" ? 4 : 16;
       if (!Array.isArray(value.tasks) || value.tasks.length < 1 || value.tasks.length > max) throw new Error(`${value.action} requires 1–${max} tasks`);
       const tasks = value.tasks.map(task => parseTask(task, value.action === "chain"));
@@ -94,11 +129,11 @@ export function parseRequest(input: unknown): Request {
         for (const task of tasks) counts.set(task.step ?? 0, (counts.get(task.step ?? 0) ?? 0) + 1);
         if ([...counts.values()].some(count => count > 4)) throw new Error("A chain step runs at most 4 tasks in parallel");
       }
-      return { action: value.action, tasks };
+      return { action: value.action, tasks, ...detach };
     }
     case "workflow":
-      keys(value, ["action", "name", "input", "cwd"], "workflow");
-      return { action: "workflow", name: roleName(value.name, "name"),
+      keys(value, ["action", "name", "input", "cwd", "detach"], "workflow");
+      return { action: "workflow", name: roleName(value.name, "name"), ...detach,
         ...(value.input === undefined ? {} : { input: text(value.input, "input") }),
         ...(value.cwd === undefined ? {} : { cwd: text(value.cwd, "cwd", 4096) }) };
     case "list":
@@ -120,8 +155,8 @@ export function parseRequest(input: unknown): Request {
       keys(value, ["action", "id"], "stop");
       return { action: "stop", id: id() };
     case "resume":
-      keys(value, ["action", "id", "message"], "resume");
-      return { action: "resume", id: id(), ...(value.message === undefined ? {} : { message: message() }) };
+      keys(value, ["action", "id", "message", "detach"], "resume");
+      return { action: "resume", id: id(), ...detach, ...(value.message === undefined ? {} : { message: message() }) };
     case "steer":
     case "followUp":
       keys(value, ["action", "id", "message"], value.action);
@@ -178,6 +213,8 @@ function extras(record: RunRecord) {
   return {
     ...(record.worktree ? { worktree: { path: record.worktree.path, branch: record.worktree.branch, ...(record.worktree.merged ? { merged: record.worktree.merged } : {}) } } : {}),
     ...(record.watchdog ? { watchdog: clip(record.watchdog, 256) } : {}),
+    ...(record.runner ? { runner: record.runner } : {}),
+    ...(record.forked ? { forked: record.forked } : {}),
   };
 }
 function presentResume(record: RunRecord) {
@@ -273,6 +310,8 @@ const AccountingSchema = {
 const ExtrasSchema = {
   worktree: Type.Optional(Type.Object({ path: Type.String(), branch: Type.String(), merged: Type.Optional(Type.String({ enum: ["applied", "discarded"] })) }, closed)),
   watchdog: Type.Optional(Type.String()),
+  runner: Type.Optional(Type.String()),
+  forked: Type.Optional(Type.String({ enum: ["fork", "projection"] })),
 };
 const RunSchema = Type.Object({
   ...AccountingSchema, ...ExtrasSchema,
@@ -298,6 +337,16 @@ export const ChainSchema = Type.Object({
   id: Type.String(), name: Type.String(), state: Type.String({ enum: ["running", "completed", "failed", "cancelled", "interrupted"] }),
   step: Type.Number(), steps: Type.Number(), runs: Type.Array(Type.String()),
   reportPaths: Type.Optional(Type.Array(Type.String())), error: Type.Optional(Type.String()), usage: Type.Optional(UsageSchema),
+  startedAt: Type.Optional(Type.String()), endedAt: Type.Optional(Type.String()),
+  verdict: Type.Optional(Type.String({ enum: ["pass", "fail", "unclear"] })), mission: Type.Optional(Type.String()), runner: Type.Optional(Type.String()),
+}, closed);
+const MissionSchema = Type.Object({
+  id: Type.String(), title: Type.String(), state: Type.String(), step: Type.Number(), steps: Type.Number(), chain: Type.String(),
+  verdict: Type.Optional(Type.String()), error: Type.Optional(Type.String()), runner: Type.Optional(Type.String()),
+}, closed);
+const ScheduleSchema = Type.Object({
+  id: Type.String(), label: Type.String(), every: Type.String(), paused: Type.Boolean(), nextAt: Type.String(),
+  lastAt: Type.Optional(Type.String()), lastRunner: Type.Optional(Type.String()),
 }, closed);
 const RunRow = Type.Union([
   Type.Object({ id: Type.String(), cwd: Type.String(), workspace: Type.String(), model: Type.String(), thinking: ThinkingSchema }, closed),
@@ -316,7 +365,12 @@ export const OutputSchema = Type.Union([
     note: Type.Optional(Type.String()),
     blocked: Type.Optional(Type.Union([Type.Literal(true), Type.Object({ id: Type.String(), metadataPath: Type.String() }, closed)])),
   }, closed),
-  Type.Object({ chain: ChainSchema, note: Type.Optional(Type.String()) }, closed),
+  Type.Object({ chain: ChainSchema, note: Type.Optional(Type.String()), estimate: Type.Optional(Type.String()), mission: Type.Optional(MissionSchema), runner: Type.Optional(Type.String()) }, closed),
+  Type.Object({ runner: Type.String(), runs: Type.Array(Type.Object({ task: Type.String() }, closed)), note: Type.String() }, closed),
+  Type.Object({ missions: Type.Array(MissionSchema) }, closed),
+  Type.Object({ schedules: Type.Array(ScheduleSchema) }, closed),
+  Type.Object({ schedule: ScheduleSchema, note: Type.String() }, closed),
+  Type.Object({ ok: Type.Literal(true), note: Type.String() }, closed),
   Type.Object({
     templates: Type.Array(Type.Object({
       name: Type.String(), description: Type.String(), mode: ModeSchema, source: Type.String(),
@@ -343,8 +397,7 @@ export function presentWake(record: RunRecord, kind: "question" | "finished", fi
 }
 
 export const DESCRIPTION = `Delegate only when the user or applicable instructions ask. Read the subagents skill first.
-run: 1–4 tasks, each a fresh Pi session (no history, extensions or skills). Per task: mode inspect (read-only) or edit (shell/write; not a sandbox), and a template (built-ins: scout, planner, worker, reviewer, oracle, delegate; list shows saved ones) and/or inline role. Edit tasks in one Git repo need worktree:true.
-chain: tasks run by step (same step in parallel); {previous} in a task becomes the prior step's reports. workflow: a saved chain by name, with input.
-Receipts are not results. Results, questions and sub-agent messages wake you: yield, don't poll; wait blocks on ids.
-status, stop, resume, steer, followUp, reply(requestId), merge(op diff|apply|discard for worktree runs) take exact IDs.
-Completed means saved, not verified: read reports and check.`;
+run: 1–4 tasks, each a fresh Pi session (context:"fork" gives it this conversation). Per task: mode inspect (read-only) or edit (shell/write; not a sandbox), and/or template (scout, planner, worker, reviewer, oracle, delegate, researcher; list shows all) and inline role. Edit tasks in one Git repo need worktree:true.
+chain: steps in order, same step in parallel; {previous} = prior reports. workflow: saved chain by name, with input. council: input to several models, then a synthesis. mission: input goal, planned and reviewed step by step. detach:true outlives Pi. schedule: every (interval or cron) with tasks or workflow name. mission/schedule op: list|pause|resume|remove.
+Results, questions and messages wake you: yield, don't poll; wait blocks on ids.
+status, stop, resume, steer, followUp, reply(requestId), merge(op diff|apply|discard) take exact IDs. Completed means saved, not verified: check reports.`;

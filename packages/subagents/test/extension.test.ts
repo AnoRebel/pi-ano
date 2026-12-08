@@ -32,7 +32,7 @@ test("extension registers one tool/command; rejects unknown/untrusted/foreign ac
   assert.equal(tools[0]!.exposure, "direct");
   assert(Check(tools[0]!.parameters, { action: "status", id: "run-a" }));
   assert(!Check(tools[0]!.parameters, { action: "status", where: "../elsewhere" }));
-  assert.deepEqual([...commands.keys()], ["subagents"]);
+  assert.deepEqual([...commands.keys()], ["council", "subagents"]);
   const ctx = {
     mode: "tui", hasUI: true, cwd: root,
     sessionManager: SessionManager.create(root, path.join(root, "sessions")),
@@ -47,7 +47,7 @@ test("extension registers one tool/command; rejects unknown/untrusted/foreign ac
   assert((await run({ action: "list" }, { ...ctx, mode: "rpc" })).details);
   const result = await run({ action: "list" });
   const listed = result.details as { templates: { name: string; source: string }[]; workflows: { name: string }[]; folders: { global: string; project?: string }; starter: string };
-  assert.deepEqual(listed.templates.map(role => role.name).sort(), ["delegate", "oracle", "planner", "reviewer", "scout", "worker"], "built-in agents ship");
+  assert.deepEqual(listed.templates.map(role => role.name).sort(), ["delegate", "evidence-auditor", "oracle", "planner", "researcher", "reviewer", "scout", "worker"], "built-in agents ship");
   assert(listed.templates.every(role => role.source.endsWith(`${role.name}.md`)));
   assert.deepEqual(listed.workflows.map(workflow => workflow.name).sort(), ["implement", "review"], "built-in workflows ship");
   assert.equal(listed.folders.global, path.join(getAgentDir(), "subagent-templates"));
@@ -110,7 +110,8 @@ test("action views are allowlisted and match the closed output schema", () => {
   assert(!Check(OutputSchema, { ...finished, owner: "p" }));
   assert(DESCRIPTION.length < 1200);
   // Not model-facing (Pi sends name, description and parameters); bounded so structured consumers stay cheap.
-  assert(JSON.stringify(OutputSchema).length < 9500, "output shapes are bounded");
+  // ≈ 11.7 KB with chain verdicts, missions, schedules and detached receipts (≈ 9.2 KB before).
+  assert(JSON.stringify(OutputSchema).length < 12500, "output shapes are bounded");
 });
 
 test("batch wake messages retain every allowlisted notice without sub-agent free text", () => {

@@ -31,7 +31,13 @@ test("exact-ID status presents cached context and current tool inside the closed
 
 test("config is bounded and rejects unknown or unsafe limits", () => {
   assert.deepEqual(parseConfig(undefined), { maxConcurrent: 4, maxRuns: 32, timeoutMs: 1_800_000, maxDepth: 2,
-    watchdog: { idleMs: 600_000, loopRepeats: 5 }, agents: {} });
+    watchdog: { idleMs: 600_000, loopRepeats: 5 }, agents: {}, council: { members: [] }, forkMaxChars: 120_000, runner: {} });
+  const council = parseConfig({ council: { members: ["fixture/a", "oracle"], synthesizer: "fixture/b" }, forkMaxChars: 5000, runner: { command: ["pi"] } });
+  assert.deepEqual(council.council, { members: ["fixture/a", "oracle"], synthesizer: "fixture/b" });
+  assert.equal(council.forkMaxChars, 5000);
+  assert.deepEqual(council.runner, { command: ["pi"] });
+  for (const value of [{ council: { members: ["a/b", "c/d", "e/f", "g/h", "i/j"] } }, { council: { members: ["Bad Name"] } }, { council: { synthesizer: "x:y" } },
+    { forkMaxChars: 10 }, { runner: { command: [] } }, { runner: { command: "pi" } }]) assert.throws(() => parseConfig(value), JSON.stringify(value));
   const tuned = parseConfig({ maxDepth: 3, watchdog: { maxTurns: 40, maxTokens: 2_000_000, maxCostUsd: 5, idleMs: 60_000, loopRepeats: 3 },
     agents: { worker: { model: "fixture/test", thinking: "high", tools: ["read", "edit"], maxTurns: 20 } } });
   assert.equal(tuned.maxDepth, 3);

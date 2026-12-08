@@ -1,13 +1,14 @@
 ---
 name: subagents
-description: Use when the user or applicable instructions ask you to delegate work with the `subagent` tool. Covers splitting work, built-in agents and templates, chains and saved workflows, worktree isolation and merge-back, messages between agents, waiting, and checking results.
+description: Use when the user or applicable instructions ask you to delegate work with the `subagent` tool. Covers splitting work, agents and templates, chains, workflows, councils, missions, detached and scheduled runs, worktrees, messages, waiting, and checking results.
 ---
 
 # subagents
 
 The `subagent` tool runs fresh Pi sessions inside this one. Each starts with no
 history, extensions or skills: only its brief, its role text, the project's
-instruction files and the tools its mode grants. You stay the orchestrator. You split
+instruction files and the tools its mode grants (unless you fork the conversation
+into it, or its agent lists skills or extensions). You stay the orchestrator. You split
 the work, write the briefs, answer questions, and decide whether results are accepted.
 
 **Delegate only when the user asks, directly or through instructions that apply.** A
@@ -34,6 +35,12 @@ sandbox) or a `template` that sets it. Built-in agents:
 | `reviewer` | inspect | review a change; severity-ordered findings |
 | `oracle` | inspect | a second opinion on a hard decision or bug |
 | `delegate` | edit | general work that fits no other role |
+| `researcher` | inspect | answer a question from the web, with cited sources |
+| `evidence-auditor` | inspect | check a research report's key claims against their sources |
+
+`researcher` and `evidence-auditor` need web search: they load the user's
+`@anorebel/pi-ano-search` extension, and fail with a clear message when it is not
+installed.
 
 `role` adds inline instructions (after the template's). `name` (kebab-case) labels
 the run and is how other runs address it. `model`/`thinking` override per task.
@@ -44,14 +51,22 @@ prints its path), then `write` a Markdown file to the global folder from `list`
 (`~/.pi/agent/subagent-templates/`) or the project's `.pi/subagent-templates/`. A file
 named like a built-in replaces it; project beats global. Frontmatter may set `mode`,
 `model`, `thinking`, `tools` (a subset of the mode's), and limits `timeoutMs`,
-`maxTurns`, `maxTokens`, `maxCostUsd`. The user can also set these per agent in
-settings (`agents.<name>` in `pi-ano/subagents.json`); settings win.
+`maxTurns`, `maxTokens`, `maxCostUsd`, and also `skills` (skill names or paths the
+child loads), `extensions` (extension files; edit agents only) and `memory: true` (the
+agent keeps notes across runs in this project with a `remember` tool). The user can
+also set these per agent in settings (`agents.<name>` in `pi-ano/subagents.json`);
+settings win.
 
 ## 3. Write the brief
 
 The sub-agent sees only what you give it: the goal, exact files and commands and what
 you already know, constraints (what not to touch), exact verification metrics
 ("`npm test` exits 0; pass count ≥ 181"), and the report format you need.
+
+**`context: "fork"`** gives a task a copy of this conversation (up to a size cap; a
+text summary of the newest turns when it is larger), so you can brief it in a line.
+Use it when the history matters more than a clean slate; it costs the child the
+whole conversation in tokens. The brief still decides what it does.
 
 ## 4. Run, chain or use a workflow
 
@@ -66,7 +81,19 @@ you already know, constraints (what not to touch), exact verification metrics
   `review` (three reviewers in parallel, then one merged verdict) and `implement`
   (scout, planner, worker, reviewer). Save your own as Markdown with frontmatter
   `name`, `description` and `tasks` (the chain's task list) in
-  `~/.pi/agent/subagent-workflows/` or `.pi/subagent-workflows/`.
+  `~/.pi/agent/subagent-workflows/` or `.pi/subagent-workflows/`. A workflow may add
+  `gate: { template: reviewer, loops: 1 }`: its last step is then reviewed, and a
+  rejected step reruns with the review (up to `loops` times) before the chain fails.
+- **`council`**: `input` (a question) goes to several models in parallel, read-only,
+  then one synthesis. Members come from `council.members` in
+  `pi-ano/subagents.json`, else the user's scoped models. It costs one call per
+  member plus the synthesis; the person sees an estimate first. Use it for decisions
+  where independent opinions help, not for routine questions.
+- **`mission`**: `input` (a goal) for long work. A planner breaks it into up to 12
+  steps; each step runs, then a reviewer checks it against the goal (two retries
+  with the review before the mission stops). It saves its state after every step:
+  `op: "pause"` stops after the current step, `op: "resume"` continues (also after
+  Pi restarts), `op: "list"`, `op: "remove"`.
 
 ## 5. Isolate writers with `worktree: true`
 
@@ -83,7 +110,22 @@ the repository. When it settles:
 
 Review the diff before applying. Apply one at a time and rerun the tests in between.
 
-## 6. While they run
+## 6. Runs that outlive Pi: `detach` and `schedule`
+
+- **`detach: true`** on `run`, `chain`, `workflow`, `council` or `mission` starts the
+  work in a separate process that keeps going if Pi quits. Its results, questions
+  and messages wake you like any other; if Pi was closed, the next session in this
+  project picks them up. `status`, `wait`, `stop`, `steer`, `followUp`, `reply`,
+  `merge` and `resume` take its IDs as usual. With no one to ask, approvals follow
+  automode: what it would ask the person about is denied, and the child reports it.
+  Use it for long work the user may not wait for; it cannot be watched live.
+- **`schedule`** with `every` (`30m`, `6h`, `1d`, `2w`, or cron such as
+  `0 9 * * 1-5`) and `tasks` (like `run`) or a workflow `name` (with `input`) runs
+  them detached on that schedule, with Pi open or not. `op: "list"`, `"pause"`,
+  `"resume"`, `"remove"` manage schedules by `id`. Schedule only what the user asked
+  for; every fire costs model calls.
+
+## 7. While they run
 
 - **Don't poll.** Results, chain ends, questions and messages wake you. `wait` (with
   `ids`, or none for everything live) blocks until they settle, a question comes, or
@@ -94,11 +136,12 @@ Review the diff before applying. Apply one at a time and rerun the tests in betw
   Both work on background runs.
 - **Stop / resume**: `stop` cancels a run or a chain. `resume` continues an
   interrupted run (Pi quit or the session changed) or one that failed transiently,
-  from its transcript, with an optional `message`.
+  from its transcript, with an optional `message`. A chain ID resumes the whole chain
+  from its unfinished step.
 - **Run guard**: runs stop with a report when they hit their deadline, turn, token or
   cost budget, go idle, or repeat the same tool call (a warning comes first).
 
-## 7. Messages between agents
+## 8. Messages between agents
 
 Sub-agents have a `message` tool (to `agent`, `parent`, `siblings`, a run ID or a run
 name) and a `board` tool (notes shared by a batch or chain). Messages are delivered
@@ -108,12 +151,12 @@ the user. Tell sub-agents in the brief when to message (for example "send the AP
 list to `worker` as soon as you have it"). A sub-agent that floods messages is
 rate-limited, then stopped. `status` of a run shows its `board`.
 
-## 8. Nesting
+## 9. Nesting
 
 A sub-agent can start its own sub-agents (blocking, up to the configured depth, 2 by
 default). An inspect sub-agent can only start inspect ones.
 
-## 9. Verify before accepting
+## 10. Verify before accepting
 
 "Completed" means a report was saved, not that the work is right. Read each report
 (`reportPath`), rerun the metrics yourself, check what changed stays in scope

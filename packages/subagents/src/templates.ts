@@ -1,5 +1,6 @@
 // Adapted from pi-subagents (MIT, GaganSD): https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-subagents
 import { readdir, readFile, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as pi from "@earendil-works/pi-coding-agent";
@@ -60,20 +61,38 @@ export function parseTemplate(contents: string, source: string): Profile {
     throw new Error(`Invalid YAML frontmatter: ${source}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   const data = object(raw, source);
-  keys(data, ["name", "description", "mode", "model", "thinking", "tools", "timeoutMs", "maxTurns", "maxTokens", "maxCostUsd"], source);
+  keys(data, ["name", "description", "mode", "model", "thinking", "tools", "timeoutMs", "maxTurns", "maxTokens", "maxCostUsd", "skills", "extensions", "memory"], source);
   const name = text(data.name, "template name", 64);
   if (!NAME.test(name)) throw new Error(`Invalid template name: ${name}`);
   if (path.basename(source, ".md") !== name) throw new Error(`Template name must match filename: ${source}`);
   if (data.mode !== "inspect" && data.mode !== "edit") throw new Error(`Template '${name}' needs mode: inspect or edit`);
   const tools = data.tools === undefined ? undefined : parseTools(data.tools, `${name}.tools`);
   if (data.mode === "inspect" && tools?.some(tool => WRITE_TOOLS.includes(tool))) throw new Error(`Template '${name}': bash, edit and write need mode: edit`);
+  const skills = data.skills === undefined ? undefined : paths(data.skills, `${name}.skills`, source);
+  const extensions = data.extensions === undefined ? undefined : paths(data.extensions, `${name}.extensions`, source);
+  // Extension tools are not limited by mode, so only edit agents may load extra extensions.
+  if (extensions?.length && data.mode !== "edit") throw new Error(`Template '${name}': extensions need mode: edit`);
+  if (data.memory !== undefined && typeof data.memory !== "boolean") throw new Error(`Template '${name}': memory must be true or false`);
   return {
     name, description: text(data.description, "description", 512), mode: data.mode,
     model: data.model === undefined ? undefined : modelName(data.model),
     thinking: data.thinking === undefined ? undefined : thinkingLevel(data.thinking),
     ...(tools ? { tools } : {}), ...parseLimits(data, name),
+    ...(skills ? { skills } : {}), ...(extensions ? { extensions } : {}), ...(data.memory ? { memory: true } : {}),
     prompt: text(match[2], "role prompt", 30000).trim(), source,
   };
+}
+
+/** Skill or extension entries: names stay as they are; paths resolve against home (~) or the template's folder. */
+function paths(value: unknown, label: string, source: string): string[] {
+  if (!Array.isArray(value) || value.length > 16) throw new Error(`${label} must be a list of at most 16 entries`);
+  return value.map(item => {
+    const entry = text(item, label, 4096);
+    if (entry.startsWith("~/")) return path.join(os.homedir(), entry.slice(2));
+    if (entry.includes("/") || entry.includes("\\") || entry.startsWith(".")) return path.resolve(path.dirname(source), entry);
+    if (!NAME.test(entry)) throw new Error(`${label}: '${entry}' is not a name or a path`);
+    return entry;
+  });
 }
 
 export interface LoadOptions {
@@ -145,6 +164,8 @@ export function resolveRole(task: Task, templates: ReadonlyMap<string, Profile>,
     name, description: template?.description ?? "Inline role", mode, prompt,
     ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(tools ? { tools } : {}),
     ...(timeoutMs ? { timeoutMs } : {}), ...(maxTurns ? { maxTurns } : {}), ...(maxTokens ? { maxTokens } : {}), ...(maxCostUsd ? { maxCostUsd } : {}),
+    ...(template?.skills ? { skills: template.skills } : {}), ...(template?.extensions ? { extensions: template.extensions } : {}),
+    ...(template?.memory ? { memory: true } : {}),
     source: template?.source ?? "inline",
   };
 }

@@ -12,6 +12,8 @@ import { captureHead, diffTool } from "./diff.ts";
 import { formatMessage } from "./transcript.ts";
 import { measuredUsage } from "./usage.ts";
 import { createWorktree } from "./worktree.ts";
+import { FORK_NOTE, projectedBrief, type ForkSeed } from "./fork.ts";
+import { memoryPrompt, readMemory, rememberTool } from "./memory.ts";
 import type { ContextEstimate, FailureKind, SubAgent, PreparedTask, Profile, ResumeFrom, RunContext, Task, TeamPort, Telemetry, Thinking, WorktreeInfo } from "./types.ts";
 
 export function contextEstimate(usage: ContextUsage | undefined, window?: number): ContextEstimate {
@@ -45,13 +47,14 @@ export type Delegate = (tasks: unknown[], signal?: AbortSignal) => Promise<strin
 function nestedTool(delegate: Delegate): ToolDefinition<typeof NestedParams> {
   return {
     name: "subagent", label: "Sub-agent",
-    description: "Delegate 1–4 independent tasks to fresh sub-agents and wait for their reports. Each task needs mode (inspect or edit) or a template (scout, planner, worker, reviewer, oracle, delegate, or saved). Edit tasks in one Git repo need worktree:true. Use only for clearly separable work.",
+    description: "Delegate 1–4 independent tasks to fresh sub-agents and wait for their reports. Each task needs mode (inspect or edit) or a template (scout, planner, worker, reviewer, oracle, delegate, researcher, or saved). Edit tasks in one Git repo need worktree:true. Use only for clearly separable work.",
     parameters: NestedParams,
     async execute(_id, args, signal) {
       return { content: [{ type: "text", text: await delegate(args.tasks, signal) }], details: undefined };
     },
   };
 }
+const DETACHED = `You run detached from the agent's session: it may be closed. contact_agent questions wait until it answers or your deadline passes. Tool calls that would need a person's approval are denied; when one is, note what was blocked in your report and carry on with what you can do.`;
 const BOUNDARY = `You are a sub-agent, not the agent. Perform only your task. Do not resume other agents.
 Use contact_agent for missing decisions; do not improvise around missing required safety policy or tools.
 Your tools run with the host's OS permissions, not in a sandbox. Stay in your assigned workspace and scope.
@@ -119,6 +122,14 @@ export interface NativeOptions {
   worktree?: WorktreeInfo;
   /** Directory whose project settings apply (the original cwd for a worktree task). */
   settingsCwd?: string;
+  /** context: "fork": the agent's conversation to start from. */
+  fork?: ForkSeed;
+  /** Skill files or folders the child loads. */
+  skills?: readonly string[];
+  /** The agent keeps notes here across runs (`memory: true`). */
+  memoryFile?: string;
+  /** Runs in a detached runner: no one may be there to answer or approve. */
+  detached?: boolean;
 }
 
 /** The mode's tools, narrowed by a profile's `tools` list; contact_agent always stays. */
@@ -167,9 +178,11 @@ export function prepareNative(options: NativeOptions): PreparedTask {
   const limits = Object.fromEntries((["timeoutMs", "maxTurns", "maxTokens", "maxCostUsd"] as const)
     .filter(key => profile[key] !== undefined).map(key => [key, profile[key]]));
   const delegate = options.delegate && (!profile.tools || profile.tools.includes("subagent")) ? options.delegate : undefined;
+  const fork = options.fork;
+  const brief = fork?.kind === "projection" ? projectedBrief(fork, task.task) : task.task;
   return {
     agent: profile.name, task: task.task, cwd: options.cwd, workspace: options.workspace, model: name, thinking, mode: profile.mode,
-    spec: task, limits, ...(options.worktree ? { worktree: options.worktree } : {}),
+    spec: task, limits, ...(options.worktree ? { worktree: options.worktree } : {}), ...(fork ? { forked: fork.kind } : {}),
     validate: async signal => { await validate(signal); },
     async start(context, resumeFrom?: ResumeFrom) {
       context.signal.throwIfAborted();
@@ -186,13 +199,16 @@ export function prepareNative(options: NativeOptions): PreparedTask {
       const head = resumeFrom ? resumeFrom.launchHead : await captureHead(options.workspace, context.signal);
       context.baseline?.(head);
       const required = options.extensions ?? [];
+      const notes = options.memoryFile ? memoryPrompt(await readMemory(options.memoryFile)) : undefined;
       const loader = new DefaultResourceLoader({
         cwd: options.cwd, agentDir: options.agentDir, settingsManager: settings,
-        // No user extensions: only the carriers the owning session requires.
+        // No user extensions: only the carriers the owning session requires and those the agent lists.
         additionalExtensionPaths: [...required],
+        ...(options.skills?.length ? { additionalSkillPaths: [...options.skills] } : {}),
         noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
         // Role text first; the host boundary keeps the last word.
-        appendSystemPromptOverride: inherited => [...inherited, ...(profile.prompt ? [profile.prompt] : []), BOUNDARY],
+        appendSystemPromptOverride: inherited => [...inherited, ...(profile.prompt ? [profile.prompt] : []),
+          ...(notes ? [notes] : []), ...(fork ? [FORK_NOTE] : []), ...(options.detached ? [DETACHED] : []), BOUNDARY],
       });
       await loader.reload();
       context.signal.throwIfAborted();
@@ -201,19 +217,20 @@ export function prepareNative(options: NativeOptions): PreparedTask {
         throw new Error(`Sub-agent loaded unexpected extensions or extension errors${loaded.errors.length ? `: ${loaded.errors.map(error => error.error).join("; ")}` : ""}`);
       }
       const team = context.team ? teamTools(context.team) : [];
-      const tools = [...modeTools(profile), ...team.map(tool => tool.name), ...(delegate ? ["subagent"] : []), ...new Set(loaded.extensions.flatMap(extension => [...extension.tools.keys()]))];
+      const remember = options.memoryFile ? [rememberTool(options.memoryFile)] : [];
+      const tools = [...modeTools(profile), ...team.map(tool => tool.name), ...remember.map(tool => tool.name), ...(delegate ? ["subagent"] : []), ...new Set(loaded.extensions.flatMap(extension => [...extension.tools.keys()]))];
       // Snapshot plain model metadata so even an in-place catalog edit cannot change this attempt.
       const model = structuredClone(await validate(context.signal));
       const { session } = await createAgentSession({
         cwd: options.cwd, agentDir: options.agentDir, modelRuntime: runtime, model, thinkingLevel: thinking,
         settingsManager: settings, resourceLoader: loader, tools,
-        customTools: [diffTool(options.workspace, head), contactAgentTool(context), ...team, ...(delegate ? [nestedTool(delegate)] : [])],
+        customTools: [diffTool(options.workspace, head), contactAgentTool(context), ...team, ...remember as unknown as ToolDefinition[], ...(delegate ? [nestedTool(delegate)] : [])],
         sessionManager: resumeFrom
           ? SessionManager.open(resumeFrom.sessionPath, path.dirname(resumeFrom.sessionPath), options.cwd)
-          : SessionManager.create(options.cwd, path.join(context.directory, "transcript")),
+          : seeded(SessionManager.create(options.cwd, path.join(context.directory, "transcript")), fork),
       });
       let verified = !resumeFrom;
-      const subAgent = wrapSession(session, task.task, context, () => verified);
+      const subAgent = wrapSession(session, brief, context, () => verified);
       context.own(subAgent);
       if (resumeFrom) {
         const file = session.sessionManager.getSessionFile();
@@ -238,6 +255,13 @@ export function prepareNative(options: NativeOptions): PreparedTask {
       return subAgent;
     },
   };
+}
+
+/** A forked child's session starts with the agent's messages (native fork). */
+function seeded(manager: SessionManager, fork: ForkSeed | undefined): SessionManager {
+  if (fork?.kind !== "fork" || !fork.messages?.length) return manager;
+  for (const message of fork.messages) manager.appendMessage(message as Parameters<SessionManager["appendMessage"]>[0]);
+  return manager;
 }
 
 /** The prompt promise includes retries. A final SDK settlement is required too. */
