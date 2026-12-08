@@ -113,18 +113,18 @@ const writeLegacyExtension = (): void => writeJson(join(agentDir, "extensions", 
 
 test("legacy permissions and web-search configs convert into missing pi-ano configs", () => {
   writeJson(join(agentDir, "permissions", "config.json"), legacyPermissions);
-  writeJson(join(agentDir, "web-search.json"), { searchRouting: { providers: ["exa", "brave"] } });
+  writeJson(join(agentDir, "web-search.json"), { searchRouting: { providers: ["exa", "brave", "bing"] } });
   const plan = planLegacy(agentDir);
   expect(plan.conversions.map(({ pkg, status, imported, dropped }) => ({ pkg, status, imported, dropped }))).toEqual([
     { pkg: "automode", status: "convert", imported: ["a"], dropped: ["b"] },
-    { pkg: "search", status: "convert", imported: ["exa"], dropped: ["brave"] },
+    { pkg: "search", status: "convert", imported: ["exa", "brave"], dropped: ["bing"] },
   ]);
   expect(existsSync(join(agentDir, "pi-ano", "automode.json"))).toBe(false);
 
   applyLegacy(agentDir, plan, join(agentDir, "pi-ano", "backups"), "stamp");
   const automode = JSON.parse(readFileSync(join(agentDir, "pi-ano", "automode.json"), "utf8"));
   expect(automode).toMatchObject({ enabled: true, mode: "strict", rules: [{ kind: "allow", match: "command", pattern: "git status" }] });
-  expect(JSON.parse(readFileSync(join(agentDir, "pi-ano", "search.json"), "utf8")).providers).toEqual(["exa"]);
+  expect(JSON.parse(readFileSync(join(agentDir, "pi-ano", "search.json"), "utf8")).providers).toEqual(["exa", "brave"]);
   // The legacy files stay in place for rollback.
   expect(existsSync(join(agentDir, "web-search.json"))).toBe(true);
 });

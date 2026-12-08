@@ -16,13 +16,13 @@ test("search config defaults and validation", () => {
 
 test("legacy web-search settings migrate with reported drops", () => {
   const result = migrateWebSearch({
-    searchRouting: { providers: ["exa", "duckduckgo", "brave"] },
+    searchRouting: { providers: ["exa", "duckduckgo", "brave", "bing"] },
     maxInlineContentChars: 5000,
   });
-  expect(result.config.providers).toEqual(["exa", "duckduckgo"]);
+  expect(result.config.providers).toEqual(["exa", "duckduckgo", "brave"]);
   expect(result.config.maxInlineChars).toBe(5000);
-  expect(result.imported).toEqual(["exa", "duckduckgo"]);
-  expect(result.dropped).toEqual(["brave"]);
+  expect(result.imported).toEqual(["exa", "duckduckgo", "brave"]);
+  expect(result.dropped).toEqual(["bing"]);
 });
 
 test("exa and sourcegraph payloads become cited hits", () => {

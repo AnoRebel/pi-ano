@@ -9,7 +9,7 @@ export interface SearchMigration {
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 
-const KNOWN: Record<string, string> = { exa: "exa", duckduckgo: "duckduckgo", "grep.app": "grep.app", sourcegraph: "sourcegraph" };
+const KNOWN: Record<string, string> = { exa: "exa", duckduckgo: "duckduckgo", "grep.app": "grep.app", sourcegraph: "sourcegraph", brave: "brave", parallel: "parallel", github: "github", context7: "context7" };
 
 /** Imports provider order and limits from the previous web-search config. */
 export function migrateWebSearch(raw: unknown): SearchMigration {
