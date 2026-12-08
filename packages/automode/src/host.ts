@@ -1,11 +1,11 @@
 import type { AuditLog } from "./audit.js";
 import type { PermissionDecision } from "./bridge.js";
-import { classifyCall, type Classify } from "./classifier.js";
+import { classifyCall, type Classify, type ClassifyEvidence, type ReviewBudget } from "./classifier.js";
 import type { GateConfig } from "./config.js";
 import { lstatSync } from "node:fs";
-import { isAbsolute, relative } from "node:path";
+import { basename, isAbsolute, relative } from "node:path";
 import { canonicalPath, evaluate, sensitiveRead, type ToolCall } from "./gate.js";
-import { verifyReadOnly } from "./shell.js";
+import { invocations, parseShell, piShellPath, resolveProgram, verifyReadOnly } from "./shell.js";
 import type { Request } from "./types.js";
 
 export interface HostState {
@@ -33,6 +33,8 @@ export interface HostDeps {
   env?: NodeJS.ProcessEnv;
   /** Pi's shellCommandPrefix or shellPath is set: bash commands are never routine. */
   shellCustomized?: boolean;
+  /** Per-session classifier budget and breaker. */
+  budget?: ReviewBudget;
 }
 
 /** Tools whose command or target the gate reads. Any other tool (MCP, extension tools) is opaque. */
@@ -70,6 +72,25 @@ function safeRead(path: string, cwd: string, agentDir: string): boolean {
     !sensitiveRead(path, { cwd, agentDir }) &&
     !hardLinked(path, cwd)
   );
+}
+
+/** What the gate established about a call, for the classifier. Never contents. */
+function evidenceFor(call: ToolCall, deps: HostDeps): ClassifyEvidence {
+  const workspace = canonicalPath(".", deps.cwd);
+  if (call.command !== undefined) {
+    const parsed = parseShell(call.command);
+    const found = invocations(parsed).invocations;
+    const first = found[0]?.argv[0];
+    const resolved = first && !first.dynamic ? resolveProgram(first.text, deps.cwd, piShellPath(deps.env ?? process.env, deps.agentDir)) : undefined;
+    return {
+      workspace,
+      programs: [...new Set(found.map((invocation) => basename(invocation.argv[0]?.text ?? "")))].slice(0, 32),
+      composed: parsed.composed,
+      ...(resolved ? { executable: resolved.real } : {}),
+    };
+  }
+  if (call.path) return { workspace, target: canonicalPath(call.path, deps.cwd), insideWorkspace: inWorkspace(call.path, deps.cwd) };
+  return { workspace };
 }
 
 // the tools pi-ano can see the target of; anything else (MCP, extension tools) is never routine
@@ -173,6 +194,8 @@ export async function decide(call: ToolCall, request: Request, deps: HostDeps): 
       const classified = await classifyCall(call, {
         threshold: deps.config.threshold,
         classify: deps.classify,
+        evidence: evidenceFor(call, deps),
+        ...(deps.budget ? { budget: deps.budget } : {}),
       });
       if (classified.action === "allow") return finish("allow", classified.reason);
     }
