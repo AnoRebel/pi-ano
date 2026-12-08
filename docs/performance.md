@@ -29,11 +29,15 @@ at about 3.5–4 characters per token; each package has a footprint test that fa
 |---|---|---|---:|
 | `ask_user` | ask | on | ~250 |
 | `search` | search | on | ~240 |
-| `subagent` (+ skill entry) | subagents | on unless pi-subagents is installed | ~1,030 |
+| `subagent` (+ skill entry) | subagents | on unless pi-subagents is installed | ~700 |
 | `ask_user_question` | ask | off (`legacyTool`) | ~200 |
-| **Total by default** | | | **~1,520** (~490 without subagents) |
+| **Total by default** | | | **~1,190** (~490 without subagents) |
 
-The subagents skill body (~1,730 tokens) loads only when the agent opens the skill.
+The subagents tool is about 620 tokens and its skill entry about 75 (it was ~950 + ~80 before
+chains, workflows, `wait`, `merge` and worktrees: one flat parameter object costs less than the
+old union of per-action branches). The skill body (~1,600 tokens) loads only when the agent opens
+the skill. Sub-agent sessions get `message` and `board` tools (~120 tokens) in their own context,
+not the parent's.
 
 - **Tool cards add nothing.** The UI draws Pi's `read`, `edit` and `write` through Pi's
   `registerToolRenderer` and registers no tools; `packages/ui/test/context-cost.test.ts` loads a
@@ -64,4 +68,6 @@ These run outside the conversation, so they don't grow the context, but they are
 | Search ranking (`rankingModel`) | Off | One request per `thorough` search |
 | Search off-topic check (`offTopicModel`) | Off | One small request per search |
 | Ask `/answer` | Manual | One side call (retried once if the reply is invalid) |
-| Subagents | When the agent calls `subagent` | Each child is a full session with its own context |
+| Subagents | When the agent calls `subagent` | Each child is a full session with its own context; a chain or workflow runs one per task (the built-in `review` workflow is 4, `implement` 4); nested sub-agents count too |
+| Subagent wake-ups | Per finished batch or chain, question, or message to the agent | Each starts (or joins) a parent turn; `wait` collects results without one |
+| Run guard | On (deadline, idle, repeated calls); budgets off | No model calls; a repeated tool call costs the child one warning message |

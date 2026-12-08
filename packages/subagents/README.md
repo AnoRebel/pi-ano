@@ -1,8 +1,10 @@
 # @anorebel/pi-ano-subagents
 
-A lean `subagent` tool for Pi Coding Agent. One call runs 1–4 tasks, each in a fresh Pi session
-inside the same process, in `inspect` mode (read-only) or `edit` mode (shell and write). The agent
-wakes once per run with every report; a question from a sub-agent wakes it at once.
+A `subagent` tool for Pi Coding Agent. Each sub-agent is a fresh Pi session inside the same
+process, in `inspect` mode (read-only) or `edit` mode (shell and write). Run up to 4 in parallel,
+chain them so each step gets the previous step's reports, or start a saved workflow. Runs work in
+the background: results, questions and messages wake the agent, and runs keep going through
+`/reload`.
 
 ## Install
 
@@ -10,35 +12,213 @@ wakes once per run with every report; a question from a sub-agent wakes it at on
 pi install npm:@anorebel/pi-ano-subagents
 ```
 
-Run `/reload`. Needs Pi 1.x in interactive (TUI) mode. `pi-ano install` includes it, and
-`pi-ano migrate` swaps `npm:pi-subagents` for it (see [Replacing pi-subagents](#replacing-pi-subagents)).
+Run `/reload`. Needs Pi 1.x; works in the TUI and in RPC, print and JSON modes. `pi-ano install`
+includes it, and `pi-ano migrate` swaps `npm:pi-subagents` for it (see
+[Replacing pi-subagents](#replacing-pi-subagents)).
 
 ## Use
 
-Ask in plain language ("run a security reviewer and a test writer in parallel"). The agent calls:
+Ask in plain language ("have scout map the auth flow, then plan, implement and review it"). The
+agent calls the tool with an `action`:
 
 ```json
 { "action": "run", "tasks": [
-  { "template": "security-reviewer", "task": "Review src/auth for the token refresh change" },
-  { "mode": "edit", "name": "test-writer", "role": "Write tests only. Never change src/.", "task": "Cover src/parser/escape.ts" }
+  { "template": "reviewer", "task": "Review src/auth for the token refresh change" },
+  { "mode": "edit", "name": "test-writer", "worktree": true, "task": "Cover src/parser/escape.ts" }
 ] }
 ```
 
-- **Actions**: `run`, `list` (templates and their folders), `status`, `stop`, `resume` (a run that
-  failed on a transient provider error, from its saved transcript), `steer`, `followUp`, `reply`.
-- **Roles**: no fixed roles ship. A task carries inline `role` text, a saved `template`, or both.
-  Templates are Markdown files in `~/.pi/agent/subagent-templates/` or, in a trusted project,
-  `<project>/.pi/subagent-templates/`. The bundled `subagents` skill shows the agent when to split
-  work and how to check results, and its `template.md` is a starter to copy.
-- **`/subagents`** lists runs and opens one: steer, reply, follow up, stop, details. Below the
-  editor, a roster shows live runs; Down at the editor edge moves into it (when no other extension
-  owns the editor).
-- Sub-agents get the instruction files (`AGENTS.md`) and settings, but no history, user
-  extensions, skills or MCP, and cannot start other sub-agents. `edit` mode has your OS
-  permissions; it is not a sandbox. Two `edit` tasks cannot share a Git workspace: use worktrees.
-- A run stops after 30 minutes. `minimalSubagents` in Pi's settings sets `timeoutMs` (up to 6
-  hours), `maxConcurrent` (1–4) and `maxRuns` (per session, up to 256). Reports, transcripts and
-  metadata are kept under `~/.pi/agent/minimal-subagents/`.
+```json
+{ "action": "chain", "tasks": [
+  { "template": "scout", "task": "Map the token refresh code" },
+  { "template": "planner", "task": "Plan the fix from these findings:\n{previous}" },
+  { "template": "worker", "task": "Implement the plan; run npm test" },
+  { "template": "reviewer", "task": "Review the change" }
+] }
+```
+
+```json
+{ "action": "workflow", "name": "review", "input": "the changes on this branch" }
+```
+
+| Action | Does |
+|---|---|
+| `run` | 1–4 tasks in parallel; one wake-up when the batch settles |
+| `chain` | up to 16 tasks by `step` (same step runs in parallel, at most 4); `{previous}` is the prior step's reports |
+| `workflow` | a saved chain by `name`; `input` fills `{input}` |
+| `list` | agents and workflows, with their sources and folders |
+| `status` | one run (with its board) or chain, or all live and recent runs with usage totals |
+| `wait` | block on runs or chains (all live ones by default) until they settle, one asks a question, or `timeoutMs` |
+| `steer`, `followUp` | message a running sub-agent (after its current turn / after its work) |
+| `reply` | answer a sub-agent's question |
+| `stop`, `resume` | cancel a run or chain; continue an interrupted or transiently failed run from its transcript |
+| `merge` | for a worktree run: `diff`, `apply` (squash into the checkout, staged) or `discard` |
+
+The bundled `subagents` skill tells the agent when to split work, which agent to use, how to
+write briefs and how to check results. It loads only when the agent opens it.
+
+## Agents
+
+Built in, as Markdown in [`agents/`](agents/):
+
+| Agent | Mode | For |
+|---|---|---|
+| `scout` | inspect | fast codebase recon: files, entry points, data flow, risks |
+| `planner` | inspect | an ordered, verifiable plan from a goal and findings |
+| `worker` | edit | implementing a scoped change and verifying it |
+| `reviewer` | inspect | severity-ordered review findings with evidence |
+| `oracle` | inspect | a second opinion that challenges assumptions |
+| `delegate` | edit | general work close to the parent's behaviour |
+
+Add your own, or replace a built-in by saving a file with its name, in
+`~/.pi/agent/subagent-templates/<name>.md` or, in a trusted project,
+`<project>/.pi/subagent-templates/<name>.md` (project wins). The skill's `template.md` is a
+starter with archetypes and verification metrics.
+
+```markdown
+---
+name: security-reviewer
+description: Reviews auth and input handling
+mode: inspect
+model: anthropic/claude-sonnet-4-5
+thinking: high
+tools: [read, grep, find, diff]
+maxTurns: 40
+---
+You review for injection, authz gaps and secret handling. Report findings by severity with file:line.
+```
+
+Frontmatter: `name`, `description`, `mode`, and optionally `model`, `thinking`, `tools` (a subset
+of the mode's: `read`, `grep`, `find`, `ls`, `diff`, plus `bash`, `edit`, `write` in edit mode, and
+`subagent`), and run guard limits `timeoutMs`, `maxTurns`, `maxTokens`, `maxCostUsd`. Other
+extensions can add agents at runtime through pi-subagents' `pi-subagents:runtime-agent-register:v1`
+event.
+
+## Workflows
+
+A workflow is a saved chain: Markdown with `name`, `description` and `tasks` (each a task as in
+`chain`, with optional `step`). Built in: `review` (correctness, tests and simplicity reviewers in
+parallel, then one merged verdict) and `implement` (scout, planner, worker, reviewer). Save your
+own in `~/.pi/agent/subagent-workflows/` or `<project>/.pi/subagent-workflows/`.
+
+```markdown
+---
+name: triage
+description: Reproduce a bug, then find the root cause
+tasks:
+  - template: scout
+    task: Find the code paths involved in {input}
+  - template: oracle
+    task: "Find the root cause of {input}. Findings so far: {previous}"
+---
+```
+
+A chain stops at the first step with a failed run, and wakes the agent once when it settles.
+
+## Background runs, reload and restarts
+
+Launches return receipts at once; the agent keeps working and is woken by results. On `/reload`
+live runs and chains keep running and the reloaded extension takes them over, with any wake-ups
+that happened in between. Quitting Pi, switching or forking the session, or `/tree` ends live
+runs as `interrupted`: their transcripts are kept and `resume` (or `/subagents resume <id>`)
+continues them. Every run is recorded in the session, so after a restart the fleet shows what
+ran and what was interrupted. Chains are not resumed as a whole; resume their runs.
+
+In print and JSON modes Pi exits when the prompt resolves, so there `run`, `chain`, `workflow`
+and `resume` wait for their results and return them instead of receipts.
+
+## Worktrees
+
+`"worktree": true` on an edit task gives it its own Git worktree and branch (`pi-subagent/<id>`,
+from `HEAD`) under `~/.pi/agent/minimal-subagents/worktrees/`, so parallel writers in one
+repository do not collide. When the run settles, `merge` with `op`:
+
+- `diff`: commits its pending edits on its branch and shows the diff against the base;
+- `apply`: squashes the branch into the original checkout as staged, uncommitted changes (the
+  checkout must be clean; a conflicting merge is rolled back), then removes worktree and branch;
+- `discard`: removes both.
+
+Without worktrees, two live tasks may not share a workspace if either edits.
+
+## Messages between agents
+
+Sub-agents get two tools besides their mode's:
+
+- `message` sends text to `agent` (default), `parent`, `siblings`, a run ID or a run name. It
+  does not wait. Messages to a sub-agent reach it after its current tool round; messages to the
+  agent wake it (or join its current turn).
+- `board` keeps notes shared by a batch or chain (`key` + `text` writes, `key` reads, nothing
+  lists). `status` of a run shows its board to the agent.
+
+The agent messages a sub-agent with `steer` or `followUp`. Each message is delivered exactly
+once, in send order per recipient; one that cannot be handed over yet stays first in line, and
+messages for a run that ended are marked dropped. Messages hold up to 4,000 characters; a
+sub-agent may send 12 a minute and 60 in all (past that the run guard stops it), and a session
+60 a minute. Message text is framed as peer information: it never changes a run's mode, tools or
+approvals. The fleet's thread details list each run's messages and board.
+
+## Nesting
+
+Sub-agents can start their own (a blocking `subagent` tool that returns the reports), up to
+`maxDepth` levels (2 by default, so children can delegate once). An inspect sub-agent can start
+only inspect ones. Nested runs share the owner's launch budget and show under their parent.
+
+## Run guard
+
+Each run stops with a report saying why (and its last output) when it:
+
+- passes its deadline (`timeoutMs`; 30 minutes by default),
+- reaches its turn, token or cost budget,
+- shows no activity for `idleMs` (10 minutes; long tool calls and questions do not count),
+- repeats the same tool call with the same arguments: at `loopRepeats` (5) it is warned, at
+  twice that it is stopped,
+- exceeds its message budget.
+
+## Fleet, thread and commands
+
+- **`/subagents`** (or `ctrl+alt+s`) opens the fleet: chains with their runs, nested runs under
+  their parents, state, current tool, usage, worktree branch and message count. Enter opens a
+  run's thread, `s` stops (with confirmation), `r` resumes. It follows pi-ano's dialog placement
+  (`subagent` in `dialogs.json`); in RPC mode it prints as text.
+- The **thread** shows a run's conversation live, with buttons for details (including messages,
+  board, worktree and run guard), tool output, stop, resume, and whether a typed message steers
+  or follows up. It stays beside the pi-ano sidebar instead of covering it.
+- Below the editor a roster shows live runs; Down at the editor edge moves into it (when no
+  other extension owns the editor).
+- `/subagents <id>`, `stop|resume <id>`, `steer|followUp|reply <id> <text>`,
+  `merge <id> diff|apply|discard`, `cost` (tokens and cost per run), `doctor` (settings, agents,
+  workflows, git, artifacts, relay, capability ceiling, unmerged worktrees, resumable runs).
+- Other extensions can open the fleet or a thread by emitting `pi-ano:subagents:open:v1`
+  (`{ version: 1, id? }`).
+
+## Settings
+
+`minimalSubagents` in Pi's `settings.json`:
+
+```json
+{
+  "minimalSubagents": {
+    "maxConcurrent": 4,
+    "maxRuns": 32,
+    "timeoutMs": 1800000,
+    "maxDepth": 2,
+    "watchdog": { "idleMs": 600000, "loopRepeats": 5, "maxTurns": 80, "maxTokens": 4000000, "maxCostUsd": 5 },
+    "agents": { "worker": { "model": "anthropic/claude-sonnet-4-5", "thinking": "medium", "maxCostUsd": 2 },
+                "scout": { "tools": ["read", "grep", "find", "ls"] } }
+  }
+}
+```
+
+`maxConcurrent` is 1–4 top-level runs, `maxRuns` 1–256 launches per session, `timeoutMs` up to 6
+hours, `maxDepth` 1–4. `watchdog` budgets apply to every run unless a template or profile sets
+its own. `agents.<name>` profiles override a template's model, thinking, tools and limits.
+Reports, transcripts and metadata are kept under `~/.pi/agent/minimal-subagents/`.
+
+## Cost and tokens
+
+Every run reports its usage (input, output, cache, cost) in `status`, its wake-up, the fleet and
+the SUBAGENTS panel; chains add up their runs. `status` without an ID has session totals, and
+`/subagents cost` lists each run.
 
 ## With automode and ask
 
@@ -49,50 +229,77 @@ approved in the owning session's dialog (with no routine allowances outside the 
 sub-agent gets `ask_user_question`, which opens the
 [ask](https://github.com/AnoRebel/pi-ano/tree/main/packages/ask#readme) form in the owning
 session. Without automode, sub-agents run without approvals and ask the agent, not you, through
-`contact_agent`.
+`contact_agent`. Runs that keep going through `/reload` keep the relay route they started with;
+if that route closed, their approval requests fail closed (the tool call is refused).
 
-## Sidebar
+## For other extensions
 
-The [SUBAGENTS panel](https://github.com/AnoRebel/pi-ano/tree/main/packages/panels#readme) lists
-this package's runs. It publishes `pi-ano:subagents:runs:v1` (`{ version: 1, sessionId, runs: [{ id,
-name, state, startedAt, endedAt? }] }`) at session start, on every change and in answer to
-`pi-ano:subagents:runs:request:v1` (`{ version: 1, sessionId }`). It also publishes the generic
-`pi:background-tasks` snapshot (live runs only, `source: "pi-ano-subagents"`).
+This package speaks pi-subagents' extension API, so extensions written for it work unchanged:
+
+- **`subagents:rpc:v1`**: `ping`, `status` (with `fleet` and `asyncSnapshot`), `spawn` (agent +
+  task, or `workflow` by name), `steer` (`mode: steer | follow_up`), `interrupt`, `stop`, `resume`,
+  `cost`; replies on `subagents:rpc:v1:reply:<requestId>`, readiness on `subagents:rpc:v1:ready`.
+  `manage` (schedules) answers `unsupported`.
+- **Lifecycle events**: `subagent:async-started`, `subagent:async-complete`, `subagent:jobs-changed`.
+- **Structured delegation**: `prompt-template:subagent:request` / `started` / `response` /
+  `cancel`, with `text` results or JSON checked against the request's schema
+  (`structured_output_failed` when it does not match). `context: "fork"` is refused.
+- **Runtime agents**: `pi-subagents:runtime-agent-register:v1`.
+- **Capability ceilings**: `Symbol.for("pi-subagents.capability-ceiling.v1")` limits which agents
+  and tools this session's sub-agents get.
+- **Display**: `pi-ano:subagents:runs:v1` (`{ version: 1, sessionId, runs: [{ id, name, state,
+  startedAt, endedAt?, cost? }], hint }`) at session start, on every change and in answer to
+  `pi-ano:subagents:runs:request:v1`; and the generic `pi:background-tasks` snapshot.
 
 ## Replacing pi-subagents
 
 Only one `subagent` tool can be loaded. If [`npm:pi-subagents`](https://www.npmjs.com/package/pi-subagents)
 is installed, this package registers no tool, command or skill and stays inactive, so nothing
 breaks. `pi-ano migrate` removes `npm:pi-subagents` from `settings.json` (after a backup;
-`pi-ano revert` restores it). What carries over and what does not:
+`pi-ano revert` restores it).
 
 | pi-subagents | Here |
 |---|---|
-| `subagent` tool, parallel tasks | Yes: 1–4 tasks per run, more runs as needed |
-| Builtin agents (`scout`, `reviewer`, `worker`, `oracle`, …) | Templates you or the agent write; the starter has worker and reviewer archetypes |
-| Read-only vs editing children | `inspect` / `edit` modes |
-| Per-agent model and thinking | Per task or template (`model`, `thinking`), within the session's model scope |
-| Steer, follow up, stop, resume, inspect a child | `steer`, `followUp`, `stop`, `resume`, `/subagents` |
-| Child asks the parent | `contact_agent`; `ask_user_question` through automode's relay |
+| `subagent` tool, parallel tasks | Yes: `run`, 1–4 per batch |
+| Builtin agents | `scout`, `planner`, `worker`, `reviewer`, `oracle`, `delegate`; overridable |
+| `researcher`, `evidence-auditor` (web tools in the child) | No: children get no web tools |
+| Custom agents, overriding builtins | Templates, global or project |
+| Per-agent model, thinking, tools; profiles | Frontmatter and `minimalSubagents.agents` |
+| Chains, parallel fan-out, saved workflows | `chain`, `workflow` (Markdown) |
+| Scripted (JS) workflows, review loops, acceptance gates | No |
+| Background runs, `bg_wait` | Yes, in-process; `wait` |
+| Runs surviving `/reload` | Yes |
+| Runs surviving Pi exit (detached runner) | No: interrupted, then resumable from the transcript |
+| Missions and schedules | No |
+| Steer, follow up, stop, resume, inspect | Yes, from the tool, `/subagents` and the fleet |
+| FleetView, fleet inspector | Fleet view and thread |
+| Child ↔ parent and child ↔ child messages | `message`, `board`, `contact_agent` |
+| Recursive delegation with a depth limit | Yes, `maxDepth` |
+| Worktree isolation and merge-back | `worktree: true`, `merge` |
+| Forked-context children | No: children start fresh |
+| Watchdog: timeouts, budgets, loop detection | Run guard |
+| Watchdog: adversarial change reviewer, LSP checks | No (use the `review` workflow) |
+| `/subagents-doctor` | `/subagents doctor` |
+| Per-run cost and tokens | Yes; `/subagents cost` |
+| `/council`, prompt shortcuts | No |
 | Approvals in children (automode relay) | Yes, same registry |
-| SUBAGENTS panel | Yes, through `pi-ano:subagents:runs:v1` |
-| Background / detached runs, `bg_wait`, missions, schedules | No: runs live in the owning session; reload or exit cancels them |
-| Chains, scripted workflows, `/council`, prompt shortcuts | No |
-| FleetView, `/subagents-fleet`, watchdog, doctor, profiles | No (`/subagents` roster and thread only) |
-| `subagents:rpc:v1` and the delegation API for other extensions | No (display-only events above) |
-| Recursive delegation, worktree creation | No: children cannot delegate; create worktrees yourself |
-| Print, RPC and headless modes | No: interactive Pi only |
+| `subagents:rpc:v1`, delegation API, runtime agents, capability ceilings | Yes |
+| External CLI runners, child skills/extensions selection, per-agent memory | No |
+| Print, RPC and headless modes | Yes (print and JSON wait for results) |
+| SUBAGENTS panel | Yes |
 
 ## Provenance
 
 Adapted from [pi-subagents](https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-subagents)
 by GaganSD (`@gagansd/pi-subagents` 0.1.0, commit `38e7ec23c85b670bc0e45190222abee098ad3bc5`).
-Upstream copyright and MIT license are retained in `LICENSE`.
+Upstream copyright and MIT license are retained in `LICENSE`. The extension API surface follows
+the documentation of nicobailon's [pi-subagents](https://github.com/nicobailon/pi-subagents)
+(0.90.0); no code is copied from it, and the built-in agents' prompts are written here.
 
 Local changes: registers at `session_start` and only when pi-subagents is absent; the skill
 (`subagents`) is offered through `resources_discover` on the same condition; children load the
 owner's required child extensions and automode; the run list is published for the SUBAGENTS
-panel; template frontmatter uses Pi's own parser (no `yaml` dependency); Bun hosts are allowed.
-Tests: `bun test packages/subagents`.
+panel; template frontmatter uses Pi's own parser (no `yaml` dependency); Bun hosts are allowed;
+plus everything above from built-in agents onward. Tests: `bun test packages/subagents`.
 
 MIT License

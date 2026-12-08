@@ -15,7 +15,7 @@ outside pi-ano.
 | Diff review | `@anorebel/pi-ano-diff-review` | — |
 | Feedback helpers | `@anorebel/pi-ano-pringled` | — |
 | Prompt stash | `@anorebel/pi-ano-prompt-stash` | — |
-| Subagents (`subagent` tool) | `@anorebel/pi-ano-subagents` | pi-subagents (inactive while pi-subagents is installed; `pi-ano migrate` swaps them) |
+| Subagents (`subagent` tool: parallel runs, chains, workflows, built-in agents, worktrees, messages, fleet, `subagents:rpc:v1`) | `@anorebel/pi-ano-subagents` | pi-subagents (inactive while pi-subagents is installed; `pi-ano migrate` swaps them) |
 | Install, doctor, migration | `@anorebel/pi-ano` | — |
 
 Optional integrations, used when installed and never required: `pi-subagents` (subagents panel

@@ -43,8 +43,9 @@ an npm install removes checkout paths. Other packages in `settings.json` are lef
 pi-subagents wins and `subagents` stays inactive (no tool, command or skill). To switch, run
 `pi-ano migrate --apply`, which removes `npm:pi-subagents` after a backup (`pi-ano revert` brings
 it back), or remove it yourself with `pi remove npm:pi-subagents`. The
-[subagents README](../packages/subagents/README.md#replacing-pi-subagents) lists what pi-subagents
-features are not carried over.
+[subagents README](../packages/subagents/README.md#replacing-pi-subagents) compares the two feature
+by feature. Extensions written for pi-subagents' `subagents:rpc:v1` and delegation events work
+with either.
 
 ## Where things live
 
@@ -55,8 +56,11 @@ features are not carried over.
 | Per-package config | `~/.pi/agent/pi-ano/<package>.json` |
 | Dialog placement | `~/.pi/agent/pi-ano/dialogs.json` |
 | Automode audit | `~/.pi/agent/pi-ano/logs/automode.jsonl` |
-| Subagent templates | `~/.pi/agent/subagent-templates/*.md`, `<project>/.pi/subagent-templates/*.md` (trusted projects) |
+| Subagent templates (override the built-in agents by name) | `~/.pi/agent/subagent-templates/*.md`, `<project>/.pi/subagent-templates/*.md` (trusted projects) |
+| Subagent workflows | `~/.pi/agent/subagent-workflows/*.md`, `<project>/.pi/subagent-workflows/*.md` (trusted projects) |
+| Subagent settings and profiles | `minimalSubagents` in `~/.pi/agent/settings.json` |
 | Subagent reports and transcripts | `~/.pi/agent/minimal-subagents/` |
+| Subagent worktrees | `~/.pi/agent/minimal-subagents/worktrees/` (removed by `merge` `apply` or `discard`) |
 | Settings backups | `~/.pi/agent/pi-ano/backups/settings-*.json` |
 | Keybindings (Pi) | `~/.pi/agent/keybindings.json` |
 
