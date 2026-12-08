@@ -197,3 +197,24 @@ test('authenticated decision relay preserves scoped notes and legacy boolean cli
     expect(await forwardDecision(route, request, abort.signal)).toEqual({ allow: false });
   } finally { await server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('bidi overrides, zero-width and C1 characters are shown escaped in the title, summary and inspector', async () => {
+  const { summarizeRequest }: any = await loadLocal.import('../packages/automode/src/dialog.ts');
+  const { runtimeNodeModules } = await import('../../../tests/preload.ts');
+  const { getThemeByName } = await import(path.join(runtimeNodeModules, '@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js'));
+  // reads as "ls # txt.exe" but runs rm: RLO reverses the tail, ZWSP and C1 CSI hide more
+  const tricky = { tool: 'bash', cwd: '/tmp', label: 'Sub‮agent', input: { command: 'rm -rf ~ ‮#exe.txt​\u009b2J' } };
+  const summary = summarizeRequest(tricky);
+  expect(summary.startsWith('⚠ non-ASCII')).toBe(true);
+  expect(summary).toContain('\\u202e');
+  expect(summary).toContain('\\u200b');
+  expect(summary).toContain('\\u009b');
+  const host: any = { requestRender() {}, terminal: { rows: 30, columns: 120 } };
+  const prompt = new PermissionPrompt(host, getThemeByName('dark'), tricky, `${tricky.label} · bash\n${summary}`, () => {});
+  const hidden = /[‮​\u009b]/;
+  expect(hidden.test(prompt.render(120).join('\n'))).toBe(false);
+  prompt.handleInput('v');
+  const inspector = prompt.render(120).join('\n');
+  expect(hidden.test(inspector)).toBe(false);
+  expect(inspector).toContain('\\u202e');
+});

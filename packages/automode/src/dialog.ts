@@ -1,12 +1,27 @@
 import type { Theme } from '@earendil-works/pi-coding-agent';
 import { CURSOR_MARKER, Editor, SelectList, ScrollView, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type SelectListTheme, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from '@earendil-works/pi-tui';
+import { escapeOneLine, escapeTerminal, hasNonAscii } from './escape.js';
 import type { Request } from './types.js';
 export type { Request } from './types.js';
 
 export type PermissionAction = 'Allow once' | 'Deny' | 'Remember permission…' | 'Allow all for this session…' | 'Other…';
 export interface PromptReply { action: PermissionAction; note?: string }
 const ACTIONS = ['Allow once', 'Deny', 'Remember permission…', 'Allow all for this session…', 'Other…', 'View full request'] as const;
-const safe = (text: string) => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).replaceAll('\t', '    ');
+const safe = (text: string) => escapeTerminal(text, { multiline: true });
+
+/** One line saying what the call does, escaped; flags text with characters outside printable ASCII. */
+export function summarizeRequest(request: Request): string {
+  const input = request.input;
+  const str = (value: unknown) => (typeof value === 'string' ? value : '');
+  const path = str(input.path ?? input.file ?? input.directory);
+  let raw: string;
+  if (request.tool === 'bash' || request.tool === 'powershell') raw = `$ ${str(input.command)}`;
+  else if (request.tool === 'write') raw = `write ${path} (${str(input.content).length} bytes)`;
+  else if (request.tool === 'edit') raw = `edit ${path} (${Array.isArray(input.edits) ? input.edits.length : 1} edits)`;
+  else if (path) raw = `${request.tool} ${path}`;
+  else raw = `${request.tool}: not checked by automode · ${Object.keys(input).join(', ') || 'no arguments'}`;
+  return `${hasNonAscii(raw) ? '⚠ non-ASCII · ' : ''}${escapeOneLine(raw, 400)}`;
+}
 
 /** One abort-owned interaction; notes never authorize anything on their own. */
 export class PermissionPrompt {
@@ -117,7 +132,7 @@ export class PermissionPrompt {
         help('Enter saves · Esc discards')]);
     }
     const title = this.title.split('\n').slice(0, Math.min(2, Math.max(1, height - 4)))
-      .map((line, i) => i === 0 ? heading(line) : cut(this.theme.fg('muted', line)));
+      .map((line, i) => i === 0 ? heading(escapeOneLine(line, 400)) : cut(this.theme.fg(line.startsWith('⚠') ? 'warning' : 'muted', line)));
     const choiceRows = Math.max(1, height - title.length - 3);
     const maxVisible = Math.max(1, Math.min(ACTIONS.length, choiceRows - (choiceRows < ACTIONS.length ? 1 : 0)));
     if (maxVisible !== this.maxVisible) {
@@ -129,7 +144,7 @@ export class PermissionPrompt {
     this.listY = (framed ? 1 : 0) + title.length + 1; this.listHeight = choices.length;
     const note = this.notes.get(this.list.getSelectedItem()?.value ?? '');
     return frame([...title, '', ...choices,
-      cut(this.theme.fg('muted', note ? `Note: ${safe(note).replaceAll('\n', ' ')}` : 'Notes are guidance, not enforced restrictions.')),
+      cut(this.theme.fg('muted', note ? `Note: ${escapeOneLine(note, 400)}` : 'Notes are guidance, not enforced restrictions.')),
       help('Esc cancel · ↑↓ choose · Enter confirm · Tab/N note · V inspect')]);
   }
   invalidate(): void { this.list.invalidate(); this.editor.invalidate(); this.inspector.invalidate(); }

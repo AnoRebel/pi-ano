@@ -2,12 +2,15 @@ import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { INVISIBLE, invocations, invocationTexts, parseShell, type Invocation } from "./shell.js";
 
 export type GateAction = "allow" | "deny" | "ask";
 
 export interface GateDecision {
   action: GateAction;
   reason: string;
+  /** Only a human may settle this ask: no grant, routine allowance, classifier or allow-all. */
+  human?: true;
 }
 
 export interface Rule {
@@ -36,13 +39,16 @@ export class RuleError extends Error {
   }
 }
 
-const SENSITIVE_NAMES = new Set(["auth.json", "credentials.json", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".netrc", ".npmrc", ".pgpass", ".git-credentials", ".pypirc"]);
+const SENSITIVE_NAMES = new Set(["auth.json", "credentials.json", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "id_xmss", ".netrc", ".npmrc", ".pgpass", ".git-credentials", ".pypirc", ".envrc", "authorized_keys"]);
 const SENSITIVE_PREFIXES = [".env"];
 const SENSITIVE_SUFFIXES = [".pem", ".key", ".p12", ".pfx"];
 // every file under these directories is a secret (~/.ssh/config, ~/.aws/credentials, ~/.kube/config)
 const SENSITIVE_DIRS = new Set([".ssh", ".aws", ".kube", ".gnupg", ".docker"]);
 // writes anywhere under these are refused (nested repos, a parent's .git, ~/.pi)
 const PROTECTED_DIRS = new Set([".git", ".pi"]);
+// shell startup files run in every new shell: writing them is persistence, not project work
+const STARTUP_FILES = new Set([".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout", ".kshrc", ".cshrc", ".tcshrc"]);
+const SYSTEM_STARTUP = ["/etc/profile", "/etc/profile.d", "/etc/environment", "/etc/bash.bashrc", "/etc/zsh", "/etc/zshrc", "/etc/zshenv", "/etc/sudoers", "/etc/sudoers.d", "/etc/cron.d", "/etc/crontab", "/etc/systemd", "/etc/ld.so.preload"];
 
 /** Thrown for a path the gate can't read the way Pi's tools would: the call is denied. */
 export class PathError extends Error {}
@@ -121,11 +127,20 @@ function inside(root: string, path: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-const foldName = (part: string): string => part.toLowerCase().replace(/[. ]+$/, (tail) => (part === tail ? tail : ""));
+// NFKC and lower case (APFS, NTFS and SMB treat many spellings alike), invisible characters dropped,
+// trailing dots/spaces removed as Windows does. Folding only ever protects more.
+const INVISIBLE_ALL = new RegExp(INVISIBLE.source, "gu");
+const foldName = (raw: string): string => {
+  const part = raw.normalize("NFKC").toLowerCase().replace(INVISIBLE_ALL, "");
+  return part.replace(/[. ]+$/, (tail) => (part === tail ? tail : ""));
+};
 
 function isSensitiveName(path: string): boolean {
   const name = foldName(basename(path));
-  if (path.split(sep).slice(0, -1).some((part) => SENSITIVE_DIRS.has(foldName(part)))) return true;
+  const dirs = path.split(sep).slice(0, -1).map(foldName);
+  if (dirs.some((part) => SENSITIVE_DIRS.has(part))) return true;
+  // `.env` used as a directory: what is under it is just as secret (.env/production, .env.d/x)
+  if (dirs.some((part) => /^\.env(?:\..+)?$/.test(part))) return true;
   return (
     SENSITIVE_NAMES.has(name) ||
     SENSITIVE_PREFIXES.some((prefix) => name.startsWith(prefix)) ||
@@ -149,8 +164,11 @@ export function protectedWrite(path: string, options: GateOptions): ProtectedMat
   if (parts.includes(".pi")) return { reason: `protected: .pi configuration (${target})` };
   if (parts.some((part) => PROTECTED_DIRS.has(part))) return { reason: `protected: Git metadata (${target})` };
   const name = parts.at(-1) ?? "";
-  if (parts.includes(".circleci") || name === ".gitlab-ci.yml" || folded.includes(`${sep}.github${sep}workflows${sep}`)) {
+  if (parts.includes(".circleci") || name === ".gitlab-ci.yml" || name === "jenkinsfile" || folded.includes(`${sep}.github${sep}workflows${sep}`)) {
     return { reason: `protected: CI configuration (${target})` };
+  }
+  if ((STARTUP_FILES.has(name) && inside(canonicalPath(homedir(), options.cwd), target)) || SYSTEM_STARTUP.some((root) => inside(root, folded))) {
+    return { reason: `protected: shell or system startup file (${target})` };
   }
   if (options.toolkitRoot && inside(canonicalPath(options.toolkitRoot, options.cwd), target)) {
     return { reason: `protected: installed toolkit configuration (${target})` };
@@ -179,24 +197,105 @@ const relativePath = (path: string, cwd: string): string => {
 /** Shell syntax that can run more than the command an allow rule names. */
 export const SHELL_SYNTAX = /[;&|<>`$(){}\n\r]/;
 
-const WRAPPERS = /^(?:(?:sudo|command|builtin|exec|nohup|time|nice|env|xargs|then|else|do|if|while|until|!)\s+|[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/;
+interface CommandView {
+  /** Whole command, whitespace collapsed: what rules matched before the shell parser existed. */
+  raw: string;
+  invocations: Invocation[];
+  unverifiable: string[];
+}
+
+const views = new Map<string, CommandView>();
+function commandView(command: string): CommandView {
+  const cached = views.get(command);
+  if (cached) return cached;
+  const expanded = invocations(parseShell(command));
+  const view = { raw: command.trim().replace(/\s+/g, " "), invocations: expanded.invocations, unverifiable: expanded.unverifiable };
+  if (views.size > 256) views.clear();
+  views.set(command, view);
+  return view;
+}
+
+/** Could the rule match once the shell expands this invocation's dynamic words? Errs towards yes. */
+function mayMatch(rule: Rule, invocation: Invocation): boolean {
+  const ruleTokens = rule.pattern.trim().split(/\s+/);
+  const tokens = [
+    ...invocation.argv.map((word, index) => ({ text: index === 0 ? basename(word.text) : word.text, open: word.dynamic || word.glob || word.tilde })),
+    ...invocation.redirects.flatMap((r) => [{ text: r.op.replace(/^\d+/, ""), open: false }, { text: r.target.text, open: r.target.dynamic || r.target.glob || r.target.tilde }]),
+    // xargs and find -exec add arguments the gate never sees
+    ...(invocation.wrappers.some((name) => name === "xargs" || name === "find") ? [{ text: "", open: true }] : []),
+  ];
+  if (!tokens.some((token) => token.open)) return false;
+  for (let k = 0; ; k++) {
+    const r = ruleTokens[k];
+    const t = tokens[k];
+    if (r === undefined) return t === undefined;
+    if (/[*?[]/.test(r)) return true;
+    if (t === undefined) return false;
+    if (t.open) return true;
+    if (r !== t.text) return false;
+  }
+}
+
+const ROOT_TARGETS = new Set(["/", "/*", "~", "~/", "~/*", "$HOME", "$HOME/", "$HOME/*", "${HOME}", "${HOME}/", "${HOME}/*", "/.", "/..", "//", "/./"]);
+const SYSTEM_ROOTS = new Set(["/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/opt", "/proc", "/root", "/sbin", "/srv", "/sys", "/usr", "/var", "/System", "/Users", "/Library", "/Applications"]);
+const BLOCK_DEVICE = /^\/dev\/(?:sd|hd|vd|xvd|nvme|mmcblk|disk|rdisk|md|dm-|mapper\/)/;
 
 /**
- * The command and each sub-command between chaining and grouping operators, whitespace collapsed,
- * escapes and quotes dropped, and leading wrappers (sudo, env A=1, if/then, !) removed.
- * ponytail: deny rules are best-effort against an adversarial shell; the protected paths are the hard line.
+ * Built-in blocks for catastrophic spellings (adapted from pi-automode's default blocklist): no rule,
+ * mode or approval runs them. A selection, not a complete policy.
  */
-function commandParts(command: string): string[] {
-  const clean = (part: string) => part.replace(/[\\'"]/g, "").trim().replace(/\s+/g, " ").replace(WRAPPERS, "");
-  return [clean(command), ...command.split(/[;&|\n\r{}]+|\$\(|`|\(|\)/).map(clean)].filter(Boolean);
+export function builtinBlock(command: string): string | undefined {
+  const view = commandView(command);
+  if (view.raw.replace(/\s+/g, "").includes(":(){:|:&};:")) return "built-in block: fork bomb";
+  for (const invocation of view.invocations) {
+    const words = invocation.argv.map((word) => word.text);
+    const name = basename(words[0] ?? "");
+    const args = words.slice(1);
+    const flags = args.filter((arg) => /^-[^-]/.test(arg)).join("");
+    const long = new Set(args.filter((arg) => arg.startsWith("--")));
+    const targets = args.filter((arg) => !arg.startsWith("-"));
+    const rootish = (arg: string) => ROOT_TARGETS.has(arg) || SYSTEM_ROOTS.has(arg.replace(/\/+\*?$/, "") || "/");
+    if (name === "rm" && (/[rR]/.test(flags) || long.has("--recursive")) && (targets.some(rootish) || long.has("--no-preserve-root"))) {
+      return `built-in block: recursive delete of a system root (${targets.find(rootish) ?? "--no-preserve-root"})`;
+    }
+    if (/^(?:mkfs(?:\..+)?|mke2fs|mkswap|wipefs)$/.test(name)) return `built-in block: ${name} formats a disk`;
+    if (name === "dd" && args.some((arg) => arg.startsWith("of=") && BLOCK_DEVICE.test(arg.slice(3)))) return "built-in block: dd onto a block device";
+    if ((name === "chmod" || name === "chown" || name === "chgrp") && (/R/.test(flags) || long.has("--recursive")) && targets.some(rootish)) {
+      return `built-in block: recursive ${name} of a system root`;
+    }
+    for (const redirect of invocation.redirects) {
+      if (redirect.op.includes(">") && BLOCK_DEVICE.test(redirect.target.text)) return "built-in block: write onto a block device";
+    }
+  }
+  return undefined;
+}
+
+/** A deny rule matches the whole text or any invocation (program without its directory, wrappers removed). */
+function denyMatches(rule: Rule, command: string): boolean {
+  const view = commandView(command);
+  if (matcher(rule).test(view.raw)) return true;
+  return view.invocations.some((invocation) => invocationTexts(invocation).some((text) => matcher(rule).test(text)));
+}
+
+/** Why the command can't be checked against the deny rules, if it can't. */
+function denyUnverifiable(rules: readonly Rule[], command: string): string | undefined {
+  const view = commandView(command);
+  if (view.unverifiable.length) return view.unverifiable[0];
+  for (const rule of rules) {
+    if (rule.kind !== "deny" || rule.match !== "command") continue;
+    const open = view.invocations.find((invocation) => mayMatch(rule, invocation));
+    if (open) return `deny rule ${rule.pattern} could match once the shell expands ${open.argv.map((word) => word.text).join(" ").slice(0, 80)}`;
+  }
+  return undefined;
 }
 
 function matches(rule: Rule, call: ToolCall, options: GateOptions): boolean {
   if (rule.match === "command") {
     if (call.command === undefined) return false;
-    // deny: any part matching blocks; allow: only a plain command, the whole of it
-    if (rule.kind === "deny") return commandParts(call.command).some((part) => matcher(rule).test(part));
-    return !SHELL_SYNTAX.test(call.command) && matcher(rule).test(commandParts(call.command)[0] ?? "");
+    // deny: any invocation matching blocks; allow: only a plain command, the whole of it
+    if (rule.kind === "deny") return denyMatches(rule, call.command);
+    if (SHELL_SYNTAX.test(call.command) || INVISIBLE.test(call.command)) return false;
+    return matcher(rule).test(call.command.trim().replace(/\s+/g, " ").replace(/[\\'"]/g, ""));
   }
   if (call.path === undefined) return false;
   const candidates = [relativePath(call.path, options.cwd)];
@@ -224,6 +323,12 @@ function evaluatePaths(call: ToolCall, rules: readonly Rule[], options: GateOpti
   for (const rule of rules) {
     if (rule.kind === "deny" && matches(rule, call, options)) return { action: "deny", reason: ruleReason(rule) };
   }
+  if (call.command !== undefined) {
+    const blocked = builtinBlock(call.command);
+    if (blocked) return { action: "deny", reason: blocked };
+    const unverifiable = denyUnverifiable(rules, call.command);
+    if (unverifiable) return { action: "ask", reason: `unverifiable: ${unverifiable}`, human: true };
+  }
 
   const pathCall = call.tool === "read" || call.tool === "write" || call.tool === "edit";
   if (call.tool === "write" || call.tool === "edit") {
@@ -238,7 +343,7 @@ function evaluatePaths(call: ToolCall, rules: readonly Rule[], options: GateOpti
 
   if (call.tool !== "write" && call.tool !== "edit" && call.path) {
     const sensitive = sensitiveRead(call.path, options);
-    if (sensitive) return { action: "ask", reason: sensitive.reason };
+    if (sensitive) return { action: "ask", reason: sensitive.reason, human: true };
   }
 
   for (const rule of rules) {

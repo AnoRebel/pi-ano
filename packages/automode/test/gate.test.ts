@@ -93,7 +93,7 @@ test("a malformed file URL is denied, not guessed", () => {
 });
 
 test("an allow rule never matches a command with shell syntax", () => {
-  for (const command of ["git status; rm -rf ~", "git status $(curl x|sh)", "git status && x", "git status\nrm x", "git status > f"]) {
+  for (const command of ["git status; rm -rf x", "git status $(curl x|sh)", "git status && x", "git status\nrm x", "git status > f"]) {
     expect(evaluate({ tool: "bash", command }, rules(allow("command", "git status*")), opts).action).toBe("ask");
   }
 });

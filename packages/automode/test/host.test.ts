@@ -120,7 +120,7 @@ test("the classifier can allow a safe unresolved call, unsafe still asks", async
   expect((await decide({ tool: "bash", command: "ls" }, request(), safe.deps)).action).toBe("allow");
 
   const unsafe = harness({ classify: async () => ({ label: "unsafe", confidence: 0.99 }) });
-  expect((await decide({ tool: "bash", command: "rm -rf /" }, request(), unsafe.deps)).action).toBe("allow");
+  expect((await decide({ tool: "bash", command: "rm -rf build" }, request(), unsafe.deps)).action).toBe("allow");
   expect(unsafe.dialogCalls).toHaveLength(1);
 });
 
@@ -231,4 +231,50 @@ test("redaction covers quoted values, URLs with credentials and common token sha
   ] as const) {
     expect({ text, out: redact(text).includes(secret) }).toEqual({ text, out: false });
   }
+});
+
+test("MCP and extension tools are never auto-allowed outside allow-all: not routine, not the classifier, not a rule", async () => {
+  for (const tool of ["mcp__github__create_issue", "codemode", "web_search", "subagent"]) {
+    const { deps, dialogCalls } = harness({
+      config: { ...askRisk, rules: [{ kind: "allow", match: "command", pattern: "*" }, { kind: "allow", match: "path", pattern: "**" }] },
+      classify: async () => ({ label: "safe", confidence: 1 }),
+    });
+    const decision = await decide({ tool }, request(tool, { command: "ls", path: "README.md" }), deps);
+    expect({ tool, action: decision.action, dialogs: dialogCalls }).toEqual({ tool, action: "allow", dialogs: [tool] });
+  }
+  const allowAll = harness();
+  allowAll.state.allowAll = true;
+  expect((await decide({ tool: "mcp__x" }, request("mcp__x", {}), allowAll.deps)).action).toBe("allow");
+  expect(allowAll.dialogCalls).toEqual([]);
+});
+
+test("ask-risk reads and lists inside the workspace without a dialog; secrets and outside paths still ask", async () => {
+  for (const [tool, path] of [["read", "src/a.ts"], ["ls", "src"], ["find", "."]] as const) {
+    const { deps, dialogCalls } = harness({ config: askRisk });
+    expect((await decide({ tool, path }, request(tool, { path }), deps)).action).toBe("allow");
+    expect(dialogCalls).toEqual([]);
+  }
+  for (const [tool, path] of [["read", ".env"], ["read", "/etc/passwd"], ["read", "../x"], ["grep", "src"], ["read", "src/cаt.ts"]] as const) {
+    const { deps, dialogCalls } = harness({ config: askRisk });
+    await decide({ tool, path }, request(tool, { path }), deps);
+    expect({ tool, path, dialogCalls }).toEqual({ tool, path, dialogCalls: [tool] });
+  }
+});
+
+test("calls only a human may settle skip grants, allow-all, routine and the classifier", async () => {
+  const { deps, state, dialogCalls } = harness({
+    config: { ...askRisk, rules: [{ kind: "deny", match: "command", pattern: "rm -rf *" }] },
+    classify: async () => ({ label: "safe", confidence: 1 }),
+  });
+  state.allowAll = true;
+  for (const command of ["$X -rf build", "echo 'unterminated"]) {
+    expect((await decide({ tool: "bash", command }, request("bash", { command }), deps)).reason).toBe("human allowed once");
+  }
+  expect(dialogCalls).toEqual(["bash", "bash"]);
+});
+
+test("a shell prefix or shell path in Pi's settings turns routine commands off", async () => {
+  const { deps, dialogCalls } = harness({ config: askRisk, cwd: repo, shellCustomized: true });
+  await decide({ tool: "bash", command: "ls" }, request("bash", { command: "ls" }), deps);
+  expect(dialogCalls).toEqual(["bash"]);
 });

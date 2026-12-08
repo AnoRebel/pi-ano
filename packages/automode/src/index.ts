@@ -11,9 +11,10 @@ import type { Classify } from "./classifier.js";
 import { DEFAULT_GATE_CONFIG, loadGateConfig, saveGateConfig, type GateConfig } from "./config.js";
 import { attachRelay, type Relay } from "./relay-server.js";
 import { forwardDecision, type QuestionReply } from "./bridge.js";
-import { PermissionPrompt, type PromptReply } from "./dialog.js";
+import { PermissionPrompt, summarizeRequest, type PromptReply } from "./dialog.js";
 import type { ToolCall } from "./gate.js";
 import { decide, type HostDialogResult, type HostState } from "./host.js";
+import { applyFrozen, freezeArgs } from "./freeze.js";
 import { createAutomodeOwner } from "./settings.js";
 import { publishStatus } from "./status.js";
 import type { Request } from "./types.js";
@@ -46,7 +47,7 @@ async function openPermissionDialog(ctx: ExtensionContext, request: Request, sig
   const reply = await mountDialog<HostDialogResult | undefined>(
     ctx.ui,
     (tui, theme, _keys, done) =>
-      new PermissionPrompt(tui, theme as never, request, `${who} · ${request.tool}`, (reply) => done(mapReply(reply))),
+      new PermissionPrompt(tui, theme as never, request, `${who} · ${request.tool}\n${summarizeRequest(request)}`, (reply) => done(mapReply(reply))),
     {
       placement: dialogPlacement("permissions"),
       minHeight: 12,
@@ -203,7 +204,18 @@ export default function automode(pi: ExtensionAPI): void {
       ...(config.mode !== "strict" && !forceStrict ? { classify: classifierFor(ctx, config.classifierModel, config.threshold) } : {}),
       audit,
       state,
+      shellCustomized: shellCustomized(),
     });
+
+  // a shell prefix (aliases) or another shell can change what a command runs: no routine bash then
+  const shellCustomized = (): boolean => {
+    try {
+      const settings = pi.getSettings() as { shellCommandPrefix?: unknown; shellPath?: unknown };
+      return Boolean(settings.shellCommandPrefix) || Boolean(settings.shellPath);
+    } catch {
+      return true;
+    }
+  };
 
   async function decideRelayed(request: Request, signal: AbortSignal): Promise<{ allow: boolean; note?: string }> {
     const ctx = sessionCtx;
@@ -279,17 +291,24 @@ export default function automode(pi: ExtensionAPI): void {
 
   pi.on("tool_call", async (event, ctx) => {
     const { toolName, input } = event as { toolName: string; input?: unknown };
-    const call = toToolCall(toolName, input);
-    const request: Request = { tool: call.tool, input: (input ?? {}) as Record<string, unknown>, cwd: ctx.cwd };
     const childRoute = relay.child() ? relay.route() : undefined;
+    if (!childRoute && !config.enabled) return;
+    // copy and freeze before the first await: what is decided is exactly what runs
+    const frozen = freezeArgs(toolName, input ?? {});
+    if (!frozen.ok) return { block: true, reason: `automode: ${frozen.reason}` };
+    const call = toToolCall(toolName, frozen.args);
+    const request: Request = { tool: call.tool, input: frozen.args as Record<string, unknown>, cwd: ctx.cwd };
+    const pin = () =>
+      input && typeof input === "object" && applyFrozen(input as Record<string, unknown>, frozen.args)
+        ? undefined
+        : { block: true, reason: "automode: the call changed after it was approved" };
     if (childRoute) {
       const forwarded = await forwardDecision(childRoute, request);
-      return forwarded.allow ? undefined : { block: true, reason: forwarded.note ?? "the owning session declined this call" };
+      return forwarded.allow ? pin() : { block: true, reason: forwarded.note ?? "the owning session declined this call" };
     }
-    if (!config.enabled) return;
     const decision = await decideCall(call, request, ctx);
     if (decision.action === "deny") return { block: true, reason: decision.reason };
-    return undefined;
+    return pin();
   });
 
   // Pi hands every shortcut and event a fresh context object: compare sessions, not objects
@@ -373,7 +392,10 @@ export * from "./audit.js";
 export * from "./classifier.js";
 export * from "./config.js";
 export * from "./dialog.js";
+export * from "./escape.js";
+export * from "./freeze.js";
 export * from "./gate.js";
+export * from "./shell.js";
 export * from "./host.js";
 export * from "./migrate.js";
 export * from "./relay.js";

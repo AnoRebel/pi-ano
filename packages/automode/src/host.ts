@@ -2,9 +2,10 @@ import type { AuditLog } from "./audit.js";
 import type { PermissionDecision } from "./bridge.js";
 import { classifyCall, type Classify } from "./classifier.js";
 import type { GateConfig } from "./config.js";
-import { existsSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { lstatSync } from "node:fs";
+import { isAbsolute, relative } from "node:path";
 import { canonicalPath, evaluate, sensitiveRead, type ToolCall } from "./gate.js";
+import { verifyReadOnly } from "./shell.js";
 import type { Request } from "./types.js";
 
 export interface HostState {
@@ -28,37 +29,18 @@ export interface HostDeps {
   audit?: AuditLog;
   state?: HostState;
   now?: () => number;
+  /** The environment Pi's bash runs with (defaults to this process's). */
+  env?: NodeJS.ProcessEnv;
+  /** Pi's shellCommandPrefix or shellPath is set: bash commands are never routine. */
+  shellCustomized?: boolean;
 }
+
+/** Tools whose command or target the gate reads. Any other tool (MCP, extension tools) is opaque. */
+export const KNOWN_TOOLS: ReadonlySet<string> = new Set(["bash", "powershell", "read", "write", "edit", "grep", "find", "ls", "ast_grep_search", "ast_grep_outline"]);
 
 export interface HostDecision {
   action: "allow" | "deny";
   reason: string;
-}
-
-const READ_ONLY = new Set(["pwd", "ls", "cat", "head", "tail", "wc", "file", "stat", "which", "whoami", "uname", "du", "df", "echo", "printf", "true", "false"]);
-const GIT_READ = new Set(["status", "diff", "log", "show", "rev-parse", "ls-files", "ls-tree", "blame"]);
-// git flags that only shape output; anything else (--output, --no-index, --contents, -c, --ext-diff…) asks
-const GIT_FLAGS = new Set(["--stat", "--shortstat", "--numstat", "--oneline", "--short", "--long", "--branch", "--name-only", "--name-status", "--cached", "--staged", "--porcelain", "--graph", "--decorate", "--all", "--patch", "--no-color", "--color", "--abbrev-commit", "--reverse", "-s", "-b", "-p", "-u"]);
-
-// ponytail: allow-list over argv words, no shell parser. Anything with shell syntax (chaining, pipes,
-// redirects, substitution, quotes, globs, ~) asks. Every operand and every --flag=value must stay inside
-// the workspace without `..`. Package scripts, tests, rg (it can run helper programs) and git outside a
-// real repository (a workspace-written config could run code) are never routine.
-function routineCommand(command: string, cwd: string, agentDir: string): boolean {
-  if (/[;&|<>`$(){}\\\n\r*?[\]~'"!#]/.test(command)) return false;
-  const [cmd, ...args] = command.trim().split(/\s+/);
-  if (!cmd) return false;
-  const git = cmd === "git";
-  if (git ? !GIT_READ.has(args[0] ?? "") || !existsSync(join(cwd, ".git")) : !READ_ONLY.has(cmd)) return false;
-  const safePath = (path: string) =>
-    !path.split(/[\\/]/).includes("..") && inWorkspace(path, cwd) && !sensitiveRead(path, { cwd, agentDir });
-  return (git ? args.slice(1) : args).every((arg) => {
-    if (git && arg.startsWith("-")) return GIT_FLAGS.has(arg) || /^-n?\d+$/.test(arg) || /^--(max-count|format|pretty|since|until|author)=[\w.:%-]*$/.test(arg);
-    if (arg.startsWith("--")) return !arg.includes("=") || safePath(arg.slice(arg.indexOf("=") + 1));
-    if (arg.startsWith("-")) return /^-[a-zA-Z0-9]+$/.test(arg);
-    // git's <rev>:<path> reads that path's content
-    return safePath(git && arg.includes(":") ? arg.slice(arg.indexOf(":") + 1) : arg);
-  });
 }
 
 function inWorkspace(path: string, cwd: string): boolean {
@@ -66,10 +48,60 @@ function inWorkspace(path: string, cwd: string): boolean {
   return !rel.startsWith("..") && !isAbsolute(rel);
 }
 
-/** ask-risk skips the dialog for read-only commands and edits inside the workspace (protected paths are denied earlier). */
-function routine(call: ToolCall, cwd: string, agentDir: string): boolean {
-  if (call.tool === "bash") return call.command !== undefined && routineCommand(call.command, cwd, agentDir);
-  if ((call.tool === "write" || call.tool === "edit") && call.path) return call.path !== "." && inWorkspace(call.path, cwd) && relative(canonicalPath(".", cwd), canonicalPath(call.path, cwd)) !== "";
+/** A second name for a file elsewhere (a hard link to ~/.ssh/id_rsa, ~/.bashrc): its workspace path proves nothing. */
+function hardLinked(path: string, cwd: string): boolean {
+  try {
+    const stat = lstatSync(canonicalPath(path, cwd));
+    return stat.isFile() && stat.nlink > 1;
+  } catch {
+    return false;
+  }
+}
+
+/** Unicode lookalikes and invisible characters in a path: never routine, the human should see them. */
+const PLAIN_PATH = /^[\x20-\x7e]*$/;
+
+/** A read the routine allowance covers: inside the workspace, no `..`, not secret, not hard-linked. */
+function safeRead(path: string, cwd: string, agentDir: string): boolean {
+  return (
+    PLAIN_PATH.test(path) &&
+    !path.split(/[\\/]/).includes("..") &&
+    inWorkspace(path, cwd) &&
+    !sensitiveRead(path, { cwd, agentDir }) &&
+    !hardLinked(path, cwd)
+  );
+}
+
+// the tools pi-ano can see the target of; anything else (MCP, extension tools) is never routine
+const READ_TOOLS = new Set(["read", "ls", "find"]);
+
+/**
+ * ask-risk skips the dialog for verified read-only commands, reads and listings inside the
+ * workspace, and edits inside the workspace (protected paths are denied earlier).
+ */
+function routine(call: ToolCall, deps: HostDeps): boolean {
+  const { cwd, agentDir } = deps;
+  if (call.tool === "bash") {
+    if (call.command === undefined) return false;
+    return verifyReadOnly(call.command, {
+      cwd,
+      workspace: canonicalPath(".", cwd),
+      agentDir,
+      ...(deps.env ? { env: deps.env } : {}),
+      ...(deps.shellCustomized ? { shellCustomized: true } : {}),
+      safePath: (path) => safeRead(path, cwd, agentDir),
+    }).ok;
+  }
+  if (READ_TOOLS.has(call.tool) && call.path) return safeRead(call.path, cwd, agentDir);
+  if ((call.tool === "write" || call.tool === "edit") && call.path) {
+    return (
+      call.path !== "." &&
+      PLAIN_PATH.test(call.path) &&
+      inWorkspace(call.path, cwd) &&
+      relative(canonicalPath(".", cwd), canonicalPath(call.path, cwd)) !== "" &&
+      !hardLinked(call.path, cwd)
+    );
+  }
   return false;
 }
 
@@ -127,15 +159,17 @@ export async function decide(call: ToolCall, request: Request, deps: HostDeps): 
 
   if (decision.action === "deny") return finish("deny", decision.reason);
 
-  const sensitive = decision.reason.startsWith("sensitive");
   if (decision.action === "allow") return finish("allow", decision.reason);
 
   const key = fingerprint(call, request);
-  if (!sensitive) {
+  // an unknown tool (MCP, extension) is never routine and never sent to the classifier: only a
+  // human, a remembered identical call or allow-all runs it
+  const known = KNOWN_TOOLS.has(call.tool);
+  if (!decision.human) {
     if (state.grants.has(key)) return finish("allow", "session grant");
     if (state.allowAll) return finish("allow", "allow all (session)");
-    if (deps.config.mode !== "strict" && routine(call, deps.cwd, deps.agentDir)) return finish("allow", "routine (ask-risk)");
-    if (deps.classify && decision.reason.startsWith("unresolved") && (call.command || call.path) && !CONTENT_SEARCH.has(call.tool)) {
+    if (known && deps.config.mode !== "strict" && routine(call, deps)) return finish("allow", "routine (ask-risk)");
+    if (known && deps.classify && decision.reason.startsWith("unresolved") && (call.command || call.path) && !CONTENT_SEARCH.has(call.tool)) {
       const classified = await classifyCall(call, {
         threshold: deps.config.threshold,
         classify: deps.classify,
