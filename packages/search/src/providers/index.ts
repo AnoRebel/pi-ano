@@ -4,8 +4,10 @@ import { request as httpsRequest } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
 import { Readable } from "node:stream";
 import type { Provider, ReadResult, SearchHit } from "../types.js";
+import { decodeEntities, includeDomains, parseCodeQuery, recencyCode } from "./util.js";
 
-export const DEFAULT_READ_LIMIT = 8000;
+/** Characters kept from a fetched page; the inline preview is budgeted separately. */
+export const DEFAULT_READ_LIMIT = 64_000;
 
 const stripTags = (value: string): string =>
   value
@@ -20,7 +22,32 @@ const stripTags = (value: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
-const htmlToText = (html: string): string => stripTags(html);
+const visible = (html: string): string => html.replace(/<[^>]*>/g, "").replace(/\s+/g, "");
+
+/**
+ * Readable text from HTML: drops scripts, styles and page chrome, prefers <main>/<article>, and keeps
+ * paragraph, heading and list breaks so excerpts can split on them.
+ * Adapted from pi-web-search (MIT, Gagan Devagiri): read/document.ts, without its DOM dependencies.
+ */
+export function htmlToText(html: string): string {
+  let body = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg|template|iframe|head|canvas)\b[\s\S]*?<\/\1\s*>/gi, " ");
+  const main = /<main\b[^>]*>([\s\S]*)<\/main\s*>/i.exec(body)?.[1] ?? /<article\b[^>]*>([\s\S]*)<\/article\s*>/i.exec(body)?.[1];
+  if (main && visible(main).length >= 200) body = main;
+  else body = body.replace(/<(nav|header|footer|aside|form|dialog)\b[\s\S]*?<\/\1\s*>/gi, " ");
+  body = body
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<h([1-6])\b[^>]*>/gi, (_match, level: string) => `\n\n${"#".repeat(Number(level))} `)
+    .replace(/<li\b[^>]*>/gi, "\n- ")
+    .replace(/<\/(p|div|section|article|main|li|tr|h[1-6]|pre|blockquote|dd|dt|table|ul|ol|figure)\s*>/gi, "\n\n")
+    .replace(/<[^>]*>/g, "");
+  return decodeEntities(body)
+    .replace(/[ \t\f\v\r ]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 
 function decodeDuckDuckGoHref(href: string): string {
   const absolute = href.startsWith("//") ? `https:${href}` : href;
@@ -175,8 +202,8 @@ const carriesCredentials = (url: URL): boolean =>
   Boolean(url.username || url.password) || [...url.searchParams.keys()].some((name) => SECRET_PARAM.test(name));
 
 /** Reads at most maxBytes of the body, then cancels the stream. */
-async function readCapped(response: Response, maxBytes: number): Promise<{ text: string; capped: boolean }> {
-  if (!response.body) return { text: "", capped: false };
+async function readCapped(response: Response, maxBytes: number): Promise<{ bytes: Uint8Array; capped: boolean }> {
+  if (!response.body) return { bytes: new Uint8Array(), capped: false };
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -192,7 +219,73 @@ async function readCapped(response: Response, maxBytes: number): Promise<{ text:
       break;
     }
   }
-  return { text: new TextDecoder().decode(Buffer.concat(chunks).subarray(0, maxBytes)), capped };
+  return { bytes: Buffer.concat(chunks).subarray(0, maxBytes), capped };
+}
+
+function decode(bytes: Uint8Array, contentType: string, capped: boolean): string {
+  const charset = /charset=["']?([\w-]+)/i.exec(contentType)?.[1] ?? "utf-8";
+  let decoder: TextDecoder;
+  try {
+    decoder = new TextDecoder(charset);
+  } catch {
+    decoder = new TextDecoder("utf-8");
+  }
+  return decoder.decode(bytes, { stream: capped });
+}
+
+/** A document the reader will not extract; the Jina fallback is skipped too. */
+export class UnsupportedDocumentError extends Error {}
+
+const MIN_HTML_CHARS = 120;
+const TEXT_MIME = /^(?:text\/|application\/(?:[\w.+-]*\+)?(?:json|xml|yaml|x-yaml|javascript|x-sh|toml))/;
+
+/**
+ * Text from a fetched document by content type: HTML is extracted, text formats pass through, PDFs
+ * return a notice, and other binary formats are refused.
+ * Adapted from pi-web-search (MIT, Gagan Devagiri): read/document.ts.
+ */
+export function documentText(bytes: Uint8Array, contentType: string, url: URL, capped: boolean): string {
+  const mime = contentType.split(";")[0]!.trim().toLowerCase();
+  if (mime === "application/pdf" || new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-") {
+    return `PDF not extracted: ${url.href}. Download it and read it locally.`;
+  }
+  const text = decode(bytes, contentType, capped);
+  const html = mime === "text/html" || mime === "application/xhtml+xml" || /^\s*<(?:!doctype\s+html|html|head|body)\b/i.test(text);
+  if (html) {
+    const extracted = htmlToText(text);
+    if (!capped && extracted.replace(/\s/g, "").length < MIN_HTML_CHARS) throw new Error("page has too little readable text; it may need JavaScript");
+    return extracted;
+  }
+  if ((mime && !TEXT_MIME.test(mime)) || text.includes("\0")) throw new UnsupportedDocumentError(`cannot extract ${mime || "binary"} content`);
+  return text.trim();
+}
+
+/** GitHub file pages are read as raw files. Adapted from pi-web-search (MIT, Gagan Devagiri): read/github.ts. */
+export function rawGitHubUrl(url: URL): URL | undefined {
+  if (url.hostname !== "github.com") return undefined;
+  const match = /^\/([\w-]{1,39})\/([\w.-]{1,100})\/blob\/(.+)$/.exec(url.pathname);
+  if (!match || match[3]!.split("/").some((part) => !part || part === "." || part === "..")) return undefined;
+  return new URL(`https://raw.githubusercontent.com/${match[1]}/${match[2]}/${match[3]}`);
+}
+
+/** Jina's JSON reply, accepted only for the page that was asked for; plain-text replies pass through. */
+function jinaText(body: string, requested: URL): string {
+  let data: Record<string, unknown> | undefined;
+  try {
+    const parsed = JSON.parse(body) as { data?: unknown };
+    data = parsed?.data !== null && typeof parsed?.data === "object" ? (parsed.data as Record<string, unknown>) : undefined;
+  } catch {
+    return body.trim();
+  }
+  if (!data || typeof data.content !== "string" || !data.content.trim()) throw new Error("reader returned no page content");
+  if (typeof data.url === "string") {
+    const returned = new URL(data.url);
+    const asked = new URL(requested);
+    returned.hash = "";
+    asked.hash = "";
+    if (returned.href !== asked.href) throw new Error("reader returned a different page; content withheld");
+  }
+  return data.content.trim();
 }
 
 export interface ReadPageOptions {
@@ -206,7 +299,8 @@ export interface ReadPageOptions {
 
 /**
  * Direct fetch first, then Jina Reader; oversized pages are truncated with a marker.
- * Private hosts are refused on every redirect hop, and the Jina fallback never sees private hosts or credentials.
+ * Private hosts are refused on every redirect hop, and the Jina fallback never sees private hosts,
+ * credentials, PDFs or binary files.
  */
 export async function readPage(url: string, options: ReadPageOptions = {}): Promise<ReadResult> {
   const resolve = options.lookup ?? dnsLookup;
@@ -219,9 +313,10 @@ export async function readPage(url: string, options: ReadPageOptions = {}): Prom
     text.length > limit ? { content: `${text.slice(0, limit)}…`, truncated: true } : { content: capped ? `${text}…` : text, truncated: capped };
 
   options.signal?.throwIfAborted();
-  let target = new URL(url);
+  const original = new URL(url);
+  let target = rawGitHubUrl(original) ?? original;
+  await assertPublicUrl(original, resolve);
   await assertPublicUrl(target, resolve);
-  const original = target;
 
   try {
     const signal = withTimeout(options.signal, timeoutMs);
@@ -235,16 +330,18 @@ export async function readPage(url: string, options: ReadPageOptions = {}): Prom
       await assertPublicUrl(target, resolve);
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const { text: raw, capped } = await readCapped(response, maxBytes);
-    const text = /<[a-z!]/i.test(raw) ? htmlToText(raw) : raw.trim();
-    return { ...clamp(text, capped), source: "direct" };
+    const { bytes, capped } = await readCapped(response, maxBytes);
+    return { ...clamp(documentText(bytes, response.headers.get("content-type") ?? "", target, capped), capped), source: "direct" };
   } catch (directError) {
-    if (directError instanceof BlockedUrlError || options.signal?.aborted) throw directError;
+    if (directError instanceof BlockedUrlError || directError instanceof UnsupportedDocumentError || options.signal?.aborted) throw directError;
     if (carriesCredentials(original)) throw new Error(`direct read failed (${String(directError)}); Jina fallback skipped for a URL with credentials`);
-    const response = await fetcher(`https://r.jina.ai/${original.href}`, { signal: withTimeout(options.signal, timeoutMs) });
+    const response = await fetcher(`https://r.jina.ai/${original.href}`, {
+      headers: { accept: "application/json", "x-retain-images": "none" },
+      signal: withTimeout(options.signal, timeoutMs),
+    });
     if (!response.ok) throw new Error(`direct read failed (${String(directError)}); reader failed with HTTP ${response.status}`);
-    const { text, capped } = await readCapped(response, maxBytes);
-    return { ...clamp(text.trim(), capped), source: "jina" };
+    const { bytes, capped } = await readCapped(response, maxBytes);
+    return { ...clamp(jinaText(new TextDecoder().decode(bytes), original), capped), source: "jina" };
   }
 }
 
@@ -253,8 +350,13 @@ export function duckDuckGoProvider(fetcher: typeof fetch = fetch): Provider {
   return {
     name: "duckduckgo",
     scopes: ["web"],
-    async search(query, { signal }) {
-      const response = await fetcher(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+    async search(query, { signal, recency, domains }) {
+      const url = new URL("https://html.duckduckgo.com/html/");
+      const site = includeDomains(domains);
+      url.searchParams.set("q", site.length === 1 ? `${query} site:${site[0]}` : query);
+      const code = recencyCode(recency);
+      if (code) url.searchParams.set("df", code);
+      const response = await fetcher(url.href, {
         headers: { "user-agent": "pi-ano-search" },
         ...(signal ? { signal } : {}),
       });
@@ -264,15 +366,24 @@ export function duckDuckGoProvider(fetcher: typeof fetch = fetch): Provider {
   };
 }
 
-/** Keyless code search through grep.app. */
+/**
+ * Keyless code search through grep.app. Its query is a literal code pattern, so `repo:` and
+ * `language:` qualifiers become filters instead of searched text.
+ */
 export function grepAppProvider(fetcher: typeof fetch = fetch): Provider {
   return {
     name: "grep.app",
     scopes: ["code"],
     async search(query, { signal }) {
-      const response = await fetcher(`https://grep.app/api/search?q=${encodeURIComponent(query)}`, signal ? { signal } : {});
+      const { literal, repo, language } = parseCodeQuery(query);
+      const url = new URL("https://grep.app/api/search");
+      url.searchParams.set("q", literal);
+      if (repo) url.searchParams.set("f.repo.pattern", repo);
+      if (language) url.searchParams.set("f.lang", language);
+      const response = await fetcher(url.href, signal ? { signal } : {});
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return parseGrepApp(await response.json());
+      const hits = parseGrepApp(await response.json());
+      return repo ? hits.filter((hit) => hit.repo?.toLowerCase().includes(repo.toLowerCase())) : hits;
     },
   };
 }

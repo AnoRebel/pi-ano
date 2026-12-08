@@ -130,7 +130,7 @@ test("grep.app JSON is parsed into code hits", async () => {
 
 test("the reader prefers direct fetch and falls back to Jina", async () => {
   const direct = await readPage("https://example.com/a", {
-    fetch: async () => new Response("<html><body><h1>Hello</h1><p>World</p></body></html>", { status: 200 }),
+    fetch: async () => new Response(`<html><body><h1>Hello</h1><p>World ${"words ".repeat(30)}</p></body></html>`, { status: 200 }),
     limit: 1000,
     lookup: async () => ["93.184.215.14"],
   });
