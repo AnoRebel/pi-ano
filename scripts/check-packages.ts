@@ -12,7 +12,7 @@ if (issues.length > 0) {
 
 const plan = publishPlan(root);
 for (const dir of plan.ran) {
-  const result = Bun.spawnSync(["bun", "publish", "--dry-run"], { cwd: dir, stdout: "inherit", stderr: "inherit" });
+  const result = Bun.spawnSync(["bun", "pm", "pack", "--dry-run"], { cwd: dir, stdout: "inherit", stderr: "inherit" });
   if (result.exitCode !== 0) process.exit(result.exitCode ?? 1);
 }
 console.log(`packaging ok (${plan.ran.length} publishable, ${plan.skipped.length} private)`);
