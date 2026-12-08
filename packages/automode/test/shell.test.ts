@@ -186,7 +186,7 @@ const ok = (command: string, overrides?: Partial<ReadOnlyContext>) => verifyRead
 
 test("plain read-only commands resolve through PATH to system binaries", () => {
   for (const command of ["ls", "ls -la src", "cat README.md", "head -n5 README.md", "wc -l README.md", "pwd", "echo 'hello world'", "uname -a", "true"]) {
-    expect({ command, ok: ok(command) }).toEqual({ command, ok: true });
+    expect({ command, verdict: verifyReadOnly(command, ctx()) }).toMatchObject({ command, verdict: { ok: true } });
   }
   expect(resolveProgram("ls", workspace, systemPath)?.real).toMatch(/\/(?:usr\/)?bin\/|coreutils/);
 });
