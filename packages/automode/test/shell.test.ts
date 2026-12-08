@@ -65,11 +65,19 @@ test("wrappers, env prefixes and nested command strings are unfolded", () => {
 });
 
 test("constructs the parser can't read exactly are reported, not guessed", () => {
-  for (const command of ["echo 'unterminated", 'echo "unterminated', "echo `x", "echo $(x", "echo ${x:-$(rm -rf /)}", "echo $(( $(rm -rf x) ))", "cat <<EOF\n$(rm -rf x)\nEOF", "cat <<EOF\nno end", "ls >"]) {
+  for (const command of ["echo 'unterminated", 'echo "unterminated', "echo `x", "echo $(x", "echo ${x:-$(rm -rf /)}", "echo $(( $(rm -rf x) ))", "cat <<EOF\n${x:-$(rm -rf x)}\nEOF", "cat <<EOF\nno end", "ls >"]) {
     expect({ command, unverifiable: parseShell(command).unverifiable.length > 0 }).toEqual({ command, unverifiable: true });
   }
   // a quoted here-document delimiter means no expansion: nothing hidden
   expect(parseShell("cat <<'EOF'\n$(rm -rf x)\nEOF").unverifiable).toEqual([]);
+  expect(programs("cat <<'EOF'\n$(rm -rf x)\nEOF")).toEqual(["cat"]);
+});
+
+test("here-document bodies: substitutions run and are analysed, plain text and variables are not commands", () => {
+  expect(programs("cat <<EOF > f\n$(rm -rf x) and `id`\nEOF")).toEqual(["cat", "rm -rf x", "id"]);
+  const script = parseShell("cat <<-EOF > run.sh\n\t#!/bin/sh\n\techo \"$1\" ${HOME}\n\tEOF\nchmod +x run.sh");
+  expect(script.unverifiable).toEqual([]);
+  expect(invocations(script).invocations.map((invocation) => invocation.argv[0]!.text)).toEqual(["cat", "chmod"]);
 });
 
 test("globs, tilde, brace and parameter expansion mark words, not commands", () => {

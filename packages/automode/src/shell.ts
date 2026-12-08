@@ -209,7 +209,7 @@ export function parseShell(command: string, depth = 0): ParsedShell {
         }
         if (!closed) out.unverifiable.push(`here-document ${doc.delimiter} is not terminated`);
         const body = bodyLines.join("\n");
-        if (doc.expand && /\$|`/.test(body)) out.unverifiable.push("here-document body contains expansions");
+        if (doc.expand) scanExpansions(body);
       }
       continue;
     }
@@ -376,6 +376,37 @@ export function parseShell(command: string, depth = 0): ParsedShell {
   if (heredocs.length) out.unverifiable.push("here-document without body");
   if (out.commands.length > 1) out.composed = true;
   return out;
+
+  /** An unquoted here-document body: only `$` and backticks are special; their commands are analysed. */
+  function scanExpansions(body: string): void {
+    for (let k = 0; k < body.length; k++) {
+      const ch = body[k];
+      if (ch === "\\") {
+        k++;
+        continue;
+      }
+      if (ch === "`") {
+        const end = closeBacktick(body, k + 1);
+        if (end < 0) return void out.unverifiable.push("unterminated backtick in here-document");
+        nested(body.slice(k + 1, end).replace(/\\([`$\\])/g, "$1"));
+        k = end;
+      } else if (ch === "$" && body[k + 1] === "(") {
+        const arithmetic = body[k + 2] === "(";
+        const end = closeParen(body, k + 2);
+        if (end < 0) return void out.unverifiable.push("unterminated substitution in here-document");
+        const inner = body.slice(k + 2, end - 1);
+        if (arithmetic) {
+          if (/\$|`/.test(inner)) out.unverifiable.push("arithmetic expansion contains expansions");
+        } else nested(inner);
+        k = end - 1;
+      } else if (ch === "$" && body[k + 1] === "{") {
+        const end = closeBrace(body, k + 2);
+        if (end < 0) return void out.unverifiable.push("unterminated parameter expansion in here-document");
+        if (/\$|`|<\(|>\(/.test(body.slice(k + 2, end - 1))) out.unverifiable.push("parameter expansion contains expansions");
+        k = end - 1;
+      }
+    }
+  }
 
   /** Reads `$…` or a backtick at `at`, appends it to `w` as dynamic text, analyses any command inside. */
   function expansion(at: number, w: Word): number {
