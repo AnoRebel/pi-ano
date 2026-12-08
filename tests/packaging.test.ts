@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { checkManifest, checkRepo, publishPlan, scanImports } from "../scripts/check-packages";
+import { checkManifest, checkRepo, publishPlan, scanImports, undeclaredImports } from "../scripts/check-packages";
 
 const publishable = {
   name: "@anorebel/pi-ano-ui",
@@ -92,4 +92,18 @@ describe("repo and publish plan", () => {
     const issues = checkRepo(ROOT, { "@anorebel/pi-ano-shared": true });
     expect(issues.map((i) => i.issue).join(" ")).toContain("private");
   });
+});
+
+test("built imports must be declared, host modules included (JSR resolves only declared ones)", () => {
+  const source = [
+    'import { Type } from "typebox";',
+    'import { visibleWidth } from "@earendil-works/pi-tui/dist/utils.js";',
+    'import { join } from "node:path";',
+    'import fs from "fs";',
+    'import { helper } from "./helper.js";',
+    'export { x } from "@anorebel/pi-ano-shared";',
+    'const lazy = await import("chalk");',
+  ].join("\n");
+  expect(undeclaredImports(source, new Set(["@earendil-works/pi-tui"]))).toEqual(["typebox", "@anorebel/pi-ano-shared", "chalk"]);
+  expect(undeclaredImports(source, new Set(["typebox", "@earendil-works/pi-tui", "@anorebel/pi-ano-shared", "chalk"]))).toEqual([]);
 });

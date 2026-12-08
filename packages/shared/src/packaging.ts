@@ -1,3 +1,4 @@
+import { builtinModules } from "node:module";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -77,6 +78,33 @@ export function scanImports(source: string): string[] {
   return issues;
 }
 
+const STATIC_IMPORT = /(?:^|[\s;])(?:import|export)\s[^"';]*?from\s*["']([^"']+)["']|(?:^|[\s;])import\s*["']([^"']+)["']|import\s*\(\s*["']([^"']+)["']\s*\)/g;
+
+/**
+ * Bare imports in built JavaScript whose package `declared` lacks. Host modules count too:
+ * Pi provides them at runtime, but JSR resolves only what the manifest declares.
+ * ponytail: regex over emitted JS, enough for tsc output; use an AST if a bundler output is checked.
+ */
+export function undeclaredImports(source: string, declared: ReadonlySet<string>): string[] {
+  const missing: string[] = [];
+  for (const match of source.matchAll(STATIC_IMPORT)) {
+    const specifier = match[1] ?? match[2] ?? match[3] ?? "";
+    if (!specifier || specifier.startsWith(".") || specifier.startsWith("/") || /^(node|bun):/.test(specifier)) continue;
+    const name = specifier.startsWith("@") ? specifier.split("/").slice(0, 2).join("/") : specifier.split("/")[0]!;
+    if (builtinModules.includes(name) || declared.has(name) || missing.includes(name)) continue;
+    missing.push(name);
+  }
+  return missing;
+}
+
+function listBuilt(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry);
+    return statSync(path).isDirectory() ? listBuilt(path) : path.endsWith(".js") ? [path] : [];
+  });
+}
+
 function listSources(dir: string): string[] {
   if (!existsSync(dir)) return [];
   const files: string[] = [];
@@ -122,6 +150,12 @@ export function checkRepo(root: string, privateOverride: Record<string, boolean>
     }
     const hasDist = existsSync(distDir) && (declared.length > 0 ? declared.every((entry) => existsSync(join(dir, entry))) : existsSync(join(distDir, "index.js")));
     for (const issue of checkManifest(name, manifest, { hasDist })) issues.push({ pkg: name, issue });
+    const deps = new Set(Object.keys({ ...object(manifest.dependencies), ...object(manifest.peerDependencies), ...object(manifest.optionalDependencies) }));
+    for (const file of listBuilt(distDir)) {
+      for (const dep of undeclaredImports(readFileSync(file, "utf8"), deps)) {
+        issues.push({ pkg: name, issue: `${relative(root, file)} imports undeclared ${dep}` });
+      }
+    }
     for (const file of listSources(join(dir, "src"))) {
       for (const issue of scanImports(readFileSync(file, "utf8"))) {
         issues.push({ pkg: name, issue: `${relative(root, file)}: ${issue}` });

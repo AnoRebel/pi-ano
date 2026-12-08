@@ -1,6 +1,6 @@
 import { checkRepo, publishPlan } from "../packages/shared/src/packaging";
 
-export { checkManifest, checkRepo, publishPlan, scanImports } from "../packages/shared/src/packaging";
+export { checkManifest, checkRepo, publishPlan, scanImports, undeclaredImports } from "../packages/shared/src/packaging";
 export type { ManifestFiles, PublishPlan, RepoIssue } from "../packages/shared/src/packaging";
 
 const root = process.cwd();
