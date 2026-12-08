@@ -26,6 +26,9 @@
       "import": "./dist/index.js"
     }
   },
+  "peerDependencies": {
+    "@earendil-works/pi-tui": "*"
+  },
   "files": [
     "dist"
   ],

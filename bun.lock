@@ -144,6 +144,9 @@
     "packages/shared": {
       "name": "@anorebel/pi-ano-shared",
       "version": "0.1.0",
+      "peerDependencies": {
+        "@earendil-works/pi-tui": "*",
+      },
     },
     "packages/ui": {
       "name": "@anorebel/pi-ano-ui",
