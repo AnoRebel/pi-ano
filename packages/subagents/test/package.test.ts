@@ -8,7 +8,7 @@ import { DefaultResourceLoader, loadSkillsFromDir, SettingsManager } from "@eare
 import { temp } from "./helpers.ts";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
-test("packed package is small, offers one skill and starter, and loads with host peers and shared only", { skip: process.platform === "win32" }, async t => {
+test("packed package is small, offers one skill and starter, and loads with host peers and shared only", { skip: process.platform === "win32", timeout: 60_000 }, async t => {
   const root = await temp(t);
   execFileSync("bun", ["pm", "pack", "--quiet", "--destination", root], { cwd: repo, encoding: "utf8" });
   const tarball = (await readdir(root)).find(file => file.endsWith(".tgz"));

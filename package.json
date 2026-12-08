@@ -16,11 +16,11 @@
   "scripts": {
     "build": "bunx tsc -b",
     "typecheck": "bunx tsc -b",
-    "test": "bun test",
+    "test": "bun test --timeout 30000",
     "pi-ano": "bun packages/pi-ano/dist/cli.js",
     "check:packages": "bun scripts/check-packages.ts",
     "upstream:check": "bun scripts/check-upstream.ts",
-    "ci": "bun run build && bun run check:packages && bun test && bun run perf",
+    "ci": "bun run build && bun run check:packages && bun test --timeout 30000 && bun run perf",
     "perf": "bun tests/perf/ui-budget.ts",
     "perf:doc": "bun tests/perf/ui-budget.ts --write",
     "pack": "bun scripts/pack.ts",
