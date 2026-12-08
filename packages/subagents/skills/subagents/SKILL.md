@@ -37,6 +37,10 @@ sandbox) or a `template` that sets it. Built-in agents:
 | `delegate` | edit | general work that fits no other role |
 | `researcher` | inspect | answer a question from the web, with cited sources |
 | `evidence-auditor` | inspect | check a research report's key claims against their sources |
+| `designer` | inspect | UI/UX critique and audits; with `mode: "edit"` it implements the polish |
+
+Edit runs' reports end with `## LSP diagnostics` when a language server checked the
+changed files; treat listed errors as unfinished work.
 
 `researcher` and `evidence-auditor` need web search: they load the user's
 `@anorebel/pi-ano-search` extension, and fail with a clear message when it is not

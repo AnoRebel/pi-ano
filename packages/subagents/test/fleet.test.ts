@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fleetRows, mainColumn, threadOverlay } from "../src/fleet.ts";
 import { parseCommand } from "../src/inspect.ts";
@@ -70,7 +70,20 @@ test("doctor reports configuration, agents, workflows, git, artifacts and unmerg
   assert.match(text, /^ok   Pi 1\./m);
   assert.match(text, /depth 2/);
   assert.match(text, /profiles: worker/);
-  assert.match(text, /8 agents \(/);
+  assert.match(text, /9 agents \(/);
+  assert.match(text, /preferred skills for worker: none found; missing \(skipped\) test-driven-development, verification-before-completion, systematic-debugging/);
+  assert.match(text, /LSP checks of edit runs \(5000 ms.*typescript/);
+  const skill = path.join(root, "tdd", "SKILL.md");
+  await mkdir(path.dirname(skill), { recursive: true });
+  await writeFile(skill, "---\nname: test-driven-development\ndescription: Use when implementing\n---\nBody\n");
+  const found = (await doctor({
+    agentDir: path.join(root, "agent"), cwd: root, mode: "tui", config: { ...DEFAULT_CONFIG, lsp: { ...DEFAULT_CONFIG.lsp, enabled: false }, agents: { reviewer: { skills: [] } } },
+    artifacts: path.join(root, "agent", "pi-ano", "subagents"), relay: [], parked: 0, templates: { builtin: true }, runs: [],
+    skills: new Map([["test-driven-development", skill]]),
+  })).join("\n");
+  assert.match(found, /preferred skills for worker: found test-driven-development \(listing ≈ \d+ tokens per child\); missing \(skipped\) verification-before-completion/);
+  assert.match(found, /skills for reviewer: set by its profile \(none\)/);
+  assert.match(found, /LSP checks of edit runs: off/);
   assert.match(text, /2 workflows/);
   assert.match(text, /automode relay not running/);
   assert.match(text, /worktree\(s\) not merged/);

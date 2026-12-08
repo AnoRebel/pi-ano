@@ -1,7 +1,10 @@
 // Adapted from pi-subagents (MIT, GaganSD): https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-subagents
 import { existsSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { configPath, loadConfig } from "@anorebel/pi-ano-shared";
-import type { Config, Limits } from "./types.ts";
+import type { Config, Limits, LspConfig } from "./types.ts";
+import { LANGUAGE_NAMES } from "./lsp.ts";
 import { keys, modelName, object, text, thinkingLevel } from "./validation.ts";
 
 export const MAX_RESUMES = 3;
@@ -12,6 +15,7 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   council: Object.freeze({ members: [] as string[] }),
   forkMaxChars: 120000,
   runner: Object.freeze({}),
+  lsp: Object.freeze({ enabled: true, timeoutMs: 5000, maxFiles: 20, maxDiagnostics: 50, servers: Object.freeze({}) }),
 });
 
 /** Tool names a template or profile may list; `subagent` grants nested delegation, `search` web access (pi-ano-search). */
@@ -44,12 +48,13 @@ export function parseTools(value: unknown, label: string): string[] {
 }
 
 export function parseConfig(value: unknown, root = "subagents.json"): Config {
-  const result: Config = { ...DEFAULT_CONFIG, watchdog: { ...DEFAULT_CONFIG.watchdog }, agents: {}, council: { members: [] }, runner: {} };
+  const result: Config = { ...DEFAULT_CONFIG, watchdog: { ...DEFAULT_CONFIG.watchdog }, agents: {}, council: { members: [] }, runner: {}, lsp: { ...DEFAULT_CONFIG.lsp, servers: {} } };
   if (value === undefined) return result;
   const source = object(value, root);
   // Accept the retired history limit without rewriting anyone's settings.
   const bounds = { maxConcurrent: [1, 4], maxRuns: [1, 256], timeoutMs: [1000, 21600000], historyLimit: [1, 200], maxDepth: [1, 4] } as const;
-  keys(source, [...Object.keys(bounds), "watchdog", "agents", "council", "forkMaxChars", "runner"], root);
+  keys(source, [...Object.keys(bounds), "watchdog", "agents", "council", "forkMaxChars", "runner", "lsp"], root);
+  if (source.lsp !== undefined) result.lsp = parseLsp(source.lsp, `${root}.lsp`);
   if (source.forkMaxChars !== undefined) result.forkMaxChars = bounded(source.forkMaxChars, `${root}.forkMaxChars`, [1000, 2_000_000]);
   if (source.council !== undefined) {
     const council = object(source.council, `${root}.council`);
@@ -85,16 +90,51 @@ export function parseConfig(value: unknown, root = "subagents.json"): Config {
       const label = `${root}.agents.${name}`;
       if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) throw new Error(`${label}: agent names are lowercase letters, digits and hyphens`);
       const entry = object(raw, label);
-      keys(entry, ["model", "thinking", "tools", ...Object.keys(LIMITS)], label);
+      keys(entry, ["model", "thinking", "tools", "skills", ...Object.keys(LIMITS)], label);
       result.agents[name] = {
         ...(entry.model === undefined ? {} : { model: modelName(entry.model) }),
         ...(entry.thinking === undefined ? {} : { thinking: thinkingLevel(entry.thinking) }),
         ...(entry.tools === undefined ? {} : { tools: parseTools(entry.tools, `${label}.tools`) }),
+        ...(entry.skills === undefined ? {} : { skills: parseSkills(entry.skills, `${label}.skills`) }),
         ...parseLimits(entry, label),
       };
     }
   }
   return result;
+}
+
+/** Profile skills: names the session knows, or absolute or `~/` paths. They replace the agent's skills and preferred skills. */
+function parseSkills(value: unknown, label: string): string[] {
+  if (!Array.isArray(value) || value.length > 16) throw new Error(`${label} must be a list of at most 16 skill names or paths`);
+  return value.map(item => {
+    const entry = text(item, label, 4096);
+    if (entry.startsWith("~/")) return path.join(os.homedir(), entry.slice(2));
+    if (path.isAbsolute(entry) || /^[a-z0-9][a-z0-9-]{0,63}$/.test(entry)) return entry;
+    throw new Error(`${label}: '${entry}' is neither a skill name nor an absolute or ~/ path`);
+  });
+}
+
+function parseLsp(value: unknown, label: string): LspConfig {
+  const source = object(value, label);
+  keys(source, ["enabled", "timeoutMs", "maxFiles", "maxDiagnostics", "servers"], label);
+  const lsp: LspConfig = { ...DEFAULT_CONFIG.lsp, servers: {} };
+  if (source.enabled !== undefined) {
+    if (typeof source.enabled !== "boolean") throw new Error(`${label}.enabled must be true or false`);
+    lsp.enabled = source.enabled;
+  }
+  if (source.timeoutMs !== undefined) lsp.timeoutMs = bounded(source.timeoutMs, `${label}.timeoutMs`, [500, 600_000]);
+  if (source.maxFiles !== undefined) lsp.maxFiles = bounded(source.maxFiles, `${label}.maxFiles`, [1, 500]);
+  if (source.maxDiagnostics !== undefined) lsp.maxDiagnostics = bounded(source.maxDiagnostics, `${label}.maxDiagnostics`, [0, 1000]);
+  if (source.servers !== undefined) {
+    const servers = object(source.servers, `${label}.servers`);
+    keys(servers, [...LANGUAGE_NAMES], `${label}.servers`);
+    for (const [language, command] of Object.entries(servers)) {
+      if (command === false) { lsp.servers[language] = false; continue; }
+      if (!Array.isArray(command) || command.length < 1 || command.length > 16) throw new Error(`${label}.servers.${language} must be false or a list: the program, then its arguments`);
+      lsp.servers[language] = command.map(part => text(part, `${label}.servers.${language}`, 4096));
+    }
+  }
+  return lsp;
 }
 
 /** A council member: an exact provider/model, or an agent (template) name. */

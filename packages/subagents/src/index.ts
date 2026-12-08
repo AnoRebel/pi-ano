@@ -28,6 +28,7 @@ import { loadWorkflows, workflowFolders, type ChainRecord } from "./workflows.ts
 import { mergeWorktree, removeWorktree } from "./worktree.ts";
 import { openFleet, type FleetActions } from "./fleet.ts";
 import { doctor } from "./doctor.ts";
+import type { LensEntry } from "./lsp.ts";
 import { capabilityCeiling, costData, EVENTS, legacyState, registerDelegation, registerRpc, registerRuntimeAgents, type CompatHost } from "./compat.ts";
 import { frame } from "./mail.ts";
 import { formatUsage, measuredUsage, usageTotals } from "./usage.ts";
@@ -222,6 +223,22 @@ export default function subagents(pi: ExtensionAPI): void {
     const ctx = host.ctx;
     void (typeof request.id === "string" ? openThread(ctx, request.id) : fleet(ctx));
   });
+  // pi-lens's published diagnostics (full replace per file, higher seq wins), reused by edit runs' LSP check when fresher than the file.
+  const lens = new Map<string, LensEntry>();
+  let lensSeq = -1;
+  pi.events?.on?.("pilens:diagnostics", data => {
+    const payload = data as { v?: unknown; seq?: unknown; ts?: unknown; files?: unknown } | null;
+    if (payload?.v !== 1 || typeof payload.seq !== "number" || payload.seq <= lensSeq || !Array.isArray(payload.files)) return;
+    lensSeq = payload.seq;
+    const ts = typeof payload.ts === "number" ? payload.ts : Date.now();
+    for (const file of payload.files as { path?: unknown; diagnostics?: unknown; truncated?: unknown }[]) {
+      if (typeof file?.path !== "string" || !Array.isArray(file.diagnostics)) continue;
+      lens.delete(file.path);
+      // A capped file entry is not the whole picture: let a language server check it.
+      if (file.truncated !== true) lens.set(file.path, { ts, diagnostics: file.diagnostics as LensEntry["diagnostics"] });
+    }
+    for (const key of lens.keys()) { if (lens.size <= 2000) break; lens.delete(key); }
+  });
   let installed = false;
   let plainEditor: BoundaryEditor | undefined;
   let plainFactory: Parameters<ExtensionContext["ui"]["setEditorComponent"]>[0];
@@ -387,6 +404,7 @@ export default function subagents(pi: ExtensionAPI): void {
     link.fork = () => forkSeed(ctx.sessionManager as unknown as Parameters<typeof forkSeed>[0], host?.own.config.forkMaxChars ?? 120000);
     link.search = searchPath(pi);
     link.skills = skillPaths(pi);
+    link.lens = file => lens.get(file);
     link.registry = ctx.modelRegistry;
     link.agentModel = modelLabel(ctx);
     link.thinking = pi.getThinkingLevel();
@@ -1007,6 +1025,7 @@ export default function subagents(pi: ExtensionAPI): void {
             templates: { builtin: true, runtime: runtimeAgents },
             runners: listRunners(agentDir), runnerEntry: existsSync(RUNNER_ENTRY) ? RUNNER_ENTRY : undefined,
             schedules: listSchedules(agentDir), gate: gatePath(pi), search: searchPath(pi),
+            skills: skillPaths(pi), lens: lens.size > 0 || (() => { try { return pi.getAllTools().some(tool => tool.name === "lens_diagnostics"); } catch { return false; } })(),
           });
           ctx.ui.notify(["Sub-agents doctor", ...lines].join("\n"), lines.some(line => line.startsWith("fail")) ? "error" : lines.some(line => line.startsWith("warn")) ? "warning" : "info");
           return;

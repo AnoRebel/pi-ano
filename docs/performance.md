@@ -77,6 +77,8 @@ These run outside the conversation, so they don't grow the context, but they are
 | Missions | When the agent starts one | A planner, then per step a worker and a reviewer; a rejected step reruns both (twice at most) |
 | Acceptance gates | Workflows with `gate` | One review per gated step, plus a rerun of the step per rejection (`loops`) |
 | Schedules | Only those created | Each fire is a full detached run (or workflow) |
+| Preferred skills of built-in agents | Per child, when the skills are installed | Their listing in the child's system prompt: ~230 (planner), ~310 (worker), ~250 (reviewer), ~1,200 (designer) tokens; bodies only when read |
+| LSP checks | Per edit run, on by default (`lsp`) | No model call; up to `lsp.timeoutMs` (5 s) per language of wall time, and a capped diagnostics block in the report the next step reads |
 | Forked context (`context: "fork"`) | Per task | The child carries the conversation, up to `forkMaxChars` (~30,000 tokens at the default) |
 | Agent memory (`memory: true`) | Per agent | Up to 8 KB of notes in the child's system prompt |
 | Detached runs and the scheduler | With `detach` or active schedules | No model calls of their own; one headless Pi process per runner, polled by open sessions every 2 s through small files |

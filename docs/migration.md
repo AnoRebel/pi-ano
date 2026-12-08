@@ -10,7 +10,7 @@ when you add its replacement.
 | `npm:pi-web-access` | `@anorebel/pi-ano-search` |
 | `npm:pi-ask-user` | `@anorebel/pi-ano-ask` |
 | `npm:@juicesharp/rpiv-ask-user-question` | `@anorebel/pi-ano-ask` (same `ask_user_question` contract) |
-| `npm:pi-subagents` | `@anorebel/pi-ano-subagents` (built-in agents, chains, workflows, background and detached runs, `/council`, missions, schedules, forked context, worktrees, fleet, its extension API; [what is not carried over](../packages/subagents/README.md#replacing-pi-subagents)) |
+| `npm:pi-subagents` | `@anorebel/pi-ano-subagents` (built-in agents, chains, workflows, background and detached runs, `/council`, missions, schedules, forked context, worktrees, fleet, LSP checks of edit runs, its extension API; [what is not carried over](../packages/subagents/README.md#replacing-pi-subagents)) |
 | `npm:pi-polish` | kept; pi-ano does not replace it |
 
 Installing from npm? Remove the old package with `pi remove <source>` and install the
@@ -23,7 +23,7 @@ replacement with `pi install npm:@anorebel/pi-ano-<name>`.
 - removes the five replaced sources above (`pi-atelier`, `pi-web-access`, `pi-ask-user`,
   `rpiv-ask-user-question`, `pi-subagents`) and any earlier pi-ano entry; removing pi-subagents
   prints a warning naming its features that pi-ano-subagents does not have: scripted (JS)
-  workflows, external CLI runners, prompt shortcuts and the watchdog's LSP checks (the web
+  workflows, external CLI runners and prompt shortcuts (the web
   research agents need `@anorebel/pi-ano-search`, which pi-ano installs);
 - adds every pi-ano extension package of your checkout by path;
 - keeps every unrelated package as it is. A rerun changes nothing.

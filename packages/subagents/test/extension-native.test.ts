@@ -116,7 +116,7 @@ test("public tool: native launch/question/reply/completion stay compact while ex
     assert.equal(calls, 2);
   } finally {
     await hooks.get("session_shutdown")?.();
-    assert.deepEqual([...bus.keys()].sort(), ["pi-ano:subagents:open:v1", "pi-ano:subagents:runs:request:v1", "pi-subagents:runtime-agent-register:v1", "prompt-template:subagent:cancel", "prompt-template:subagent:request", "subagents:rpc:v1:request"], "dashboard refresh listener is disposed; extension-lifetime listeners remain");
+    assert.deepEqual([...bus.keys()].sort(), ["pi-ano:subagents:open:v1", "pi-ano:subagents:runs:request:v1", "pi-subagents:runtime-agent-register:v1", "pilens:diagnostics", "prompt-template:subagent:cancel", "prompt-template:subagent:request", "subagents:rpc:v1:request"], "dashboard refresh listener is disposed; extension-lifetime listeners remain");
     if (snapshots.length) assert.deepEqual(snapshots.at(-1)!.tasks, []);
     if (previousDir === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previousDir;
   }

@@ -160,7 +160,7 @@ export function verdict(report: string): Verdict {
   return last === "PASS" ? "pass" : last === "FAIL" ? "fail" : "unclear";
 }
 const gateBrief = (goal: string | undefined) =>
-  `Acceptance review${goal ? ` against the goal: ${goal}` : ""}. Check the work reported below: read the changed files, rerun its checks where you can, and look for gaps. ${VERDICT}\n\n{previous}`;
+  `Acceptance review${goal ? ` against the goal: ${goal}` : ""}. Check the work reported below: read the changed files, rerun its checks where you can, and look for gaps. Errors under \`## LSP diagnostics\` fail it unless the work explains them. ${VERDICT}\n\n{previous}`;
 
 /** A planner's report: the last ```json block holding [{ task, template?, mode? }]. */
 export function parsePlan(report: string): Task[] {

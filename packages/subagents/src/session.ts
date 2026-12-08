@@ -14,7 +14,8 @@ import { measuredUsage } from "./usage.ts";
 import { createWorktree } from "./worktree.ts";
 import { FORK_NOTE, projectedBrief, type ForkSeed } from "./fork.ts";
 import { memoryPrompt, readMemory, rememberTool } from "./memory.ts";
-import type { ContextEstimate, FailureKind, SubAgent, PreparedTask, Profile, ResumeFrom, RunContext, Task, TeamPort, Telemetry, Thinking, WorktreeInfo } from "./types.ts";
+import { lspReport, withDiagnostics, type LensLookup } from "./lsp.ts";
+import type { LspConfig, ContextEstimate, FailureKind, SubAgent, PreparedTask, Profile, ResumeFrom, RunContext, Task, TeamPort, Telemetry, Thinking, WorktreeInfo } from "./types.ts";
 
 export function contextEstimate(usage: ContextUsage | undefined, window?: number): ContextEstimate {
   const limit = usage?.contextWindow ?? window;
@@ -130,6 +131,9 @@ export interface NativeOptions {
   memoryFile?: string;
   /** Runs in a detached runner: no one may be there to answer or approve. */
   detached?: boolean;
+  /** Edit runs: language-server diagnostics of the changed files are appended to each report. */
+  lsp?: LspConfig;
+  lens?: LensLookup;
 }
 
 /** The mode's tools, narrowed by a profile's `tools` list; contact_agent always stays. */
@@ -231,6 +235,8 @@ export function prepareNative(options: NativeOptions): PreparedTask {
       });
       let verified = !resumeFrom;
       const subAgent = wrapSession(session, brief, context, () => verified);
+      const lsp = options.lsp;
+      if (lsp?.enabled && profile.mode === "edit") withDiagnostics(subAgent, () => lspReport(options.workspace, head, lsp, context.signal, options.lens));
       context.own(subAgent);
       if (resumeFrom) {
         const file = session.sessionManager.getSessionFile();

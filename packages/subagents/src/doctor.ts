@@ -3,7 +3,8 @@ import { access, constants, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { git } from "./workspace.ts";
-import { loadTemplates, projectTrusted, type LoadOptions } from "./templates.ts";
+import { loadTemplates, projectTrusted, skillListing, type LoadOptions } from "./templates.ts";
+import { lspServers } from "./lsp.ts";
 import { loadWorkflows } from "./workflows.ts";
 import { errorText, isLive, type Config, type RunRecord } from "./types.ts";
 import { pidAlive, runnerRuns, STALE_MS, type Runner } from "./detached.ts";
@@ -30,6 +31,10 @@ export interface DoctorInput {
   schedules?: Schedule[];
   gate?: string;
   search?: string;
+  /** Skills this session has, by name (for agents' preferred skills). */
+  skills?: ReadonlyMap<string, string>;
+  /** pi-lens is loaded (its diagnostics can stand in for a language server). */
+  lens?: boolean;
 }
 
 /** One line per check: `ok`, `warn` or `fail`, then what was found. Reads only; changes nothing. */
@@ -45,6 +50,14 @@ export async function doctor(input: DoctorInput): Promise<string[]> {
       c.watchdog.maxCostUsd && `$${c.watchdog.maxCostUsd}`].filter(Boolean).join(", ");
     check("ok", `run guard: idle ${Math.round(c.watchdog.idleMs / 1000)}s, repeat ${c.watchdog.loopRepeats}× warns and ${c.watchdog.loopRepeats * 2}× stops${guard ? `, budgets ${guard}` : ", no budgets"}`);
     if (Object.keys(c.agents).length) check("ok", `profiles: ${Object.keys(c.agents).join(", ")}`);
+    if (!c.lsp.enabled) check("ok", "LSP checks of edit runs: off (lsp.enabled)");
+    else {
+      const servers = lspServers(input.cwd, c.lsp);
+      const found = servers.filter(server => server.command);
+      check("ok", `LSP checks of edit runs (${c.lsp.timeoutMs} ms, ${c.lsp.maxFiles} files, ${c.lsp.maxDiagnostics} diagnostics): `
+        + `${servers.map(server => `${server.language} ${server.command ? path.basename(server.command) : `(${server.note})`}`).join(", ")}`
+        + `${found.length ? "" : "; no server found, so edit runs skip the check"}${input.lens ? "; fresh pi-lens diagnostics are reused" : ""}`);
+    }
   }
   if (input.legacy) check("warn", "legacy minimalSubagents settings; move them to pi-ano/subagents.json");
   const old = path.join(input.agentDir, "minimal-subagents");
@@ -53,6 +66,15 @@ export async function doctor(input: DoctorInput): Promise<string[]> {
     const trusted = projectTrusted(input.agentDir, input.cwd);
     const { templates, skipped } = await loadTemplates(input.agentDir, input.cwd, trusted, input.templates);
     check(skipped.length ? "warn" : "ok", `${templates.size} agents (${[...templates.keys()].join(", ")})${skipped.length ? `; skipped ${skipped.map(item => `${item.source}: ${item.error}`).join("; ")}` : ""}`);
+    const profiles = input.config instanceof Error ? {} : input.config.agents;
+    for (const template of templates.values()) {
+      const override = profiles[template.name]?.skills;
+      if (override) { if (template.preferredSkills?.length) check("ok", `skills for ${template.name}: set by its profile (${override.join(", ") || "none"})`); continue; }
+      if (!template.preferredSkills?.length) continue;
+      const listing = skillListing(template.preferredSkills, input.skills ?? new Map());
+      check("ok", `preferred skills for ${template.name}: ${listing.found.length ? `found ${listing.found.join(", ")} (listing ≈ ${listing.tokens} tokens per child)` : "none found"}`
+        + `${listing.missing.length ? `; missing (skipped) ${listing.missing.join(", ")}` : ""}`);
+    }
     if (!trusted) check("warn", "this project is not trusted: its .pi/subagent-templates and .pi/subagent-workflows are not read");
     const workflows = await loadWorkflows(input.agentDir, input.cwd, trusted);
     check(workflows.skipped.length ? "warn" : "ok", `${workflows.workflows.size} workflows (${[...workflows.workflows.keys()].join(", ")})${workflows.skipped.length ? `; skipped ${workflows.skipped.map(item => `${item.source}: ${item.error}`).join("; ")}` : ""}`);

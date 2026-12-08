@@ -1,4 +1,5 @@
 // Adapted from pi-subagents (MIT, GaganSD): https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-subagents
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -61,7 +62,7 @@ export function parseTemplate(contents: string, source: string): Profile {
     throw new Error(`Invalid YAML frontmatter: ${source}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   const data = object(raw, source);
-  keys(data, ["name", "description", "mode", "model", "thinking", "tools", "timeoutMs", "maxTurns", "maxTokens", "maxCostUsd", "skills", "extensions", "memory"], source);
+  keys(data, ["name", "description", "mode", "model", "thinking", "tools", "timeoutMs", "maxTurns", "maxTokens", "maxCostUsd", "skills", "preferredSkills", "extensions", "memory"], source);
   const name = text(data.name, "template name", 64);
   if (!NAME.test(name)) throw new Error(`Invalid template name: ${name}`);
   if (path.basename(source, ".md") !== name) throw new Error(`Template name must match filename: ${source}`);
@@ -69,6 +70,8 @@ export function parseTemplate(contents: string, source: string): Profile {
   const tools = data.tools === undefined ? undefined : parseTools(data.tools, `${name}.tools`);
   if (data.mode === "inspect" && tools?.some(tool => WRITE_TOOLS.includes(tool))) throw new Error(`Template '${name}': bash, edit and write need mode: edit`);
   const skills = data.skills === undefined ? undefined : paths(data.skills, `${name}.skills`, source);
+  const preferredSkills = data.preferredSkills === undefined ? undefined : paths(data.preferredSkills, `${name}.preferredSkills`, source);
+  if (preferredSkills?.some(skill => !NAME.test(skill))) throw new Error(`Template '${name}': preferredSkills are skill names`);
   const extensions = data.extensions === undefined ? undefined : paths(data.extensions, `${name}.extensions`, source);
   // Extension tools are not limited by mode, so only edit agents may load extra extensions.
   if (extensions?.length && data.mode !== "edit") throw new Error(`Template '${name}': extensions need mode: edit`);
@@ -78,7 +81,7 @@ export function parseTemplate(contents: string, source: string): Profile {
     model: data.model === undefined ? undefined : modelName(data.model),
     thinking: data.thinking === undefined ? undefined : thinkingLevel(data.thinking),
     ...(tools ? { tools } : {}), ...parseLimits(data, name),
-    ...(skills ? { skills } : {}), ...(extensions ? { extensions } : {}), ...(data.memory ? { memory: true } : {}),
+    ...(skills ? { skills } : {}), ...(preferredSkills ? { preferredSkills } : {}), ...(extensions ? { extensions } : {}), ...(data.memory ? { memory: true } : {}),
     prompt: text(match[2], "role prompt", 30000).trim(), source,
   };
 }
@@ -158,13 +161,18 @@ export function resolveRole(task: Task, templates: ReadonlyMap<string, Profile>,
   const prompt = [template?.prompt, task.role].filter((part): part is string => Boolean(part)).join("\n\n");
   const name = task.name ?? template?.name ?? (mode === "edit" ? "worker" : "inspector");
   // A settings profile, keyed by template (else run) name, overrides the template's model, thinking, tools and limits.
-  const { model, thinking, tools, timeoutMs, maxTurns, maxTokens, maxCostUsd } = { ...template, ...(profiles[template?.name ?? name] ?? {}) };
+  const override = profiles[template?.name ?? name];
+  const { model, thinking, tools, timeoutMs, maxTurns, maxTokens, maxCostUsd } = { ...template, ...(override ?? {}) };
   if (mode === "inspect" && tools?.some(tool => WRITE_TOOLS.includes(tool))) throw new Error(`Agent '${name}' lists bash, edit or write; run it in edit mode`);
   return {
     name, description: template?.description ?? "Inline role", mode, prompt,
     ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(tools ? { tools } : {}),
     ...(timeoutMs ? { timeoutMs } : {}), ...(maxTurns ? { maxTurns } : {}), ...(maxTokens ? { maxTokens } : {}), ...(maxCostUsd ? { maxCostUsd } : {}),
-    ...(template?.skills ? { skills: template.skills } : {}), ...(template?.extensions ? { extensions: template.extensions } : {}),
+    // A profile's skills replace the template's skills and preferred skills (`[]` turns them off).
+    ...(override?.skills ? { skills: override.skills } : {
+      ...(template?.skills ? { skills: template.skills } : {}), ...(template?.preferredSkills ? { preferredSkills: template.preferredSkills } : {}),
+    }),
+    ...(template?.extensions ? { extensions: template.extensions } : {}),
     ...(template?.memory ? { memory: true } : {}),
     source: template?.source ?? "inline",
   };
@@ -172,4 +180,42 @@ export function resolveRole(task: Task, templates: ReadonlyMap<string, Profile>,
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Skill files a child loads: listed skills must exist (by path, or by a name this session has);
+ * preferred skills are added when the session has them and skipped silently when it does not.
+ */
+export function childSkills(profile: Pick<Profile, "name" | "skills" | "preferredSkills">, known: ReadonlyMap<string, string> | undefined, exists: (file: string) => boolean = existsSync): string[] {
+  const required = (profile.skills ?? []).map(skill => {
+    const found = path.isAbsolute(skill) ? skill : known?.get(skill);
+    if (!found || !exists(found)) throw new Error(`Agent '${profile.name}': skill '${skill}' not found${path.isAbsolute(skill) ? "" : " among this session's skills"}`);
+    return found;
+  });
+  const preferred = (profile.preferredSkills ?? []).map(skill => known?.get(skill)).filter((file): file is string => !!file && exists(file));
+  return [...new Set([...required, ...preferred])];
+}
+
+/** Pi's skills header in the system prompt, once per child that has any skill. */
+const LISTING_HEADER = 300;
+/**
+ * Which of an agent's preferred skills this session has, and about how many tokens their listing adds to
+ * each child's system prompt: Pi lists name, description and location; bodies are read on demand.
+ */
+export function skillListing(names: readonly string[], known: ReadonlyMap<string, string>): { found: string[]; missing: string[]; tokens: number } {
+  const found: string[] = [], missing: string[] = [];
+  let chars = 0;
+  for (const name of names) {
+    const file = known.get(name);
+    if (!file || !existsSync(file)) { missing.push(name); continue; }
+    found.push(name);
+    let description = "";
+    try {
+      const skill = statSync(file).isDirectory() ? path.join(file, "SKILL.md") : file;
+      const data = pi.parseFrontmatter(readFileSync(skill, "utf8")).frontmatter as { description?: unknown };
+      if (typeof data.description === "string") description = data.description;
+    } catch { /* Counted without its description. */ }
+    chars += 80 + name.length + description.length + file.length;
+  }
+  return { found, missing, tokens: found.length ? Math.ceil((LISTING_HEADER + chars) / 4) : 0 };
 }

@@ -14,6 +14,8 @@ export interface Profile extends Limits {
   tools?: string[];
   /** Skills the child loads (paths, or names of skills the owning session has). */
   skills?: string[];
+  /** Skills the child loads when this session has them; missing ones are skipped. */
+  preferredSkills?: string[];
   /** Extra extension files the child loads (edit-mode agents only). */
   extensions?: string[];
   /** Keeps notes across runs: injected at start, appended with the `remember` tool. */
@@ -40,13 +42,16 @@ export interface Task {
   context?: "fresh" | "fork";
 }
 export interface Watchdog extends Limits { idleMs: number; loopRepeats: number }
+/** Language-server checks of an edit run's changed files; `servers.<language>` replaces the command, false turns it off. */
+export interface LspConfig { enabled: boolean; timeoutMs: number; maxFiles: number; maxDiagnostics: number; servers: Record<string, string[] | false> }
 export interface Config {
   maxConcurrent: number; maxRuns: number; timeoutMs: number;
   /** Delegation levels below the main session: 1 means sub-agents cannot delegate. */
   maxDepth: number;
   watchdog: Watchdog;
   /** Per-agent profiles, keyed by template name. */
-  agents: Record<string, Partial<Pick<Profile, "model" | "thinking" | "tools"> & Limits>>;
+  agents: Record<string, Partial<Pick<Profile, "model" | "thinking" | "tools" | "skills"> & Limits>>;
+  lsp: LspConfig;
   /** /council members (provider/model or agent names) and the model that writes the synthesis. */
   council: { members: string[]; synthesizer?: string };
   /** Characters of the agent's conversation a forked child may start with. */

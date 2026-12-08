@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   createAssistantMessageEventStream, getCurrentSystemPrompt, getCurrentTools,
   type AssistantMessageEventStream, type AssistantMessage, type Model, type Api, type TranscriptContext,
@@ -114,6 +115,23 @@ test("real SDK: worker tools differ, no model/scoped/thinking fallback", async t
   assert.throws(() => prepareNative({ ...options, agentThinking: "high" }), unsupportedThinking);
   assert.throws(() => prepareNative({ ...options, agentThinking: "off", task: { ...options.task, thinking: "high" } }), unsupportedThinking);
   assert.equal(prepareNative({ ...options, agentThinking: "off", task: { ...options.task, thinking: "off" } }).thinking, "off");
+});
+
+test("real SDK: an edit run's report ends with LSP diagnostics of its changed files; an inspect run's does not", async t => {
+  const f = await fixture(t);
+  await git(f.cwd, ["init", "-q"]);
+  await writeFile(path.join(f.cwd, "a.ts"), "export const a = 1;\n");
+  await git(f.cwd, ["add", "."]);
+  await git(f.cwd, ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "base"]);
+  await writeFile(path.join(f.cwd, "a.ts"), "export const a = BAD;\n");
+  const lsp = { ...DEFAULT_CONFIG.lsp, timeoutMs: 4000, servers: { typescript: [process.execPath, fileURLToPath(new URL("./fixtures/fake-lsp.ts", import.meta.url))] } };
+  const edit = { ...f.options, task: { mode: "edit" as const, task: "Implement fixture" }, profile: f.profiles.get("worker")!, lsp };
+  const [worker] = await f.manager.launch([prepareNative(edit)]);
+  await f.manager.settled(worker!);
+  const [reviewer] = await f.manager.launch([prepareNative({ ...f.options, lsp })]);
+  await f.manager.settled(reviewer!);
+  assert.match(await readFile(f.manager.status(worker!).reportPath!, "utf8"), /An evidence-backed report\.\n\n## LSP diagnostics\n1 error in 1 changed file[^\n]*\n- a\.ts:1:18 error F1 fake: bad thing here/);
+  assert.doesNotMatch(await readFile(f.manager.status(reviewer!).reportPath!, "utf8"), /LSP/);
 });
 
 test("real SDK: two inspectors have isolated cwd and task context", async t => {

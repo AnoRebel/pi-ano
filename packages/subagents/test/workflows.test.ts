@@ -119,7 +119,7 @@ test("built-in agents load beneath user templates; profiles override model, tool
   const root = await temp(t);
   const agent = path.join(root, "agent");
   const { templates } = await loadTemplates(agent, root, false, { builtin: true });
-  assert.deepEqual([...templates.keys()].sort(), ["delegate", "evidence-auditor", "oracle", "planner", "researcher", "reviewer", "scout", "worker"]);
+  assert.deepEqual([...templates.keys()].sort(), ["delegate", "designer", "evidence-auditor", "oracle", "planner", "researcher", "reviewer", "scout", "worker"]);
   assert.equal(templates.get("scout")!.mode, "inspect");
   assert.equal(templates.get("worker")!.mode, "edit");
   await mkdir(path.join(agent, "subagent-templates"), { recursive: true });

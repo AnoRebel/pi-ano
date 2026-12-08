@@ -47,7 +47,7 @@ test("extension registers one tool/command; rejects unknown/untrusted/foreign ac
   assert((await run({ action: "list" }, { ...ctx, mode: "rpc" })).details);
   const result = await run({ action: "list" });
   const listed = result.details as { templates: { name: string; source: string }[]; workflows: { name: string }[]; folders: { global: string; project?: string }; starter: string };
-  assert.deepEqual(listed.templates.map(role => role.name).sort(), ["delegate", "evidence-auditor", "oracle", "planner", "researcher", "reviewer", "scout", "worker"], "built-in agents ship");
+  assert.deepEqual(listed.templates.map(role => role.name).sort(), ["delegate", "designer", "evidence-auditor", "oracle", "planner", "researcher", "reviewer", "scout", "worker"], "built-in agents ship");
   assert(listed.templates.every(role => role.source.endsWith(`${role.name}.md`)));
   assert.deepEqual(listed.workflows.map(workflow => workflow.name).sort(), ["implement", "review"], "built-in workflows ship");
   assert.equal(listed.folders.global, path.join(getAgentDir(), "subagent-templates"));

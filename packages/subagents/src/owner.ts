@@ -7,7 +7,8 @@ import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { ProviderBridge } from "./models.ts";
 import { RunManager } from "./runs.ts";
 import { prepareNative, type Delegate } from "./session.ts";
-import { loadTemplates, projectTrusted, resolveRole } from "./templates.ts";
+import { childSkills, loadTemplates, projectTrusted, resolveRole } from "./templates.ts";
+import type { LensLookup } from "./lsp.ts";
 import { TOOL_NAMES } from "./config.ts";
 import { capabilityCeiling } from "./compat.ts";
 import { parseTask } from "./tool.ts";
@@ -44,6 +45,8 @@ export interface Link {
   skills?: ReadonlyMap<string, string>;
   /** Children run in a detached runner. */
   detached?: boolean;
+  /** pi-lens's latest diagnostics for a file, reused by the LSP check when fresh. */
+  lens?: LensLookup;
 }
 export type Wake = { kind: "run"; record: RunRecord; event: "question" | "finished"; finished: RunRecord[] } | { kind: "chain"; chain: ChainRecord } | { kind: "mail"; mail: Mail };
 /** Bound by the live extension runtime; absent while parked. */
@@ -141,11 +144,7 @@ export class Owner {
       }
       if (ceiling?.allowedTools && profile.extensions?.length) throw new Error(`Agent '${profile.name}' loads extensions, which the capability ceiling set by ${ceiling.sources.join(", ")} does not allow`);
       extensions.push(...profile.extensions ?? []);
-      const skills = (profile.skills ?? []).map(skill => {
-        const found = path.isAbsolute(skill) ? skill : this.link.skills?.get(skill);
-        if (!found || !existsSync(found)) throw new Error(`Agent '${profile.name}': skill '${skill}' not found${path.isAbsolute(skill) ? "" : " among this session's skills"}`);
-        return found;
-      });
+      const skills = childSkills(profile, this.link.skills);
       const fork = task.context === "fork" ? this.link.fork?.() : undefined;
       if (task.context === "fork" && !fork) throw new Error("context: \"fork\" needs the agent's conversation, which this runtime does not have");
       const model = task.model ?? profile.model ?? this.link.agentModel;
@@ -166,6 +165,7 @@ export class Owner {
         ...(profile.memory ? { memoryFile: memoryFile(this.agentDir, workspace, profile.name) } : {}),
         ...(depth < this.config.maxDepth ? { delegate: this.delegate(parent, depth) } : {}),
         ...(worktree ? { worktree } : {}),
+        ...(this.config.lsp?.enabled ? { lsp: this.config.lsp, ...(this.link.lens ? { lens: this.link.lens } : {}) } : {}),
       });
       this.parents.set(plan, parent);
       return plan;

@@ -80,6 +80,23 @@ Built in, as Markdown in [`agents/`](agents/):
 | `delegate` | edit | general work close to the parent's behaviour |
 | `researcher` | inspect | web research with cited sources, confidence and gaps |
 | `evidence-auditor` | inspect | checks a research report's key claims against their sources |
+| `designer` | inspect (edit when the task asks) | UI/UX critique, audits and polish |
+
+Some built-ins prefer skills you may have installed for Pi; each is loaded into the child when this
+session has a skill by that name (its frontmatter `name`) and skipped silently when not. The child
+gets the skill listing (name, description, location) and reads a body only when it uses it.
+
+| Agent | Preferred skills | Listing per child |
+|---|---|---|
+| `planner` | `writing-plans`, `brainstorming` (superpowers) | ≈ 230 tokens |
+| `worker` | `test-driven-development`, `verification-before-completion`, `systematic-debugging` (superpowers) | ≈ 310 tokens |
+| `reviewer` | `requesting-code-review`, `verification-before-completion` (superpowers) | ≈ 250 tokens |
+| `designer` | `frontend-design`, `critique`, `audit`, `polish`, `normalize`, `harden`, `adapt`, `clarify`, `distill` (impeccable); `design-taste-frontend`, `redesign-existing-projects`, `high-end-visual-design`, `minimalist-ui`, `industrial-brutalist-ui` (taste) | ≈ 1,200 tokens |
+
+Token figures are with every skill present (chars/4, including Pi's skills header); fewer found,
+fewer tokens. `/subagents doctor` lists which were found and which are missing, with the estimate.
+`agents.<name>.skills` in `subagents.json` replaces an agent's skills and preferred skills (`[]` for
+none). `designer` runs read-only; give the task `"mode": "edit"` to let it implement.
 
 `researcher` and `evidence-auditor` list the `search` tool: when
 [@anorebel/pi-ano-search](https://github.com/AnoRebel/pi-ano/tree/main/packages/search#readme) is
@@ -111,7 +128,9 @@ of the mode's: `read`, `grep`, `find`, `ls`, `diff`, plus `bash`, `edit`, `write
 Also:
 
 - `skills: [name or path, ...]`: skills the child loads (a name the session knows, or a path
-  relative to the template, `~` allowed). Children otherwise load no skills.
+  relative to the template, `~` allowed). A listed skill that is missing stops the launch.
+- `preferredSkills: [name, ...]`: skills the child loads when the session has them; missing ones are
+  skipped. Children otherwise load no skills.
 - `extensions: [path, ...]`: extension files the child loads (edit agents only; refused under a
   capability ceiling).
 - `memory: true`: the agent keeps notes across runs in this project. Its earlier notes (newest
@@ -275,6 +294,31 @@ Each run stops with a report saying why (and its last output) when it:
   twice that it is stopped,
 - exceeds its message budget.
 
+## LSP checks
+
+When an edit run finishes, the files it changed since its launch commit (committed, staged,
+unstaged or new; within its worktree, if any) are checked by a language server, and errors and
+warnings are appended to its report under `## LSP diagnostics`. So the reviewer of a chain, an
+acceptance gate and the run's saved report see them; the `reviewer` agent and gate reviews treat
+listed errors as findings unless the work explains them.
+
+| Language | Files | Server (first found) |
+|---|---|---|
+| TypeScript, JavaScript | `.ts .tsx .mts .cts .js .jsx .mjs .cjs` | `typescript-language-server --stdio` in the project's `node_modules/.bin`, else `PATH` |
+| Python | `.py .pyi` | `pyright-langserver --stdio` (project `node_modules/.bin`, else `PATH`) |
+| Go | `.go` | `gopls` on `PATH` |
+| Rust | `.rs` | `rust-analyzer` on `PATH` |
+
+Servers are started per check over stdio, opened only on the changed files (never the whole
+workspace), never installed, and stopped (their process group killed) when the check ends. Each
+check is bounded by `lsp.timeoutMs` (5 s by default); a server that does not answer in time is
+noted in the report with the files it did not check. At most `maxFiles` (20) files are checked and
+`maxDiagnostics` (50) listed, errors first, each message cut to 300 characters. When a file has no
+server, or checking is off, nothing is added. If [pi-lens](https://www.npmjs.com/package/pi-lens) is
+loaded and its last diagnostics for a changed file (its `pilens:diagnostics` event) are newer than
+the file, those are used instead of starting a server. Runs without a Git launch commit are not
+checked. `/subagents doctor` shows which servers would start.
+
 ## Fleet, thread and commands
 
 - **`/subagents`** (or `ctrl+alt+s`) opens the fleet: chains with their runs, nested runs under
@@ -288,7 +332,7 @@ Each run stops with a report saying why (and its last output) when it:
   other extension owns the editor).
 - `/subagents <id>`, `stop|resume <id>`, `steer|followUp|reply <id> <text>`,
   `merge <id> diff|apply|discard`, `cost` (tokens and cost per run), `doctor` (settings, agents,
-  workflows, git, artifacts, relay, capability ceiling, unmerged worktrees, resumable runs,
+  preferred skills found and missing, LSP servers, workflows, git, artifacts, relay, capability ceiling, unmerged worktrees, resumable runs,
   detached runners, scheduler, web search), `missions`, `schedules`,
   `mission|schedule pause|resume|remove <id>`, `cleanup` (stuck runners, old runner folders).
 - `/council <question>` asks the council.
@@ -309,7 +353,10 @@ Each run stops with a report saying why (and its last output) when it:
   "maxDepth": 2,
   "watchdog": { "idleMs": 600000, "loopRepeats": 5, "maxTurns": 80, "maxTokens": 4000000, "maxCostUsd": 5 },
   "agents": { "worker": { "model": "anthropic/claude-sonnet-4-5", "thinking": "medium", "maxCostUsd": 2 },
-              "scout": { "tools": ["read", "grep", "find", "ls"] } },
+              "scout": { "tools": ["read", "grep", "find", "ls"] },
+              "designer": { "skills": ["critique", "polish"] } },
+  "lsp": { "enabled": true, "timeoutMs": 5000, "maxFiles": 20, "maxDiagnostics": 50,
+           "servers": { "python": ["basedpyright-langserver", "--stdio"], "rust": false } },
   "council": { "members": ["anthropic/claude-sonnet-4-5", "openai/gpt-5", "oracle"], "synthesizer": "anthropic/claude-opus-4-1" },
   "forkMaxChars": 120000,
   "runner": { "command": ["pi"] }
@@ -318,8 +365,11 @@ Each run stops with a report saying why (and its last output) when it:
 
 `maxConcurrent` is 1–4 top-level runs, `maxRuns` 1–256 launches per session, `timeoutMs` up to 6
 hours, `maxDepth` 1–4. `watchdog` budgets apply to every run unless a template or profile sets
-its own. `agents.<name>` profiles override a template's model, thinking, tools, limits, `skills`,
-`extensions` and `memory`. `council.members` is 2–4 `provider/model` ids or agent names;
+its own. `agents.<name>` profiles override a template's model, thinking, tools and limits, and
+`skills` (names, or absolute or `~/` paths) replaces its skills and preferred skills. `lsp` sets the
+[LSP checks](#lsp-checks): `enabled`, `timeoutMs` (500–600,000), `maxFiles` (1–500),
+`maxDiagnostics` (0–1,000) and `servers.<typescript|python|go|rust>`, a command (program, then
+arguments) that replaces the default, or `false` to skip that language. `council.members` is 2–4 `provider/model` ids or agent names;
 `forkMaxChars` 1,000–2,000,000; `runner.command` 1–8 strings (the program and arguments that start
 Pi for detached runs; by default the running Pi's own).
 Without that file, the same object under the legacy `minimalSubagents` key in Pi's `settings.json`
@@ -338,6 +388,10 @@ shown first); a mission is a planner, then per step a worker and a reviewer, plu
 of both; an acceptance gate adds a review per gated step and a rerun per rejection; every schedule
 fire is a full run. Forked children carry the conversation (up to `forkMaxChars`, about 30,000
 tokens at the default) in their context; agent memory adds up to 8 KB to its system prompt.
+Preferred skills add their listing to each child's system prompt (about 230–310 tokens for
+planner, worker and reviewer, 1,200 for designer, when all are installed). An LSP check adds no model
+call; it adds up to `lsp.timeoutMs` per language to an edit run's time, and its report block (50
+diagnostics at most) to what the next step reads.
 
 ## With automode and ask
 
@@ -380,7 +434,7 @@ breaks. `pi-ano migrate` removes `npm:pi-subagents` from `settings.json` (after 
 | pi-subagents | Here |
 |---|---|
 | `subagent` tool, parallel tasks | Yes: `run`, 1–4 per batch |
-| Builtin agents | `scout`, `planner`, `worker`, `reviewer`, `oracle`, `delegate`, `researcher`, `evidence-auditor`; overridable |
+| Builtin agents | `scout`, `planner`, `worker`, `reviewer`, `oracle`, `delegate`, `researcher`, `evidence-auditor`, `designer`; overridable; installed superpowers, impeccable and taste skills used when present |
 | `researcher`, `evidence-auditor` (web tools in the child) | Yes, through pi-ano-search's `search` tool |
 | Custom agents, overriding builtins | Templates, global or project |
 | Per-agent model, thinking, tools; profiles | Frontmatter and `agents` in `subagents.json` |
@@ -399,7 +453,8 @@ breaks. `pi-ano migrate` removes `npm:pi-subagents` from `settings.json` (after 
 | Worktree isolation and merge-back | `worktree: true`, `merge` |
 | Forked-context children | Yes: `context: "fork"` (native copy, or a projection past `forkMaxChars`) |
 | Watchdog: timeouts, budgets, loop detection | Run guard |
-| Watchdog: adversarial change reviewer, LSP checks | Partly: acceptance gates and the `review` workflow; no LSP checks |
+| Watchdog: adversarial change reviewer | Partly: acceptance gates and the `review` workflow |
+| Watchdog: LSP checks | Yes, for edit runs: TypeScript/JavaScript, Python, Go and Rust servers, or fresh pi-lens diagnostics; in the run's report ([LSP checks](#lsp-checks)) |
 | `/subagents-doctor` | `/subagents doctor` (also runners and schedules) |
 | Per-run cost and tokens | Yes; `/subagents cost` |
 | `/council` | Yes, with a cost estimate first |
@@ -417,7 +472,9 @@ Adapted from [pi-subagents](https://github.com/GaganSD/coding-agent-toolkit/tree
 by GaganSD (`@gagansd/pi-subagents` 0.1.0, commit `38e7ec23c85b670bc0e45190222abee098ad3bc5`).
 Upstream copyright and MIT license are retained in `LICENSE`. The extension API surface follows
 the documentation of nicobailon's [pi-subagents](https://github.com/nicobailon/pi-subagents)
-(0.90.0); no code is copied from it, and the built-in agents' prompts are written here.
+(0.90.0); no code is copied from it, and the built-in agents' prompts are written here. The LSP
+checks follow the behaviour of its watchdog's LSP pre-pass (changed files only, errors and warnings,
+bounded wait, capped output), written here and extended to more languages.
 
 Local changes: registers at `session_start` and only when pi-subagents is absent; the skill
 (`subagents`) is offered through `resources_discover` on the same condition; children load the

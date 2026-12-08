@@ -26,6 +26,18 @@ export async function captureHead(root: string, signal?: AbortSignal): Promise<s
     throw error;
   }
 }
+/**
+ * --no-textconv/--no-ext-diff do not disable Git clean/process filters. Enumerate
+ * names only (never values) and suppress their executable hooks on every invocation.
+ * (diff.<driver>.command cannot be blanked safely via -c; --no-ext-diff/--no-textconv
+ * and --literal-pathspecs remain the driver/pager boundary.)
+ */
+export async function filterOverrides(root: string, signal?: AbortSignal): Promise<string[]> {
+  const configKeys = (await git(root, ["config", "--list", "--name-only", "-z"], signal)).split("\0");
+  const filters = new Set(configKeys.filter(key => /^filter\..+\.(clean|smudge|process|required)$/.test(key))
+    .map(key => key.slice(0, key.lastIndexOf("."))));
+  return [...filters].flatMap(name => ["-c", `${name}.clean=`, "-c", `${name}.smudge=`, "-c", `${name}.process=`, "-c", `${name}.required=false`]);
+}
 /** Working-tree diff only. No general Git command access. */
 export function diffTool(root: string, head?: string): ToolDefinition<typeof Params> {
   return {
@@ -38,14 +50,7 @@ export function diffTool(root: string, head?: string): ToolDefinition<typeof Par
       if (!head) throw new Error("No Git HEAD at launch. Supply a diff artifact or inspect files; do not claim this diff was reviewed.");
       // head sits in option position; only a full object id captured at launch is accepted.
       if (!/^[0-9a-f]{40,64}$/i.test(head)) throw new Error("diff baseline must be a Git object id captured at launch");
-      // --no-textconv/--no-ext-diff do not disable Git clean/process filters. Enumerate
-      // names only (never values) and suppress their executable hooks on every invocation.
-      // (diff.<driver>.command cannot be blanked safely via -c; --no-ext-diff/--no-textconv
-      // and --literal-pathspecs remain the driver/pager boundary.)
-      const configKeys = (await git(root, ["config", "--list", "--name-only", "-z"], signal)).split("\0");
-      const filters = new Set(configKeys.filter(key => /^filter\..+\.(clean|smudge|process|required)$/.test(key))
-        .map(key => key.slice(0, key.lastIndexOf("."))));
-      const overrides = [...filters].flatMap(name => ["-c", `${name}.clean=`, "-c", `${name}.smudge=`, "-c", `${name}.process=`, "-c", `${name}.required=false`]);
+      const overrides = await filterOverrides(root, signal);
       const assertHead = async () => {
         if (await captureHead(root, signal) !== head) throw new Error("HEAD changed since launch; supply a diff artifact or relaunch the reviewer.");
       };
