@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano-search",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "search tool for Pi Coding Agent: web, code and URL reading with cache and ranking",
   "license": "MIT",
   "author": "Ano Rebel",

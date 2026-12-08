@@ -1,5 +1,12 @@
 # @anorebel/pi-ano-prompt-stash
 
+## 0.3.0
+
+### Patch Changes
+
+- Updated dependencies [43ad222]
+  - @anorebel/pi-ano-shared@0.3.0
+
 ## 0.2.0
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @anorebel/pi-ano-pringled
 
+## 0.3.0
+
+### Patch Changes
+
+- Updated dependencies [43ad222]
+- Updated dependencies [bc3db79]
+- Updated dependencies [d6b75ae]
+  - @anorebel/pi-ano-settings@0.3.0
+
 ## 0.2.0
 
 ### Patch Changes
