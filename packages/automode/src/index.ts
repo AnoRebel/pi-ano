@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -114,11 +115,12 @@ function toolkitRootFor(cwd: string): string | undefined {
 export const CYCLE_SHORTCUT = "shift+tab";
 
 /** An unreadable config must not turn the gate off: fall back to strict and say so. */
-function safeLoad(): { config: GateConfig; error?: string } {
+function safeLoad(): { config: GateConfig; error?: string; warnings: string[] } {
+  const warnings: string[] = [];
   try {
-    return { config: loadGateConfig() };
+    return { config: loadGateConfig((message) => warnings.push(message)), warnings };
   } catch (error) {
-    return { config: { ...DEFAULT_GATE_CONFIG, enabled: true, mode: "strict" }, error: error instanceof Error ? error.message : String(error) };
+    return { config: { ...DEFAULT_GATE_CONFIG, enabled: true, mode: "strict" }, error: error instanceof Error ? error.message : String(error), warnings };
   }
 }
 
@@ -130,6 +132,65 @@ export default function automode(pi: ExtensionAPI): void {
   let sessionCtx: ExtensionContext | undefined;
   const audit = createAuditLog(join(getAgentDir(), "pi-ano", "logs", "automode.jsonl"));
 
+  // Dialog coordination, the contract the legacy permissions extension set: other dialogs announce
+  // themselves on ui-lease and ask prompt-state before opening; the settings hub yields on human-wait.
+  const leases = new Set<string>();
+  const leaseWaiters = new Set<() => void>();
+  const humanWaits = new Set<{ sessionId: string; waitId: string; kind: "permission" | "question" }>();
+  let lifetime = new AbortController();
+  const signalWait = (owner: { sessionId: string; waitId: string; kind: string }, active: boolean): void => {
+    if (!owner.sessionId) return;
+    try {
+      pi.events.emit("local-permissions:human-wait:v1", { version: 1, ...owner, active });
+    } catch {
+      // observers never change an approval
+    }
+  };
+  pi.events.on("local-permissions:prompt-state", (query: any) => {
+    if (query && typeof query === "object" && humanWaits.size > 0) query.active = true;
+  });
+  pi.events.on("local-permissions:ui-lease", (event: any) => {
+    if (!event || typeof event.id !== "string" || event.id.length > 128 || typeof event.active !== "boolean") return;
+    if (event.active) leases.add(event.id);
+    else leases.delete(event.id);
+    for (const wake of [...leaseWaiters]) wake();
+  });
+  /** Resolves true once no other dialog holds a lease, false if aborted first. */
+  const leasesReleased = (signal: AbortSignal): Promise<boolean> =>
+    new Promise((resolve) => {
+      const check = () => {
+        if (!signal.aborted && leases.size > 0) return;
+        leaseWaiters.delete(check);
+        signal.removeEventListener("abort", check);
+        resolve(!signal.aborted);
+      };
+      leaseWaiters.add(check);
+      signal.addEventListener("abort", check, { once: true });
+      check();
+    });
+  /** Runs a human prompt: announced from the moment it waits, shown only once other dialogs let go. */
+  async function withHumanWait<T>(ctx: ExtensionContext, kind: "permission" | "question", fn: () => Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
+    let sessionId = "";
+    try {
+      sessionId = ctx.sessionManager.getSessionId();
+    } catch {
+      // unknown session: answer prompt-state, skip the session-scoped signal
+    }
+    const owner = { sessionId, waitId: randomUUID(), kind };
+    humanWaits.add(owner);
+    signalWait(owner, true);
+    try {
+      const combined = AbortSignal.any([lifetime.signal, ...(signal ? [signal] : [])]);
+      if (leases.size > 0) ctx.ui.setStatus("automode-pending", "Approval waiting · another dialog is open");
+      const ready = await leasesReleased(combined);
+      ctx.ui.setStatus("automode-pending", undefined);
+      if (!ready) return undefined;
+      return await fn();
+    } finally {
+      if (humanWaits.delete(owner)) signalWait(owner, false);
+    }
+  }
+
   /** One decision path for this session's calls and for calls relayed from its subagents. */
   const decideCall = (call: ToolCall, request: Request, ctx: ExtensionContext, signal?: AbortSignal, forceStrict = false) =>
     decide(call, request, {
@@ -138,7 +199,7 @@ export default function automode(pi: ExtensionAPI): void {
       agentDir: getAgentDir(),
       ...(toolkitRootFor(request.cwd) ? { toolkitRoot: toolkitRootFor(request.cwd)! } : {}),
       interactive: ctx.hasUI && ctx.mode === "tui",
-      dialog: (req) => openPermissionDialog(ctx, req, signal),
+      dialog: (req) => withHumanWait(ctx, "permission", () => openPermissionDialog(ctx, req, signal), signal),
       ...(config.mode !== "strict" && !forceStrict ? { classify: classifierFor(ctx, config.classifierModel, config.threshold) } : {}),
       audit,
       state,
@@ -160,7 +221,8 @@ export default function automode(pi: ExtensionAPI): void {
     const ctx = sessionCtx;
     try {
       if (!ctx) throw new Error("no session");
-      const result = await executeLegacy(request.input as unknown as LegacyParams, ctx, { signal });
+      const result = await withHumanWait(ctx, "question", () => executeLegacy(request.input as unknown as LegacyParams, ctx, { signal }), signal);
+      if (!result) throw new Error("cancelled");
       return result as unknown as QuestionReply;
     } catch {
       return { content: [{ type: "text", text: "User declined to answer questions" }], details: { answers: [], cancelled: true } };
@@ -181,9 +243,11 @@ export default function automode(pi: ExtensionAPI): void {
 
   pi.on("session_start", async (_event, ctx) => {
     sessionCtx = ctx;
+    lifetime = new AbortController();
     loaded = safeLoad();
     config = loaded.config;
     if (loaded.error) ctx.ui.notify(`Automode config is invalid, using strict mode until it is fixed: ${loaded.error}`, "error");
+    for (const warning of loaded.warnings) ctx.ui.notify(`Automode: ${warning}`, "warning");
     state = { grants: new Set(), allowAll: false };
     try {
       owner = registerOwner(pi, ctx.sessionManager.getSessionId(), createAutomodeOwner(() => config));
@@ -194,6 +258,9 @@ export default function automode(pi: ExtensionAPI): void {
   });
 
   pi.on("session_shutdown", (_event, ctx) => {
+    // a prompt still waiting for another dialog is denied, not left hanging
+    lifetime.abort();
+    leases.clear();
     owner?.dispose();
     owner = undefined;
     sessionCtx = undefined;

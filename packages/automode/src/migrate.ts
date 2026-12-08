@@ -51,7 +51,6 @@ export function migrateLegacyPermissions(raw: unknown): MigrationResult {
       ...DEFAULT_GATE_CONFIG,
       enabled: true,
       mode: value.mode === "strict" ? "strict" : "ask-risk",
-      rememberScope: value.rememberScope === "project" || value.rememberScope === "global" ? value.rememberScope : "session",
       rules: converted,
       protectedExtra: [],
     },

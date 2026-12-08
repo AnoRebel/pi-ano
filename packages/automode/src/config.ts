@@ -6,7 +6,6 @@ export interface GateConfig {
   version: 1;
   enabled: boolean;
   mode: PermissionMode;
-  rememberScope: "session" | "project" | "global";
   rules: Rule[];
   threshold: number;
   classifierModel?: string;
@@ -17,14 +16,12 @@ export const DEFAULT_GATE_CONFIG: GateConfig = {
   version: 1,
   enabled: false,
   mode: "ask-risk",
-  rememberScope: "session",
   rules: [],
   threshold: 0.65,
   protectedExtra: [],
 };
 
 const MODES: readonly PermissionMode[] = ["strict", "ask-risk", "session-allow"];
-const SCOPES = ["session", "project", "global"] as const;
 
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -46,8 +43,12 @@ const parseRule = (value: unknown, index: number): Rule => {
   return { kind, match, pattern: rule.pattern as string };
 };
 
-/** Merges a stored config over the defaults and validates every field. */
-export function parseGateConfig(raw: unknown): GateConfig {
+/**
+ * Merges a stored config over the defaults and validates every field.
+ * `rememberScope` is retired (remembered permissions are session-only): an old file that still
+ * sets it loads, `warn` is told, and the key is dropped on the next save.
+ */
+export function parseGateConfig(raw: unknown, warn?: (message: string) => void): GateConfig {
   if (raw === undefined) return { ...DEFAULT_GATE_CONFIG, rules: [], protectedExtra: [] };
   const value = record(raw);
   if (Object.keys(value).length === 0) return { ...DEFAULT_GATE_CONFIG, rules: [], protectedExtra: [] };
@@ -55,9 +56,8 @@ export function parseGateConfig(raw: unknown): GateConfig {
   const mode = value.mode ?? DEFAULT_GATE_CONFIG.mode;
   if (typeof mode !== "string" || !(MODES as readonly string[]).includes(mode)) fail(`mode must be one of ${MODES.join(", ")}`);
 
-  const rememberScope = value.rememberScope ?? DEFAULT_GATE_CONFIG.rememberScope;
-  if (typeof rememberScope !== "string" || !(SCOPES as readonly string[]).includes(rememberScope)) {
-    fail(`rememberScope must be one of ${SCOPES.join(", ")}`);
+  if ("rememberScope" in value) {
+    warn?.("rememberScope is no longer supported and is ignored: remembered permissions last for the session only; add an allow rule to keep one");
   }
 
   const threshold = value.threshold ?? DEFAULT_GATE_CONFIG.threshold;
@@ -79,7 +79,6 @@ export function parseGateConfig(raw: unknown): GateConfig {
     enabled: value.enabled === true,
     // allow-all is per session: a stored one must not silently start the next session wide open
     mode: mode === "session-allow" ? "ask-risk" : (mode as PermissionMode),
-    rememberScope: rememberScope as GateConfig["rememberScope"],
     rules: rules.map(parseRule),
     threshold: threshold as number,
     ...(typeof value.classifierModel === "string" ? { classifierModel: value.classifierModel } : {}),
@@ -87,8 +86,8 @@ export function parseGateConfig(raw: unknown): GateConfig {
   };
 }
 
-export function loadGateConfig(): GateConfig {
-  return loadConfig("automode", parseGateConfig);
+export function loadGateConfig(warn?: (message: string) => void): GateConfig {
+  return loadConfig("automode", (raw) => parseGateConfig(raw, warn));
 }
 
 export function saveGateConfig(config: GateConfig): void {

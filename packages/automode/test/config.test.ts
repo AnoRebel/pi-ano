@@ -22,7 +22,6 @@ test("defaults are off, ask-risky and session-scoped", () => {
     version: 1,
     enabled: false,
     mode: "ask-risk",
-    rememberScope: "session",
     rules: [],
     threshold: 0.65,
   });
@@ -33,7 +32,6 @@ test("a partial config merges over the defaults", () => {
   expect(config.enabled).toBe(true);
   expect(config.mode).toBe("strict");
   expect(config.threshold).toBe(0.9);
-  expect(config.rememberScope).toBe("session");
 });
 
 test("invalid values are refused", () => {
@@ -64,7 +62,7 @@ test("migration imports allow/deny rules and reports dropped ones", () => {
     ],
   });
   expect(result.config.enabled).toBe(true);
-  expect(result.config.rememberScope).toBe("project");
+  expect(result.config).not.toHaveProperty("rememberScope");
   expect(result.config.mode).toBe("ask-risk");
   expect(result.config.rules).toEqual([
     { kind: "allow", match: "command", pattern: "git status" },
@@ -82,4 +80,17 @@ test("an unusable legacy config keeps the defaults and reports it", () => {
 
 test("an invalid glob is reported when the config loads, not on the first tool call", () => {
   expect(() => parseGateConfig({ rules: [{ kind: "deny", match: "command", pattern: "rm [" }] })).toThrow(/rules\[0\]/);
+});
+
+test("rememberScope is retired: an old config still loads, with a warning, and the key is not kept", () => {
+  for (const scope of ["session", "project", "global", "bogus"]) {
+    const warnings: string[] = [];
+    const config = parseGateConfig({ enabled: true, rememberScope: scope }, (message) => warnings.push(message));
+    expect(config.enabled).toBe(true);
+    expect(config).not.toHaveProperty("rememberScope");
+    expect(warnings.join(" ")).toContain("rememberScope");
+  }
+  const quiet: string[] = [];
+  parseGateConfig({ enabled: true }, (message) => quiet.push(message));
+  expect(quiet).toEqual([]);
 });

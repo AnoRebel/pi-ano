@@ -56,7 +56,9 @@ workspace. A path pattern may be absolute. An invalid pattern is reported when t
 - A **deny** command rule is tested against every chained or grouped sub-command, with
   `sudo`/`env`/`command`, quotes and escapes removed. It is best-effort against a determined shell;
   protected paths are the hard line.
-- Remembered permissions cover identical calls only (for writes and edits, the same content).
+- Remembered permissions cover identical calls only (for writes and edits, the same content)
+  and last until the session ends. To keep a permission, add an allow rule. The old
+  `rememberScope` option is ignored with a warning and dropped the next time the file is saved.
 - While the config file is invalid the gate runs strict with no rules, never overwrites the file,
   and refuses `on`/`off`/`allow-all` until it is fixed.
 
@@ -80,6 +82,15 @@ a missing classifier, an invalid confidence or an error all ask.
 { "classifierModel": "provider/model", "threshold": 0.65 }
 ```
 
+## Working with other dialogs
+
+While an approval or a relayed question waits on you, automode answers
+`local-permissions:prompt-state` with `active: true` and emits `local-permissions:human-wait:v1`
+(`{ version: 1, sessionId, waitId, kind: "permission" | "question", active }`) when it starts and
+stops waiting, so the Git diff, the stash, pringled and the settings hub hold off or close. If
+another dialog holds a `local-permissions:ui-lease`, the approval is shown once that lease is
+released; a session ending meanwhile denies the call.
+
 ## State and audit
 
 - Config: `~/.pi/agent/pi-ano/automode.json`.
@@ -92,6 +103,6 @@ a missing classifier, an invalid confidence or an error all ask.
 
 Automode exports `migrateLegacyPermissions`, which converts a previous `permissions` config:
 allow/deny rules that map to a command or path are imported, `ask` rules and non-applicable rules
-are reported as dropped, `mode` becomes `strict` or `ask-risk`, and the remember scope is
-preserved. `pi-ano migrate` runs it when `automode.json` does not exist yet (see
+are reported as dropped, `mode` becomes `strict` or `ask-risk`, and the remember scope is not
+carried over (remembered permissions are session-only). `pi-ano migrate` runs it when `automode.json` does not exist yet (see
 [migration](migration.md)); the old file is left untouched.
