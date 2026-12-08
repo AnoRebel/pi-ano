@@ -2,5 +2,5 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "outDir": "dist", "rootDir": "src" },
   "include": ["src/**/*.ts"],
-  "references": [{ "path": "../shared" }, { "path": "../ui" }]
+  "references": [{ "path": "../shared" }, { "path": "../settings" }, { "path": "../ui" }]
 }
