@@ -1,6 +1,7 @@
 import { Input, type Component, type TUI } from "@earendil-works/pi-tui";
 import { createForm } from "./core.js";
-import type { FormResult, AskQuestion } from "./types.js";
+import { PASTE_KEY, readClipboardPaste } from "./paste.js";
+import type { AskQuestion, FormDraft, FormResult } from "./types.js";
 import { truncateWithMarker, wrapCell } from "@anorebel/pi-ano-shared";
 
 export interface QuestionFormOptions {
@@ -11,16 +12,34 @@ export interface QuestionFormOptions {
   done: (result: FormResult) => void;
   invalidate: () => void;
   deadline?: number;
+  /** Restores an earlier draft (a deferred or recovered form). */
+  draft?: FormDraft;
+  /** Called after every change to the answers, for the session journal. */
+  onChange?: (draft: FormDraft) => void;
+  /** Ctrl+L ("answer later") ends the form as `deferred`. */
+  allowDefer?: boolean;
+  /** Esc defers instead of cancelling (a queued form steps aside; `c` still cancels). */
+  escapeDefers?: boolean;
+  /** The first key pressed in the form; it stops the countdown for good. */
+  onInteract?: () => void;
+  /** One muted line under the title. */
+  notice?: string;
+  /** Pi's keybindings, for the paste key. */
+  keys?: { matches(data: string, id: string): boolean };
+  /** Clipboard reader; tests inject one. */
+  paste?: () => Promise<string | undefined>;
 }
 
 type Row = { kind: "option"; index: number } | { kind: "custom" } | { kind: "next" };
 type Mode = "options" | "custom" | "note" | "cancel";
 
-const HINTS = "↑↓ move · Enter select · Space toggle · Tab question · n note · s skip · c cancel · Esc cancel";
+const CTRL_L = "\x0c";
+const PASTE_START = "\x1b[200~";
+const PASTE_END = "\x1b[201~";
 
 export function createQuestionForm(options: QuestionFormOptions): Component & { dispose?(): void } {
-  const { questions, theme, tui, done, invalidate } = options;
-  const form = createForm(questions);
+  const { theme, tui, done, invalidate } = options;
+  const form = createForm(options.questions, options.draft);
   const input = new Input({ placeholder: "type here" });
   input.focused = true;
 
@@ -28,8 +47,17 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
   let cursor = 0;
   let top = 0;
   let mode: Mode = "options";
+  let deadline = options.deadline;
+  let notice = options.notice;
+  let finished = false;
 
-  const question = (): AskQuestion => questions[index] as AskQuestion;
+  const questions = (): readonly AskQuestion[] => form.questions;
+  const question = (): AskQuestion => questions()[index] as AskQuestion;
+  const hints = [
+    "↑↓ move · Enter select · Space toggle · Tab question · n note · t type · s skip · c cancel",
+    options.allowDefer ? "Ctrl+L later" : "",
+    options.escapeDefers ? "Esc hide" : "Esc cancel",
+  ].filter(Boolean).join(" · ");
 
   const rows = (): Row[] => {
     const current = question();
@@ -48,18 +76,23 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
     tui.requestRender();
   };
 
-  const submit = (): void => {
-    done(form.submit());
+  const changed = (): void => {
+    options.onChange?.(form.snapshot());
+  };
+
+  const finish = (result: FormResult): void => {
+    finished = true;
+    done(result);
   };
 
   const advance = (): void => {
-    if (index < questions.length - 1) {
+    if (index < questions().length - 1) {
       index += 1;
       cursor = 0;
       top = 0;
       mode = "options";
     } else {
-      submit();
+      finish(form.submit());
     }
   };
 
@@ -69,13 +102,31 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
     invalidateAll();
   };
 
+  const paste = (): void => {
+    const read = options.paste ?? (() => readClipboardPaste());
+    read()
+      .then((text) => {
+        if (!text || finished) return;
+        if (mode === "options") openInput("custom", form.draft(question().id)?.customText ?? "");
+        input.handleInput(`${PASTE_START}${text}${PASTE_END}`);
+        invalidateAll();
+      })
+      .catch((error: unknown) => {
+        notice = `Paste failed: ${error instanceof Error ? error.message : String(error)}`;
+        invalidateAll();
+      });
+  };
+
   return {
     render(width: number): string[] {
       const safeWidth = Math.max(1, width);
       const maxLines = Math.max(6, Math.min((tui.terminal?.rows ?? 24) - 2, 20));
-      const progress = `${index + 1}/${questions.length}`;
-      const remaining = options.deadline ? ` · ${Math.max(0, Math.ceil((options.deadline - Date.now()) / 1000))}s` : "";
-      const header = [truncateWithMarker(`${options.title ?? "Questions"} · ${progress}${remaining}`, safeWidth), ""];
+      const progress = `${index + 1}/${questions().length}`;
+      const remaining = deadline ? ` · ${Math.max(0, Math.ceil((deadline - Date.now()) / 1000))}s` : "";
+      const header = [
+        truncateWithMarker(`${options.title ?? "Questions"} · ${progress}${remaining}`, safeWidth),
+        notice ? theme.fg("muted", notice) : "",
+      ];
 
       const current = question();
       const promptLines = wrapCell(current.prompt, Math.max(1, safeWidth)).map((line) => truncateWithMarker(line, safeWidth));
@@ -93,13 +144,14 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
             const option = current.options?.[row.index];
             if (!option) return;
             const marker = current.type === "multi" ? `[${selected(option.label) ? "x" : " "}]` : selected(option.label) ? "(•)" : "( )";
-            entryLines.push(`${pointer}${marker} ${option.label}`);
+            const fallback = deadline && [current.fallback].flat().includes(option.label) ? theme.fg("muted", " (fallback)") : "";
+            entryLines.push(`${pointer}${marker} ${option.label}${fallback}`);
             if (option.description) entryLines.push(`    ${theme.fg("muted", option.description)}`);
           } else if (row.kind === "custom") {
             const typed = draft?.customText ? `: ${draft.customText}` : "";
             entryLines.push(`${pointer}✎ ${current.type === "text" ? "Answer" : "Type something."}${typed}`);
           } else {
-            const label = rowIndex === entries.length - 1 && index === questions.length - 1 ? "Submit" : "Next";
+            const label = rowIndex === entries.length - 1 && index === questions().length - 1 ? "Submit" : "Next";
             entryLines.push(`${pointer}→ ${label}`);
           }
         });
@@ -107,7 +159,7 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
 
       const footer = bodyForMode
         ? [theme.fg("muted", "Enter save · Esc back")]
-        : [theme.fg("muted", HINTS)];
+        : [theme.fg("muted", hints)];
       const chrome = header.length + promptLines.length + footer.length + 1;
       const viewport = Math.max(1, maxLines - chrome);
       if (cursor < top) top = cursor;
@@ -122,6 +174,20 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
     invalidate(): void {},
 
     handleInput(data: string): void {
+      if (deadline !== undefined) {
+        // Any key stops the countdown for good: the user is here.
+        deadline = undefined;
+        options.onInteract?.();
+      }
+      if (options.keys?.matches(data, PASTE_KEY)) {
+        paste();
+        return;
+      }
+      if (data === CTRL_L && options.allowDefer) {
+        finish(form.defer());
+        return;
+      }
+
       if (mode !== "options") {
         if (data === "\x1b") {
           mode = "options";
@@ -136,10 +202,11 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
             cursor = rows().length - 1;
           }
           else if (mode === "cancel") {
-            done(form.cancel(value || undefined));
+            finish(form.cancel(value || undefined));
             return;
           }
           mode = "options";
+          changed();
           invalidateAll();
           return;
         }
@@ -149,7 +216,7 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
       }
 
       if (data === "\x1b") {
-        done(form.cancel());
+        finish(options.escapeDefers && options.allowDefer ? form.defer() : form.cancel());
         return;
       }
       if (data === "\x1b[A") {
@@ -163,14 +230,14 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
         return;
       }
       if (data === "\t" || data === "\x1b[C") {
-        index = (index + 1) % questions.length;
+        index = (index + 1) % questions().length;
         cursor = 0;
         top = 0;
         invalidateAll();
         return;
       }
       if (data === "\x1b[Z" || data === "\x1b[D") {
-        index = (index - 1 + questions.length) % questions.length;
+        index = (index - 1 + questions().length) % questions().length;
         cursor = 0;
         top = 0;
         invalidateAll();
@@ -180,8 +247,16 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
         openInput("note", form.draft(question().id)?.note ?? "");
         return;
       }
+      if (data === "t") {
+        const type = form.toggleType(question().id);
+        if (type !== "text") notice = `Now ${type === "multi" ? "multi-select" : "single-select"}`;
+        changed();
+        invalidateAll();
+        return;
+      }
       if (data === "s") {
         form.skip(question().id);
+        changed();
         advance();
         invalidateAll();
         return;
@@ -201,6 +276,7 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
             const current = form.draft(question().id)?.values ?? [];
             const next = selected(option.label) ? current.filter((value) => value !== option.label) : [...current, option.label];
             form.choose(question().id, next);
+            changed();
             invalidateAll();
           }
         }
@@ -225,11 +301,13 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
         const current = form.draft(question().id)?.values ?? [];
         const next = selected(option.label) ? current.filter((value) => value !== option.label) : [...current, option.label];
         form.choose(question().id, next);
+        changed();
         invalidateAll();
         return;
       }
 
       form.choose(question().id, [option.label]);
+      changed();
       advance();
       invalidateAll();
     },

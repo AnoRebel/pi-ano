@@ -1,3 +1,6 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 export interface MigrationPlan {
   next: Record<string, unknown>;
   removed: string[];
@@ -98,3 +101,45 @@ export const isMigrationApplied = (settings: Record<string, unknown>): boolean =
     packages.some((entry) => String(sourceOf(entry) ?? "").endsWith(`/packages/${name}`)),
   );
 };
+
+/** Packages that gave the model `ask_user_question`. */
+export const LEGACY_ASK_SOURCES = ["npm:@juicesharp/rpiv-ask-user-question"];
+
+/**
+ * True when the user already relied on `ask_user_question`: rpiv-ask-user-question was installed
+ * or the old permissions extension (which registers it) is present. Check before it is parked.
+ */
+export function hadLegacyAskTool(agentDir: string, settings: Record<string, unknown>): boolean {
+  const packages = Array.isArray(settings.packages) ? (settings.packages as unknown[]) : [];
+  return (
+    existsSync(join(agentDir, "extensions", "permissions")) ||
+    packages.some((entry) => {
+      const source = sourceOf(entry);
+      return !!source && LEGACY_ASK_SOURCES.includes(stripVersion(source));
+    })
+  );
+}
+
+/**
+ * Sets `legacyTool: true` in `pi-ano/ask.json` so ask keeps registering `ask_user_question`.
+ * Other keys are kept and a value the user already set is never changed. Returns whether it wrote.
+ */
+export function enableLegacyAskTool(agentDir: string): boolean {
+  const path = join(agentDir, "pi-ano", "ask.json");
+  let config: Record<string, unknown> = {};
+  if (existsSync(path)) {
+    try {
+      const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+      config = parsed as Record<string, unknown>;
+    } catch {
+      return false; // a broken file is the user's to fix; ask reports it at startup
+    }
+  }
+  if (config.legacyTool !== undefined) return false;
+  mkdirSync(join(agentDir, "pi-ano"), { recursive: true });
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, `${JSON.stringify({ ...config, legacyTool: true }, null, 2)}\n`);
+  renameSync(temp, path);
+  return true;
+}

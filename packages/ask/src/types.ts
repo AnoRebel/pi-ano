@@ -23,8 +23,22 @@ export interface FormAnswer {
   note?: string;
 }
 
+export interface QuestionDraft {
+  values: string[];
+  customText?: string;
+  note?: string;
+  skipped?: boolean;
+}
+
+/** An open form's progress: answers so far and any single/multi toggles. */
+export interface FormDraft {
+  answers: Record<string, QuestionDraft>;
+  types?: Record<string, AskQuestionType>;
+}
+
 export interface FormResult {
-  status: "submitted" | "cancelled";
+  /** `deferred`: the user chose "answer later"; the form waits in the queue. */
+  status: "submitted" | "cancelled" | "deferred";
   answers: Record<string, FormAnswer>;
   unanswered: string[];
   skipped: string[];

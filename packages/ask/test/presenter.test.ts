@@ -33,17 +33,17 @@ test("the presenter uses the inline dialog host and blocked question status", as
   expect(fake.blocked).toEqual({ kind: "question", message: "Waiting for your answer" });
 });
 
-test("registerAskTools registers both tool names with their schemas", () => {
-  const tools: { name: string; parameters: unknown }[] = [];
-  const pi = {
-    registerTool(tool: any) {
-      tools.push(tool);
-    },
-    sendUserMessage() {},
-  } as any;
-  registerAskTools(pi);
-  expect(tools.map((tool) => tool.name)).toEqual(["ask_user_question", "ask_user"]);
-  expect(tools.every((tool) => tool.parameters !== undefined)).toBe(true);
+test("registerAskTools registers ask_user, and ask_user_question only when asked to", () => {
+  const register = (legacyTool?: boolean) => {
+    const tools: { name: string; parameters: unknown }[] = [];
+    registerAskTools({ registerTool: (tool: any) => tools.push(tool) } as any, legacyTool === undefined ? {} : { legacyTool });
+    return tools;
+  };
+  expect(register().map((tool) => tool.name)).toEqual(["ask_user"]);
+  expect(register(false).map((tool) => tool.name)).toEqual(["ask_user"]);
+  const both = register(true);
+  expect(both.map((tool) => tool.name)).toEqual(["ask_user_question", "ask_user"]);
+  expect(both.every((tool) => tool.parameters !== undefined)).toBe(true);
 });
 
 test("aborting the presenter signal closes the form as cancelled and ignores a later answer", async () => {

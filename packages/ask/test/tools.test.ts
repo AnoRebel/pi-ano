@@ -100,22 +100,28 @@ test("the rich tool returns unavailable outside a TUI", async () => {
   expect(result.details.status).toBe("unavailable");
 });
 
-test("a background answer is delivered once with followUp text", async () => {
-  let release: (value: FormResult) => void = () => {};
-  const sent: string[] = [];
+test("without a runtime a background question blocks like any other", async () => {
   const result = await executeAsk(
     { background: true, questions: [{ id: "a", prompt: "A?", type: "text" }] },
     ctx,
     {
-      presenterFor: () => () => new Promise<FormResult>((resolve) => { release = resolve; }),
-      send: (text) => sent.push(text),
+      presenterFor: presenterFor({ status: "submitted", answers: { a: { values: ["yes"], labels: ["yes"] } }, unanswered: [], skipped: [] }),
     },
   );
-  expect(result.details.status).toBe("queued");
-  release({ status: "submitted", answers: { a: { values: ["yes"], labels: ["yes"] } }, unanswered: [], skipped: [] });
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(sent).toHaveLength(1);
-  expect(sent[0]).toContain('"A?"="yes"');
+  expect(result.details.status).toBe("submitted");
+});
+
+test("a legacy single question switched to multi-select reports every pick", async () => {
+  const result = await executeLegacy(params, ctx, {
+    presenterFor: presenterFor({
+      status: "submitted",
+      answers: { "0": { values: ["App", "Core"], labels: ["App", "Core"] } },
+      unanswered: [],
+      skipped: [],
+    }),
+  });
+  expect(result.details.answers[0]).toMatchObject({ kind: "multi", selected: ["App", "Core"] });
+  expect(result.content[0]?.text).toContain('"Scope?"="App, Core"');
 });
 
 test("the legacy details are shaped for the permission relay", async () => {

@@ -55,25 +55,6 @@ test("cancel returns the comment and no answers", async () => {
   expect(result.answers).toEqual({});
 });
 
-test("background returns immediately and delivers the answer once", async () => {
-  let release: (value: FormResult) => void = () => {};
-  const sent: string[] = [];
-  const result = await runAsk(
-    { ...input, background: true },
-    {
-      presenter: () => new Promise<FormResult>((resolve) => { release = resolve; }),
-      send: (text) => sent.push(text),
-    },
-  );
-  expect(result.status).toBe("queued");
-  expect(sent).toEqual([]);
-
-  release(submitted);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(sent).toHaveLength(1);
-  expect(sent[0]).toContain('"Scope?"="App"');
-});
-
 test("a timeout applies the fallback, reports expired and closes the form", async () => {
   let signal: AbortSignal | undefined;
   const result = await runAsk(
@@ -122,20 +103,28 @@ test("an aborted turn closes the form and reports cancelled", async () => {
   expect(result.answers).toEqual({});
 });
 
-test("aborting the turn does not close a background question", async () => {
-  const turn = new AbortController();
-  let signal: AbortSignal | undefined;
-  const result = await runAsk(
-    { background: true, questions: [{ id: "scope", prompt: "Scope?", type: "single", options: [{ label: "App" }] }] },
+test("any key in the form stops the countdown for good", async () => {
+  let release: (value: FormResult) => void = () => {};
+  const pending = runAsk(
+    { timeoutSeconds: 0.02, questions: [{ id: "scope", prompt: "Scope?", type: "single", options: [{ label: "App" }], fallback: "App" }] },
     {
-      signal: turn.signal,
-      presenter: (_questions, options) => {
-        signal = options.signal;
-        return new Promise<FormResult>(() => {});
-      },
+      presenter: (_questions, options) =>
+        new Promise<FormResult>((resolve) => {
+          release = resolve;
+          options.onInteract?.();
+        }),
     },
   );
-  expect(result.status).toBe("queued");
-  turn.abort();
-  expect(signal?.aborted).toBe(false);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  release(submitted);
+  const result = await pending;
+  expect(result.status).toBe("submitted");
 });
+
+test("a deferred form is reported as deferred", async () => {
+  const result = await runAsk(input, {
+    presenter: async () => ({ status: "deferred", answers: {}, unanswered: ["scope", "extra"], skipped: [] }),
+  });
+  expect(result.status).toBe("deferred");
+});
+

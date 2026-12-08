@@ -13,7 +13,7 @@ export function createPresenter(ui: ExtensionUIContext): Presenter {
   return async (questions, options) => {
     const result = await mountDialog<FormResult>(
       ui,
-      (tui, theme, _keys, done) =>
+      (tui, theme, keys, done) =>
         createQuestionForm({
           questions,
           title: options.title,
@@ -22,6 +22,13 @@ export function createPresenter(ui: ExtensionUIContext): Presenter {
           done,
           invalidate: () => tui.requestRender(),
           deadline: options.timeoutSeconds ? Date.now() + options.timeoutSeconds * 1000 : undefined,
+          draft: options.draft,
+          onChange: options.onChange,
+          allowDefer: options.allowDefer,
+          escapeDefers: options.escapeDefers,
+          onInteract: options.onInteract,
+          notice: options.notice,
+          keys: keys as unknown as { matches(data: string, id: string): boolean },
         }),
       {
         placement: dialogPlacement("ask"),
