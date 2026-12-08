@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano-subagents",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Lean subagent tool for Pi Coding Agent: 1-4 tasks per run, inspect or edit mode",
   "license": "MIT",
   "author": "Ano Rebel",

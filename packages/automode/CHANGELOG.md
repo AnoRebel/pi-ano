@@ -1,5 +1,18 @@
 # @anorebel/pi-ano-automode
 
+## 0.2.0
+
+### Patch Changes
+
+- f6386c3: Automode reads shell commands the way bash runs them (adapted from pi-automode, MIT, Gagan Devagiri). Deny rules now match every program a command starts, through `;`, `&&`, pipes, `$(…)`, backticks, quoting tricks, `$'\x72\x6d'`, `sudo`/`env`/`xargs` wrappers, `bash -c`, `eval` and `find -exec`, with the program's directory dropped (`/bin/rm` is `rm`). A command whose expansion could reach a deny rule (`$CMD -rf x`) or that the parser can't read exactly now needs a human, even under Allow all. Built-in blocks stop `rm -rf /`, `rm -rf ~`, `mkfs`, `dd` onto a disk, writes to block devices, recursive `chmod` of a system root and the fork bomb. Ask risky's read-only commands are verified: the program must resolve through Pi's PATH to a system binary of that name, with read-only options only and no hard-linked or out-of-workspace operands; reads and listings inside the workspace now run without asking. Approved arguments are frozen, so a later extension can't change a call after approval. The approval dialog shows a one-line summary, escapes bidi and invisible characters and flags non-ASCII text. The classifier gets the gate's evidence, keeps secret-looking calls local, must return a valid distribution and stops after repeated failures. New: `/automode rules`, `/automode logs`, the `pi-ano-automode` verified launcher, and protected shell startup files, `.envrc`, `authorized_keys` and `Jenkinsfile`. Allow command rules no longer match through `sudo`/`env` prefixes. Existing configs keep loading; inert allow rules and a stored `session-allow` mode get a warning.
+- Updated dependencies [635ca10]
+- Updated dependencies [920867a]
+- Updated dependencies [fb1e68c]
+  - @anorebel/pi-ano-ask@0.2.0
+  - @anorebel/pi-ano-ui@0.2.0
+  - @anorebel/pi-ano-settings@0.2.0
+  - @anorebel/pi-ano-shared@0.2.0
+
 ## 0.1.1
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @anorebel/pi-ano-settings
 
+## 0.2.0
+
+### Patch Changes
+
+- Updated dependencies [920867a]
+- Updated dependencies [fb1e68c]
+  - @anorebel/pi-ano-ui@0.2.0
+  - @anorebel/pi-ano-shared@0.2.0
+
 ## 0.1.1
 
 ### Patch Changes
