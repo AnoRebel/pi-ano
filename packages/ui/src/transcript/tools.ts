@@ -1,21 +1,21 @@
 // Adapted from pi-slate (MIT, Gagan Devagiri)
 /**
- * Rich tool cards for Pi's own read, edit and write tools. Each card is Pi's tool definition
- * spread unchanged (name, label, description, parameters, prompt text, execute); only
- * `renderShell`, `renderCall` and `renderResult` are replaced, so the model sees exactly what it
- * sees without pi-ano. Bash keeps Pi's card.
+ * Rich tool cards for Pi's own read, edit and write tools, installed with Pi's
+ * `registerToolRenderer`: the tools themselves (name, description, parameters, prompt text,
+ * execute) are never re-registered or touched, so the model sees exactly what it sees without
+ * pi-ano and an extension that overrides these tools keeps its own definition. Bash keeps Pi's card.
  */
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { createTwoFilesPatch } from "diff";
-import {
+import type {
   createEditToolDefinition,
   createReadToolDefinition,
   createWriteToolDefinition,
-  type ExtensionAPI,
-  type ExtensionContext,
+  ExtensionAPI,
+  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Text, type Component } from "@earendil-works/pi-tui";
 import { DIFF_MAX_BYTES, diffAppearance, diffText } from "./diff-config.js";
@@ -36,12 +36,15 @@ const hidden: Component = { render: () => [], invalidate() {} };
 /** The palette diff cards use; read on every render so `/ui palette` applies at once. */
 export type PaletteSource = () => string;
 
+type Renderers<T extends (...args: never[]) => { renderShell?: unknown; renderCall?: unknown; renderResult?: unknown }> = Pick<ReturnType<T>, "renderShell" | "renderCall" | "renderResult">;
+export type ReadRenderers = Renderers<typeof createReadToolDefinition>;
+export type EditRenderers = Renderers<typeof createEditToolDefinition>;
+export type WriteRenderers = Renderers<typeof createWriteToolDefinition>;
+
 // ---------------------------------------------------------------- read
 
-export function createReadTool(grouper: ReadGrouper, cwd = process.cwd()): ReturnType<typeof createReadToolDefinition> {
-  const original = createReadToolDefinition(cwd);
-  const read: typeof original = {
-    ...original,
+export function readRenderers(grouper: ReadGrouper): ReadRenderers {
+  const read: ReadRenderers = {
     renderShell: "self",
     renderCall(args, theme, context) {
       grouper.bind(context.toolCallId, context.invalidate);
@@ -208,16 +211,12 @@ function diffCard(
   return new DiffView(patch, path, kind, expanded, diffAppearance(palette, hostTheme), highlighter, invalidate, themeName);
 }
 
-export function createDiffTools(
+export function diffRenderers(
   palette: PaletteSource,
   highlighter: DiffHighlighter,
   snapshots: WriteSnapshots,
-  cwd = process.cwd(),
-): { edit: ReturnType<typeof createEditToolDefinition>; write: ReturnType<typeof createWriteToolDefinition> } {
-  const originalEdit = createEditToolDefinition(cwd);
-  const originalWrite = createWriteToolDefinition(cwd);
-  const edit: typeof originalEdit = {
-    ...originalEdit,
+): { edit: EditRenderers; write: WriteRenderers } {
+  const edit: EditRenderers = {
     renderShell: "default",
     renderCall(args, theme) {
       return new Text(theme.fg("toolTitle", theme.bold("edit ")) + theme.fg("accent", diffText(args?.path ?? "")), 0, 0);
@@ -233,8 +232,7 @@ export function createDiffTools(
       return new Text(theme.fg(context.isError ? "error" : "toolOutput", fallback.split("\n").map(diffText).join("\n")), 0, 0);
     },
   };
-  const write: typeof originalWrite = {
-    ...originalWrite,
+  const write: WriteRenderers = {
     renderShell: "default",
     renderCall(args, theme) {
       return new Text(theme.fg("toolTitle", theme.bold("write ")) + theme.fg("accent", diffText(args?.path ?? "")), 0, 0);
@@ -260,18 +258,22 @@ export function createDiffTools(
 
 // ---------------------------------------------------------------- install
 
-/** Registers the read/edit/write cards. Call at load time; tools cannot be swapped mid-session. */
-export function installToolCards(pi: ExtensionAPI, palette: PaletteSource): void {
+/**
+ * Installs the read/edit/write cards as renderers. `enabled` is read whenever Pi builds a tool
+ * row, so the toggle applies to new cards at once. Hosts without `registerToolRenderer`
+ * (before Pi 1.8) keep Pi's cards: re-registering the tools there could clash with another
+ * extension that overrides them.
+ */
+export function installToolCards(pi: ExtensionAPI, palette: PaletteSource, enabled: () => boolean = () => true): boolean {
+  if (typeof pi.registerToolRenderer !== "function") return false;
   const grouper = new ReadGrouper();
   const highlighter = new DiffHighlighter();
   const snapshots = new WriteSnapshots();
-  const { edit, write } = createDiffTools(palette, highlighter, snapshots);
-  pi.registerTool(createReadTool(grouper));
-  pi.registerTool(edit);
-  pi.registerTool(write);
+  const cards: Record<string, object> = { read: readRenderers(grouper), ...diffRenderers(palette, highlighter, snapshots) };
+  pi.registerToolRenderer((name, next) => (enabled() && Object.hasOwn(cards, name) ? (cards[name] as ReturnType<typeof next>) : next()));
   trackReads(pi, grouper);
   pi.on("tool_call", async (event, ctx) => {
-    if (event.toolName !== "write" || ctx.mode !== "tui") return;
+    if (event.toolName !== "write" || ctx.mode !== "tui" || !enabled()) return;
     const path = (event.input as { path?: unknown }).path;
     if (typeof path === "string") await snapshots.take(event.toolCallId, path, ctx.cwd);
   });
@@ -279,4 +281,5 @@ export function installToolCards(pi: ExtensionAPI, palette: PaletteSource): void
     snapshots.clear();
     highlighter.dispose();
   });
+  return true;
 }

@@ -25,7 +25,7 @@ the only version-sensitive module; everything else is pure render over data.
 | Feature | New home | Status |
 |---|---|---|
 | Focused mode, sidebar toggle | `ui/src/modes.ts` | Wired (`/ui mode`) |
-| Tool cards with zero context: Pi's `read`/`edit`/`write` re-registered by spreading Pi's definition, only renderers replaced | `ui/src/transcript/tools.ts` | Wired (`toolCards`, after `/reload`). Bash keeps Pi's card, as in Slate. |
+| Tool cards with zero context: renderers for Pi's `read`/`edit`/`write` through `registerToolRenderer` (Slate re-registers the tools; pi-ano registers none) | `ui/src/transcript/tools.ts` | Wired (`toolCards`, applies to new rows). Bash keeps Pi's card, as in Slate. Pi < 1.8: off. |
 | Syntax-highlighted diff cards for edit and write, split/unified, word emphasis, `+N -M` counts | `ui/src/transcript/diff-view.ts`, `diff-highlight.ts` (Shiki), `diff-config.ts` | Wired. Write diffs use a snapshot from the `tool_call` hook instead of Slate's wrapped `execute`. |
 | Grouped consecutive reads | `ui/src/transcript/read-group.ts` | Wired. Slate's general tool-group painter (durations, mixed tools) is not ported; Pi's own cards show the rest. |
 | `[image-N]` paste tokens, atomic delete, peek, attach on submit | `ui/src/input/image-tokens.ts`, `placeholders.ts`, `atomic-delete.ts` | Wired (`imageTokens`). Patches the mounted editor instance instead of owning the editor. Peek is text in the sidebar, not an inline picture; Slate's 50 ms rewrite of typed (unbracketed) paths is dropped, they still attach on submit. |

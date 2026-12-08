@@ -62,7 +62,7 @@ Every package, its files and what each file owns. Behaviour lives in the specs u
 | `src/panels/data.ts` | context, todos, workspace, usage, subagents, tools, alerts, diagnostics |
 | `src/panels/registry.ts` | panel contribution event bus; the UI listens from load time and uses registered `todos`/`subagents`/`diagnostics` panels (diagnostics shows only when registered) |
 | `src/status.ts` | activity state machine, activity line, permission badge |
-| `src/transcript/tools.ts` | read/edit/write cards: Pi's tool definitions with only the renderers replaced; write snapshots |
+| `src/transcript/tools.ts` | read/edit/write cards via `registerToolRenderer` (no tool re-registered); write snapshots |
 | `src/transcript/read-group.ts` | consecutive-read grouping, session replay |
 | `src/transcript/diff-view.ts` | diff card: unified/split rows, word emphasis, render cache |
 | `src/transcript/diff-highlight.ts` | lazy shared Shiki highlighter, batched repaint |

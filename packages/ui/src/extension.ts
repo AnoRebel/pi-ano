@@ -66,8 +66,8 @@ export default function ui(pi: ExtensionAPI): void {
     }
   };
   let config = readConfig();
-  // Tools register at load, so this toggle takes effect on /reload. The cards change rendering only.
-  if (!disabled && config.toolCards && typeof pi.registerTool === "function") installToolCards(pi, () => config.palette);
+  // Renderers only: Pi's tools are not re-registered. The toggle is read per new tool row.
+  if (!disabled) installToolCards(pi, () => config.palette, () => config.toolCards);
   let owner: RegisteredOwner | undefined;
   let host: UiHost | undefined;
   let refresh: (() => void) | undefined;

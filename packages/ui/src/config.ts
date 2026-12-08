@@ -12,7 +12,7 @@ export interface UiConfig {
   mode: LayoutMode;
   palette: string;
   pane: PaneStrategy;
-  /** Diff cards for edit/write and grouped reads; applies after /reload (tools register at load). */
+  /** Diff cards for edit/write and grouped reads; applies to new tool rows. */
   toolCards: boolean;
   /** `[image-N]` paste tokens with a sidebar peek. */
   imageTokens: boolean;

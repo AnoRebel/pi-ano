@@ -2,14 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  createEditToolDefinition,
-  createReadToolDefinition,
-  createWriteToolDefinition,
-} from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { mainColumn, COLUMN_LEASE_KEY } from "@anorebel/pi-ano-shared";
-import { installToolCards, WriteSnapshots, createDiffTools, createReadTool, writeDiff } from "../src/transcript/tools";
+import { installToolCards, WriteSnapshots, diffRenderers, readRenderers, writeDiff } from "../src/transcript/tools";
 import { ReadGrouper, readItemFromArgs } from "../src/transcript/read-group";
 import { DiffView } from "../src/transcript/diff-view";
 import type { DiffHighlighter } from "../src/transcript/diff-highlight";
@@ -25,52 +20,45 @@ afterEach(() => {
 
 const theme: any = { fg: (_role: string, text: string) => text, bold: (text: string) => text, name: "dark" };
 const pending = { tokens: () => new Promise(() => {}), repaint: async () => {} } as unknown as DiffHighlighter;
-const RENDERERS = new Set(["renderShell", "renderCall", "renderResult"]);
-
-/** Everything the model can see, plus execute's source: must match Pi's definition exactly. */
-function modelFacing(tool: Record<string, unknown>): string {
-  const out: Record<string, unknown> = {};
-  for (const key of Object.keys(tool).sort()) {
-    if (RENDERERS.has(key)) continue;
-    const value = tool[key];
-    out[key] = typeof value === "function" ? value.toString() : value;
-  }
-  return JSON.stringify(out);
-}
-
-function fakePi() {
-  const tools: any[] = [];
-  const handlers = new Map<string, Function[]>();
+function fakePi(withRenderers = true) {
+  const tools: unknown[] = [];
+  const resolvers: Function[] = [];
   const pi: any = {
     registerTool: (tool: unknown) => tools.push(tool),
-    on: (name: string, handler: Function) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
+    on() {},
+    ...(withRenderers ? { registerToolRenderer: (resolver: Function) => resolvers.push(resolver) } : {}),
   };
-  return { pi, tools, handlers };
+  return { pi, tools, resolvers };
 }
 
-test("the registered read, edit and write tools are byte-identical to Pi's for the model", () => {
-  const { pi, tools } = fakePi();
-  installToolCards(pi, () => "catppuccin-mocha");
-  const originals: Record<string, Record<string, unknown>> = {
-    read: createReadToolDefinition(process.cwd()) as never,
-    edit: createEditToolDefinition(process.cwd()) as never,
-    write: createWriteToolDefinition(process.cwd()) as never,
-  };
-  expect(tools.map((tool) => tool.name)).toEqual(["read", "edit", "write"]);
-  for (const tool of tools) {
-    const original = originals[tool.name]!;
-    expect(tool.name).toBe(original.name);
-    expect(tool.description).toBe(original.description as string);
-    expect(JSON.stringify(tool.parameters)).toBe(JSON.stringify(original.parameters));
-    expect(modelFacing(tool)).toBe(modelFacing(original));
-    // only the renderers differ
-    expect(Object.keys(tool).filter((key) => !RENDERERS.has(key)).sort()).toEqual(Object.keys(original).filter((key) => !RENDERERS.has(key)).sort());
+test("cards are renderers only: Pi's tools are never re-registered", () => {
+  const { pi, tools, resolvers } = fakePi();
+  let enabled = true;
+  expect(installToolCards(pi, () => "catppuccin-mocha", () => enabled)).toBe(true);
+  expect(tools).toEqual([]);
+  expect(resolvers).toHaveLength(1);
+  const base = { renderShell: "default" };
+  const resolve = (name: string) => resolvers[0]!(name, () => base);
+  for (const name of ["read", "edit", "write"]) {
+    const renderers = resolve(name);
+    expect(renderers).not.toBe(base);
+    expect(Object.keys(renderers).sort()).toEqual(["renderCall", "renderResult", "renderShell"]);
   }
+  expect(resolve("bash")).toBe(base);
+  // the toggle applies to the next resolution, without /reload
+  enabled = false;
+  expect(resolve("edit")).toBe(base);
+});
+
+test("hosts without registerToolRenderer keep Pi's cards", () => {
+  const { pi, tools } = fakePi(false);
+  expect(installToolCards(pi, () => "system")).toBe(false);
+  expect(tools).toEqual([]);
 });
 
 test("consecutive reads collapse into the first card; followers render nothing", () => {
   const grouper = new ReadGrouper();
-  const read = createReadTool(grouper);
+  const read = readRenderers(grouper);
   for (const [id, path] of [["a", "src/a.ts"], ["b", "src/b.ts"], ["c", "src/c.ts"]] as const) grouper.seeRead(readItemFromArgs(id, { path }));
   const context = (id: string): any => ({ toolCallId: id, invalidate() {}, isError: false, lastComponent: undefined, args: {} });
   const lead = read.renderCall!({ path: "src/a.ts" } as never, theme, context("a"));
@@ -84,7 +72,7 @@ test("consecutive reads collapse into the first card; followers render nothing",
 });
 
 test("an edit renders a diff card that fits the main column beside the sidebar lease", () => {
-  const { edit } = createDiffTools(() => "tokyo-night", pending, new WriteSnapshots());
+  const { edit } = diffRenderers(() => "tokyo-night", pending, new WriteSnapshots());
   const patch = writeDiff("const a = 1;\nconst b = 2;\n", "const a = 1;\nconst b = 3;\n").patch!;
   const result: any = { content: [{ type: "text", text: "ok" }], details: { patch, diff: "" } };
   const context: any = { toolCallId: "e1", invalidate() {}, isError: false, lastComponent: undefined, args: { path: "src/x.ts" }, state: {} };
@@ -102,7 +90,7 @@ test("an edit renders a diff card that fits the main column beside the sidebar l
 
 test("a write diffs against the snapshot taken before it ran", async () => {
   const snapshots = new WriteSnapshots();
-  const { write } = createDiffTools(() => "catppuccin-latte", pending, snapshots);
+  const { write } = diffRenderers(() => "catppuccin-latte", pending, snapshots);
   const file = join(dir, "notes.md");
   writeFileSync(file, "one\ntwo\n");
   await snapshots.take("w1", "notes.md", dir);

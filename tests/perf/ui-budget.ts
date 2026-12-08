@@ -3,8 +3,8 @@
  * Measures the UI's hot paths on the current runtime; the Pi-Bolt non-JIT run
  * is recorded in docs/verification.md.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createPanelStack, PANEL_ORDER } from "../../packages/ui/src/panels/stack";
 import { DiffView } from "../../packages/ui/src/transcript/diff-view";
 import { diffAppearance } from "../../packages/ui/src/transcript/diff-config";
@@ -84,24 +84,27 @@ const results = [
 pane.dispose();
 
 const failed = results.filter((result) => result.p95 > BUDGET_MS);
+// Only the measured block is generated; the rest of docs/performance.md is hand-written.
+const START = "<!-- perf:start -->";
+const END = "<!-- perf:end -->";
 const lines = [
-  "# Performance",
-  "",
-  "Render budget for the UI hot paths. Budget: **p95 ≤ 12 ms** per render; idle CPU must stay ~0 (no timers).",
-  "",
   "| Path | p95 (ms) |",
   "|---|---:|",
   ...results.map((result) => `| \`${result.label}\` | ${result.p95} |`),
   "",
   `Fixture: a ${PATCH_LINES}-line edit diff (split view at 200 columns), ${SESSION_CALLS} grouped reads, 9 panels expanded, 200×50 terminal, ${SAMPLE_ITERATIONS} samples.`,
-  "",
-  "Run: `bun run perf`.",
-  "",
 ];
-// CI only checks the budget; `bun run perf:doc` records the numbers in the docs
+// CI only checks the budget; `bun run perf:doc` records the numbers between the markers
 if (process.argv.includes("--write")) {
-  mkdirSync("docs", { recursive: true });
-  writeFileSync(join("docs", "performance.md"), lines.join("\n"));
+  const path = join("docs", "performance.md");
+  const doc = readFileSync(path, "utf8");
+  const from = doc.indexOf(START);
+  const to = doc.indexOf(END);
+  if (from < 0 || to < from) {
+    console.error(`${path}: missing ${START} … ${END} markers`);
+    process.exit(1);
+  }
+  writeFileSync(path, `${doc.slice(0, from + START.length)}\n${lines.join("\n")}\n${doc.slice(to)}`);
 }
 
 for (const line of lines) console.log(line);

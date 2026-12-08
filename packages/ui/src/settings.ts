@@ -85,7 +85,7 @@ export function createUiOwner(read: () => UiConfig, write?: (next: UiConfig) => 
           scope: "Owner",
           kind: "toggle",
           value: config.toolCards,
-          help: "Highlighted diffs for edit/write and grouped reads. Display only: the model sees Pi's own tools. Applies after /reload.",
+          help: "Highlighted diffs for edit/write and grouped reads. Display only: Pi's tools are not touched. Applies to new cards.",
         },
         {
           id: "ui:imageTokens",
