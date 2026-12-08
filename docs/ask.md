@@ -27,8 +27,9 @@ away.
 ## Placement
 
 Forms open inline above the composer by default. `~/.pi/agent/pi-ano/dialogs.json` sets the
-default and per-dialog overrides; edit the file directly. The settings hub's Appearance tab shows
-the current placement.
+default and per-dialog overrides; edit the file directly, or pick the form's placement in the
+settings hub's Ask tab (it writes `perDialog.ask` and keeps the rest of the file). The Appearance
+tab shows the current default.
 
 ```json
 { "default": "inline", "perDialog": { "ask": "inline" } }
@@ -124,8 +125,11 @@ for you (see `docs/migration.md`). Nothing is disabled silently at startup.
 
 ## Settings owner
 
-The Ask tab in `/settings-hub` shows placement, the legacy tool, notifications and per-call
-behaviour as read-only rows; the hub remains the only settings surface.
+The Ask tab in `/settings-hub` edits placement (`dialogs.json`), the legacy tool and
+notifications (`ask.json`); each change saves at once and Undo reverts it. Notifications apply to
+the next question, the legacy tool after `/reload`. Background questions and the timeout are
+chosen per call by the model, so those rows are read-only. While `ask.json` is invalid its rows
+are read-only and the file is not overwritten.
 
 Journal, delivery, `/answer`, clipboard paste and the `t` toggle are adapted from
 [pi-ask](https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-ask) (MIT, Gagan Devagiri).

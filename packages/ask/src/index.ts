@@ -5,7 +5,7 @@ import { dialogPlacement } from "@anorebel/pi-ano-shared";
 import { registerOwner, type RegisteredOwner } from "@anorebel/pi-ano-settings/owners";
 import { registerAnswerCommand } from "./answer.js";
 import { createAskRuntime, registerAskBackground } from "./background.js";
-import { loadAskConfig, notifyWaiting } from "./config.js";
+import { loadAskConfig, notifyWaiting, saveAskConfig, type AskConfig } from "./config.js";
 import { findDuplicateAskTools } from "./guard.js";
 import { createPresenter } from "./presenter.js";
 import { createAskOwner } from "./settings.js";
@@ -16,7 +16,14 @@ export const legacyPermissionsExtension = (): boolean => existsSync(join(getAgen
 
 export default function ask(pi: ExtensionAPI): void {
   // Read once: which tools are registered decides the prompt, so a change applies on /reload.
-  const { config, error } = loadAskConfig();
+  const loaded = loadAskConfig();
+  const { error } = loaded;
+  // notify applies live; legacyTool decides the registered tools, so a change to it applies on /reload.
+  let config = loaded.config;
+  const write = (next: AskConfig): void => {
+    saveAskConfig(next);
+    config = next;
+  };
   const presenterFor = (ctx: ExtensionContext) => (ctx.mode === "tui" && ctx.hasUI ? createPresenter(ctx.ui) : undefined);
   const notify = (subject: string) => notifyWaiting(config.notify, subject);
   const runtime = createAskRuntime(pi, { presenterFor, notify });
@@ -29,7 +36,7 @@ export default function ask(pi: ExtensionAPI): void {
   let owner: RegisteredOwner | undefined;
   pi.on("session_start", (_event, ctx) => {
     try {
-      owner = registerOwner(pi, ctx.sessionManager.getSessionId(), createAskOwner(config));
+      owner = registerOwner(pi, ctx.sessionManager.getSessionId(), createAskOwner(() => config, error ? undefined : write, error));
     } catch {
       owner = undefined; // The settings hub is optional; ask still works.
     }

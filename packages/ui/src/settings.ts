@@ -67,6 +67,7 @@ export function createUiOwner(read: () => UiConfig, write?: (next: UiConfig) => 
           kind: "readonly",
           value: dialogPlacement("settings") === "centered" ? "inline (hub centered)" : dialogPlacement("settings"),
           help: "Inline above the composer by default; per-dialog overrides live in dialogs.json.",
+          changeHint: "Edit dialogs.json in the agent dir's pi-ano folder; the Ask tab sets the question form's placement.",
         },
         {
           id: "ui:palette",

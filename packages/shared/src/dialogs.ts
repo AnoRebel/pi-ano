@@ -1,4 +1,4 @@
-import { loadConfig } from "./config.js";
+import { loadConfig, saveConfig } from "./config.js";
 
 export type DialogPlacement = "inline" | "centered" | "auto";
 export type DialogId = "settings" | "ask" | "permissions" | "subagent";
@@ -51,4 +51,13 @@ export function dialogConfig(): DialogConfig {
 export function dialogPlacement(id?: DialogId): DialogPlacement {
   const config = dialogConfig();
   return (id ? config.perDialog[id] : undefined) ?? config.default;
+}
+
+/** Writes one dialog's placement to dialogs.json, keeping every other key. A broken file is not overwritten. */
+export function saveDialogPlacement(id: DialogId, placement: DialogPlacement): void {
+  parsePlacement(placement, id);
+  dialogConfig();
+  const raw = loadConfig("dialogs", (value) => (isRecord(value) ? value : {}));
+  const perDialog = isRecord(raw.perDialog) ? raw.perDialog : {};
+  saveConfig("dialogs", { ...raw, perDialog: { ...perDialog, [id]: placement } });
 }

@@ -1,7 +1,29 @@
 export const SETTINGS_TABS = ["general", "appearance", "ask", "search", "automode", "mcp", "jobs", "models", "tools", "helpers"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
-export type SettingsRowValue = string | boolean;
+/** A list row's value is the enabled item values, in order. */
+export type SettingsRowValue = string | boolean | number | readonly string[];
+
+/**
+ * What Enter does on a row:
+ * - toggle: flips the value.
+ * - choice: opens a searchable picker of `choices`.
+ * - model: a picker of the host's available models, grouped by provider (`optional` adds Off = "").
+ * - text, number, secret: an inline input with validation; a secret is masked and never displayed.
+ * - list: a multi-select of `choices`; `ordered` lets the items be reordered.
+ * - action: runs now through the owner's `set(id, value)`.
+ * - handoff: closes the hub and prepares `command` in an empty composer.
+ * - readonly: shows `changeHint` (or the help): where and how to change the value.
+ */
+export type SettingsRowKind = "toggle" | "choice" | "model" | "text" | "number" | "secret" | "list" | "action" | "handoff" | "readonly";
+
+export interface SettingsChoice {
+  label: string;
+  value: SettingsRowValue;
+  description?: string;
+  /** Pickers show a header per group (for models, the provider). */
+  group?: string;
+}
 
 /** Row contract shared by the settings hub and every package that owns rows. */
 export interface SettingsRow {
@@ -9,13 +31,31 @@ export interface SettingsRow {
   label: string;
   group: string;
   scope: "User" | "Session" | "Owner" | "Private";
-  kind: "toggle" | "choice" | "handoff" | "readonly";
+  kind: SettingsRowKind;
   value: SettingsRowValue;
   help: string;
-  choices?: readonly { label: string; value: SettingsRowValue }[];
+  choices?: readonly SettingsChoice[];
   command?: string;
   unavailable?: string;
   source?: string;
+  /** readonly rows: where and how to change the value, shown when Enter is pressed. */
+  changeHint?: string;
+  /** list rows: the order is saved and can be changed. */
+  ordered?: boolean;
+  /** model rows: offer Off, saved as "". */
+  optional?: boolean;
+  /** text, number and secret rows. */
+  placeholder?: string;
+  min?: number;
+  max?: number;
+  integer?: boolean;
+  /** text, number and secret rows: an error message, or undefined when the input is acceptable. */
+  validate?(input: string): string | undefined;
+}
+
+export interface SettingsConfirmation {
+  title: string;
+  message: string;
 }
 
 export interface SettingsOwner {
@@ -23,8 +63,13 @@ export interface SettingsOwner {
   title: string;
   tabs: readonly SettingsTab[];
   rows(): SettingsRow[];
-  /** Applies a changed row immediately; the package owns persistence. */
-  set?(id: string, value: SettingsRowValue): void | Promise<void>;
+  /**
+   * Applies a changed row immediately; the package owns persistence. A returned string replaces
+   * the hub's confirmation line (for example "saved; applies after /reload").
+   */
+  set?(id: string, value: SettingsRowValue): void | string | Promise<void | string>;
+  /** Asked before `set`: a change that relaxes a protection returns the question to confirm. */
+  confirm?(id: string, value: SettingsRowValue): SettingsConfirmation | undefined;
   save?(): Promise<void>;
   apply?(): void;
   isCurrent?(): boolean;

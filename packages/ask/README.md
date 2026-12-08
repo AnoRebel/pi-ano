@@ -28,7 +28,7 @@ or `jsr:@anorebel/pi-ano-ask`.
 | Command | `/answer` | Turns the last assistant message's prose questions into a form (one side call to the chat model). |
 | Command | `/ask-panel` | Opens the first waiting question. |
 | Command | `/ask-settings` | Prints placement, legacy tool and notification settings. |
-| Settings tab | Ask | The same values as read-only rows. |
+| Settings tab | Ask | Placement (saved to `dialogs.json`), legacy tool and notify (saved to `ask.json`) apply when chosen; the legacy tool after `/reload`. Background and timeout are per call (read-only). |
 
 Keys in a form: `t` switches single/multi select, `Ctrl+L` answers later, Pi's paste key pastes
 files, images or text, `n` adds a note, `s` skips, `c` cancels with a reason.

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ask from "../src/index";
@@ -141,6 +141,45 @@ test("a broken config falls back to the defaults and says so", async () => {
   await fire("session_start");
   expect(registered).toEqual(["ask_user"]);
   expect(notices.join(" ")).toContain("legacyTool must be true or false");
+});
+
+test("the hub edits placement (dialogs.json), legacyTool and notify (ask.json)", async () => {
+  const { pi, fire } = fakeHost();
+  const registry = createOwnerRegistry();
+  pi.events.on(OWNER_REGISTER_EVENT, (request: any) => {
+    request.result = registry.register(request);
+  });
+  ask(pi);
+  await fire("session_start");
+  const owner = registry.list("session-1")[0]!;
+  const kinds = Object.fromEntries(owner.rows().map((row) => [row.id, row.kind]));
+  expect(kinds).toMatchObject({ "ask:placement": "choice", "ask:legacy": "toggle", "ask:notify": "choice", "ask:background": "readonly" });
+
+  owner.set!("ask:placement", "centered");
+  expect(JSON.parse(readFileSync(join(agentDir, "pi-ano", "dialogs.json"), "utf8")).perDialog.ask).toBe("centered");
+  expect(owner.rows().find((row) => row.id === "ask:placement")?.value).toBe("centered");
+
+  expect(owner.set!("ask:legacy", true)).toContain("/reload");
+  owner.set!("ask:notify", "off");
+  expect(JSON.parse(readFileSync(join(agentDir, "pi-ano", "ask.json"), "utf8"))).toEqual({ legacyTool: true, notify: "off" });
+  expect(owner.rows().find((row) => row.id === "ask:notify")?.value).toBe("off");
+  expect(() => owner.set!("ask:notify", "loud")).toThrow();
+  expect(owner.rows().find((row) => row.id === "ask:background")?.changeHint).toContain("per question");
+});
+
+test("a broken ask.json keeps its rows read-only and is not overwritten", async () => {
+  writeConfig({ legacyTool: "yes" });
+  const { pi, fire } = fakeHost();
+  const registry = createOwnerRegistry();
+  pi.events.on(OWNER_REGISTER_EVENT, (request: any) => {
+    request.result = registry.register(request);
+  });
+  ask(pi);
+  await fire("session_start");
+  const owner = registry.list("session-1")[0]!;
+  expect(owner.rows().find((row) => row.id === "ask:legacy")?.kind).toBe("readonly");
+  expect(() => owner.set!("ask:legacy", true)).toThrow(/invalid/);
+  expect(readFileSync(join(agentDir, "pi-ano", "ask.json"), "utf8")).toContain('"yes"');
 });
 
 test("/answer and /ask-panel are registered", () => {

@@ -1,4 +1,4 @@
-import type { SettingsRow, SettingsTab } from "@anorebel/pi-ano-shared";
+import type { SettingsRow, SettingsRowValue, SettingsTab } from "@anorebel/pi-ano-shared";
 import { SETTINGS_TABS } from "@anorebel/pi-ano-shared";
 
 export const HUB_TABS = SETTINGS_TABS;
@@ -7,7 +7,7 @@ export interface GeneralValues { quietStartup: boolean | 'header'; collapseChang
 export interface HubSnapshot { general: GeneralValues }
 export type HubDefaults = HubSnapshot;
 export type HubEdit = { tab:'general'; patch:Partial<GeneralValues> };
-export type RowValue = string | boolean;
+export type RowValue = SettingsRowValue;
 export type HubRow = SettingsRow;
 /** The subset of Pi's theme the hub renders with. */
 export interface ThemeLike {

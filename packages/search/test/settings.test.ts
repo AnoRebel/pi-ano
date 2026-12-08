@@ -93,6 +93,40 @@ test("provider rows toggle and save; key rows show only where a key comes from",
   expect(() => owner.set!("search:budget", true)).toThrow();
 });
 
+test("the hub edits provider order, keys (masked, like /search), models and limits", () => {
+  let config = { ...DEFAULT_SEARCH_CONFIG, keys: { brave: "old-secret" } };
+  const owner = createSearchOwner(() => config, (next) => (config = next), { GITHUB_TOKEN: "env-secret" });
+  const kinds = Object.fromEntries(owner.rows().map((row) => [row.id, row.kind]));
+  expect(kinds).toMatchObject({ "search:providers": "list", "search:key:brave": "secret", "search:ranking": "model", "search:budget": "number" });
+  expect(owner.rows().find((row) => row.id === "search:providers")?.ordered).toBe(true);
+
+  owner.set!("search:providers", ["exa", "duckduckgo"]);
+  expect(config.providers).toEqual(["exa", "duckduckgo"]);
+  expect(owner.set!("search:key:brave", "  new-secret  ")).toContain("saved (hidden)");
+  expect(config.keys?.brave).toBe("new-secret");
+  expect(JSON.stringify(owner.rows())).not.toContain("new-secret");
+  expect(owner.set!("search:key:github", "x")).toContain("environment variable still wins");
+  owner.set!("search:key:brave", "");
+  expect(config.keys?.brave).toBeUndefined();
+  owner.set!("search:ranking", "openai/small");
+  owner.set!("search:offtopic", "");
+  expect(config.rankingModel).toBe("openai/small");
+  expect(config.offTopicModel).toBeUndefined();
+  owner.set!("search:cache", 5);
+  owner.set!("search:budget", 4000);
+  expect(config.cacheTtlMs).toBe(300_000);
+  expect(config.maxInlineChars).toBe(4000);
+  expect(() => owner.set!("search:reader", 0)).toThrow();
+});
+
+test("without a writer (invalid search.json) every row is read-only and says why", () => {
+  const owner = createSearchOwner(() => DEFAULT_SEARCH_CONFIG, undefined, {});
+  for (const row of owner.rows()) {
+    expect(row.kind).toBe("readonly");
+    expect(row.changeHint).toContain("invalid");
+  }
+});
+
 test("the extension registers the search tool and a settings command", () => {
   const tools: any[] = [];
   const commands = new Map<string, any>();

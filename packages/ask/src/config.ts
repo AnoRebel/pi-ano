@@ -1,4 +1,4 @@
-import { loadConfig } from "@anorebel/pi-ano-shared";
+import { loadConfig, saveConfig } from "@anorebel/pi-ano-shared";
 
 export type AskNotify = "bell" | "osc9" | "osc777" | "off";
 
@@ -32,6 +32,10 @@ export function loadAskConfig(): { config: AskConfig; error?: string } {
   } catch (error) {
     return { config: { ...DEFAULT_ASK_CONFIG }, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+export function saveAskConfig(config: AskConfig): void {
+  saveConfig("ask", parseAskConfig(config));
 }
 
 /** Rings the terminal when a question starts waiting. Never throws. */

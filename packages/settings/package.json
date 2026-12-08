@@ -53,6 +53,10 @@
     "./owners": {
       "types": "./dist/owners/v2.d.ts",
       "import": "./dist/owners/v2.js"
+    },
+    "./editors": {
+      "types": "./dist/editors.d.ts",
+      "import": "./dist/editors.js"
     }
   }
 }

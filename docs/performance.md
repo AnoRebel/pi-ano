@@ -5,11 +5,13 @@ Render budget for the UI hot paths, and what pi-ano adds to the model context ([
 <!-- perf:start -->
 | Path | p95 (ms) |
 |---|---:|
-| `diff card, cold (parse + render 200)` | 2.674 |
+| `settings hub render(200), 60 rows` | 3.343 |
+| `settings hub, 300-model picker render(200)` | 4.862 |
+| `diff card, cold (parse + render 200)` | 2.033 |
 | `diff card, cached render(200)` | 0.001 |
-| `read groups, 3000 labels` | 2.229 |
-| `panels.render(40)` | 0.815 |
-| `pane.render(200)` | 1.844 |
+| `read groups, 3000 labels` | 1.38 |
+| `panels.render(40)` | 0.365 |
+| `pane.render(200)` | 0.82 |
 
 Fixture: a 400-line edit diff (split view at 200 columns), 3000 grouped reads, 9 panels expanded, 200×50 terminal, 200 samples.
 <!-- perf:end -->
