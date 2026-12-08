@@ -279,10 +279,14 @@ function setup(pi: ExtensionAPI, options: AutomodeOptions): void {
   pi.on("session_start", async (_event, ctx) => {
     sessionCtx = ctx;
     lifetime = new AbortController();
+    // warnings from the load at startup (e.g. a one-time config cleanup) are shown with this session's
+    const earlier = loaded.warnings;
     loaded = safeLoad();
+    loaded.warnings = [...earlier, ...loaded.warnings];
     config = loaded.config;
     if (loaded.error) ctx.ui.notify(`Automode config is invalid, using strict mode until it is fixed: ${loaded.error}`, "error");
     for (const warning of loaded.warnings) ctx.ui.notify(`Automode: ${warning}`, "warning");
+    loaded.warnings = [];
     state = { grants: new Set(), allowAll: false };
     budget = createReviewBudget();
     try {

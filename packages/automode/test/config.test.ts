@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_GATE_CONFIG, loadGateConfig, parseGateConfig, saveGateConfig } from "../src/config";
@@ -93,4 +93,18 @@ test("rememberScope is retired: an old config still loads, with a warning, and t
   const quiet: string[] = [];
   parseGateConfig({ enabled: true }, (message) => quiet.push(message));
   expect(quiet).toEqual([]);
+});
+
+test("a stored rememberScope is removed from the file once, keeping the other fields", () => {
+  const path = join(dir, "pi-ano", "automode.json");
+  mkdirSync(join(dir, "pi-ano"), { recursive: true });
+  writeFileSync(path, JSON.stringify({ enabled: true, mode: "strict", rememberScope: "project", custom: 1 }));
+  const first: string[] = [];
+  expect(loadGateConfig((message) => first.push(message))).toMatchObject({ enabled: true, mode: "strict" });
+  expect(first.join(" ")).toContain("Removed the retired rememberScope");
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ enabled: true, mode: "strict", custom: 1 });
+  expect(JSON.parse(readFileSync(`${path}.bak`, "utf8"))).toHaveProperty("rememberScope", "project");
+  const second: string[] = [];
+  loadGateConfig((message) => second.push(message));
+  expect(second).toEqual([]);
 });

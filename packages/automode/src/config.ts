@@ -96,7 +96,22 @@ export function parseGateConfig(raw: unknown, warn?: (message: string) => void):
 }
 
 export function loadGateConfig(warn?: (message: string) => void): GateConfig {
-  return loadConfig("automode", (raw) => parseGateConfig(raw, warn));
+  let retired: Record<string, unknown> | undefined;
+  const config = loadConfig("automode", (raw) => {
+    if (raw && typeof raw === "object" && !Array.isArray(raw) && "rememberScope" in raw) retired = raw as Record<string, unknown>;
+    return parseGateConfig(raw, retired ? undefined : warn);
+  });
+  // drop the retired key once, keeping every other field as written, so the warning doesn't repeat
+  if (retired) {
+    const { rememberScope: _dropped, ...rest } = retired;
+    try {
+      saveConfig("automode", rest);
+      warn?.("Removed the retired rememberScope from automode.json (backup: automode.json.bak). Remembered approvals last for the session; add an allow rule to keep one.");
+    } catch {
+      warn?.("rememberScope is no longer supported and is ignored: remembered permissions last for the session only; add an allow rule to keep one");
+    }
+  }
+  return config;
 }
 
 export function saveGateConfig(config: GateConfig): void {

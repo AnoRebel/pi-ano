@@ -19,16 +19,19 @@ pi-bolt doctor
 PI_CODING_AGENT_DIR=<temp-dir> pi-bolt compile --list
 ```
 
-`compile --list` discovered 13 extension entries from the packages (settings, ask, automode,
-search, ui, misc ×2, clipboard, diff-review, prompt-stash, panels ×3). Known limitations:
+`compile --list` discovers 14 extension entries (ask, automode, clipboard, diff-review, misc ×2,
+panels ×3, prompt-stash, search, settings, subagents, ui). Checked with v0.2.0 plus the subagents
+update:
 
+- A full `pi-bolt compile --out <dir>` builds Pi-Bolt 1.4.0 with all 14 compiled in (about 3 min,
+  including the one-time runtime and kit download).
+- Loaded from files in a TUI session, every package starts without extension issues;
+  `/subagents doctor` reports Pi 1.7.0 with the six built-in agents and two workflows, and the
+  fleet view opens.
+- Tool cards need Pi 1.8's `registerToolRenderer`: on Pi-Bolt (Pi 1.7) the UI keeps Pi's own cards.
 - `pringled` is passed over by `pi-bolt compile` because two `cose-base` copies resolve to
   different folders; it still loads at runtime.
-- A full `pi-bolt compile` build now succeeds for the packages (except `pringled`, excluded) and
-  the compiled executable renders the sidebar. Startup timings on the compiled, JIT-off build:
-  createAgentSessionRuntime 711 ms, extension factories TOTAL 562 ms, total 720 ms.
-- Pi-Bolt reports Pi 1.7.0, below the installed Pi 1.8.0; the packages target the 1.7 floor
-  and no 1.8-only API is used without a probe.
+- Pi-Bolt reports Pi 1.7.0; the packages target the 1.7 floor and probe for anything newer.
 
 ## Live UI (fallback)
 
