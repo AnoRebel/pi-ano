@@ -4,7 +4,15 @@ Each file here is a pending release note. Add one with `bunx changeset` for any 
 
 ## Release from GitHub
 
-**Actions → Release → Run workflow**, on `main`. It applies the changesets, runs `bun run ci`, packs, commits, tags `v<version>`, publishes to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token stored), optionally publishes to JSR, and creates a GitHub release. It starts as a dry run; untick it to release. npm releases are [staged](https://docs.npmjs.com/staged-publishing) by default: approve them on npmjs.com (**Staged Packages**, with 2FA). With no changesets, the current version is released once if it has no tag yet (the first release).
+`main` only takes pull requests, so the version bump happens on a branch first:
+
+```sh
+bun run release:version        # applies the changesets, bumps all thirteen packages
+git switch -c release/v<version> && git commit -am "chore(release): v<version>"
+gh pr create --fill && gh pr merge --squash   # admins can push straight to main instead
+```
+
+Then **Actions → Release → Run workflow** on `main`. It refuses to run while changesets are pending or when the version is already tagged. It runs `bun run ci`, packs, tags `v<version>`, publishes to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token stored), optionally publishes to JSR, and creates a GitHub release. It starts as a dry run; untick it to release. npm releases are [staged](https://docs.npmjs.com/staged-publishing) by default: approve them on npmjs.com (**Staged Packages**, with 2FA).
 
 ## One-time setup
 

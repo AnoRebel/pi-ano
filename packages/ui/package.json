@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano-ui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Sidebar pane, panels, status row, transcript and dialog host for Pi Coding Agent",
   "license": "MIT",
   "author": "Ano Rebel",

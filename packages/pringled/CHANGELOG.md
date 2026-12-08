@@ -1,0 +1,9 @@
+# @anorebel/pi-ano-pringled
+
+## 0.1.1
+
+### Patch Changes
+
+- 7138fa2: The hub's Helpers tab works: pringled registers it as a settings owner. Removed hub tabs and handoffs nothing provides (`/ui settings`, `/atelier`, `/permissions`, `/remote`, the empty UI and Subagents tabs) and the Atelier-era owner adapters, the hub's unused appearance and helpers drafts, row reordering, and the unused display types in shared.
+- Updated dependencies [7138fa2]
+  - @anorebel/pi-ano-settings@0.1.1
