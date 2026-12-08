@@ -22,8 +22,8 @@ export interface SettingsHubViewOptions {
 type Item = HubRow & { action?: HubAction | 'details' };
 type Line = { item: Item } | { group: string };
 type Hit = HubRect & ({ kind: 'row'; item: Item; direction?: -1 | 1 } | { kind: 'tab'; tab: HubTab } | { kind: 'section'; group: string } | { kind: 'search' });
-const labels: Record<HubTab, string> = { general: 'General', appearance: 'Appearance', ui: 'UI', ask: 'Ask', search: 'Search', automode: 'Automode', subagents: 'Subagents', mcp: 'MCP', jobs: 'Jobs', models: 'Models', tools: 'Tools & safety', helpers: 'Helpers' };
-const icons: Record<HubTab, string> = { general: '⚙', appearance: '◈', ui: '▤', ask: '?', search: '⌕', automode: '⚿', subagents: '⧉', mcp: '⇄', jobs: '▦', models: '◇', tools: '⚒', helpers: '✧' };
+const labels: Record<HubTab, string> = { general: 'General', appearance: 'Appearance', ask: 'Ask', search: 'Search', automode: 'Automode', mcp: 'MCP', jobs: 'Jobs', models: 'Models', tools: 'Tools & safety', helpers: 'Helpers' };
+const icons: Record<HubTab, string> = { general: '⚙', appearance: '◈', ask: '?', search: '⌕', automode: '⚿', mcp: '⇄', jobs: '▦', models: '◇', tools: '⚒', helpers: '✧' };
 const fit = (text: string, width: number): string => {
   const clipped = truncateToWidth(text, Math.max(0, width), '');
   return clipped + ' '.repeat(Math.max(0, width - visibleWidth(clipped)));

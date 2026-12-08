@@ -26,11 +26,6 @@ export interface AppearancePreview {
   save(): Promise<AppearanceSnapshot>;
   discard(): void;
 }
-export interface AtelierSettingsOwner { isCurrent(): boolean; read(): AppearanceSnapshot; defaults(): AppearanceValues; beginPreview(): AppearancePreview }
-export interface HelperSettingsOwner { isCurrent(): boolean; read(): HelperFlags; apply(flags: HelperFlags): void }
-export const ATELIER_SETTINGS_EVENT = 'local-settings-hub:atelier:v1';
-export const HELPER_SETTINGS_EVENT = 'local-settings-hub:helpers:v1';
-export interface OwnerQuery<T> { version:1; sessionId:string; result?:T }
 export type RowValue = string | boolean;
 export type HubRow = SettingsRow;
 /** The subset of Pi's theme the hub renders with. */

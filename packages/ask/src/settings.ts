@@ -15,7 +15,7 @@ export function createAskOwner(): SettingsOwner {
         scope: "Owner",
         kind: "readonly",
         value: dialogPlacement("ask"),
-        help: "Where question forms open. Change it in /ui settings or ~/.pi/agent/pi-ano/dialogs.json.",
+        help: "Where question forms open. Change it in ~/.pi/agent/pi-ano/dialogs.json.",
       },
       {
         id: "ask:background",

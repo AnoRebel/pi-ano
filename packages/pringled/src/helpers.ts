@@ -1,7 +1,7 @@
 import { normalizeContext } from '@earendil-works/pi-ai';
 import { convertToLlm, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { stripTerminalSequences, truncateToWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui';
-import { HELPER_SETTINGS_EVENT, type HelperSettingsOwner } from '@anorebel/pi-ano-settings/contracts';
+import { registerOwner, type RegisteredOwner } from '@anorebel/pi-ano-settings/owners';
 
 // Prompts follow Pringled's MIT-licensed helpers; policy/UI are local to this setup.
 const PROMPTS = {
@@ -20,16 +20,11 @@ export default function helpers(pi: ExtensionAPI): void {
   let lastRequest: Parameters<typeof convertToLlm>[0] = [], reply: any, toolCount = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let current: ExtensionContext | undefined;
-  let settingsOwner: HelperSettingsOwner | undefined;
+  let settingsOwner: RegisteredOwner | undefined;
   const setAutomatic = (name: Helper, value: boolean): void => {
     if (value) enabled.add(name);
     else { enabled.delete(name); requests.get(name)?.abort(); if (name === 'recap') clearTimeout(timer); }
   };
-  pi.events.on(HELPER_SETTINGS_EVENT, (query: any) => {
-    if (!query || typeof query !== 'object' || Array.isArray(query) || query.version !== 1 || query.result !== undefined ||
-        query.sessionId !== current?.sessionManager.getSessionId() || !settingsOwner?.isCurrent()) return;
-    query.result = settingsOwner;
-  });
   const key = (name: Helper) => `pringled-${name}`;
   const blocked = () => {
     const query = { active: false }; pi.events.emit('local-permissions:prompt-state', query);
@@ -128,20 +123,20 @@ export default function helpers(pi: ExtensionAPI): void {
   pi.on('session_tree', async (_event, ctx) => { clear(ctx); lastRequest = []; reply = undefined; userWork = false; });
   pi.on('session_start', async (_event, ctx) => {
     clear(ctx); current = ctx; alive = true; enabled.clear(); leases.clear(); lastRequest = []; reply = undefined; userWork = false;
-    const sessionId = ctx.sessionManager.getSessionId();
-    const requireOwner = (): void => { if (!owner.isCurrent()) throw new Error('Helper settings owner is no longer active'); };
-    // Request cancellation (including the hub's UI lease) must not retire this capability.
-    const owner: HelperSettingsOwner = {
-      isCurrent: () => alive && current === ctx && ctx.mode === 'tui' && settingsOwner === owner && ctx.sessionManager.getSessionId() === sessionId,
-      read() { requireOwner(); return { recap: enabled.has('recap'), 'heads-up': enabled.has('heads-up'), next: enabled.has('next') }; },
-      apply(flags) {
-        requireOwner();
-        if (!flags || typeof flags !== 'object' || Array.isArray(flags) || Object.keys(flags).length !== names.length ||
-            !Object.keys(flags).every(isHelper) || !names.every(name => typeof flags[name] === 'boolean')) throw new Error('Invalid helper settings');
-        for (const name of names) setAutomatic(name, flags[name]);
-      },
-    };
-    settingsOwner = owner;
+    settingsOwner?.dispose();
+    try {
+      // The hub's Helpers tab; flags stay session-only and shared with /helpers.
+      settingsOwner = registerOwner(pi, ctx.sessionManager.getSessionId(), {
+        id: 'helpers', title: 'Helpers', tabs: ['helpers'],
+        rows: () => names.map(name => ({ id: `helpers:${name}`, label: `Automatic ${name}`, group: 'Session opt-ins', scope: 'Session' as const, kind: 'toggle' as const,
+          value: enabled.has(name), help: 'Automatic helpers use extra current-model requests. Manual by default; resets on reload or session replacement.' })),
+        set(id, value) {
+          const name = id.slice('helpers:'.length);
+          if (!id.startsWith('helpers:') || !isHelper(name) || typeof value !== 'boolean') throw new Error('Invalid helper setting');
+          setAutomatic(name, value);
+        },
+      });
+    } catch { settingsOwner = undefined; /* the settings hub is optional */ }
   });
-  pi.on('session_shutdown', async (_event, ctx) => { alive = false; settingsOwner = undefined; clear(ctx); current = undefined; leases.clear(); });
+  pi.on('session_shutdown', async (_event, ctx) => { alive = false; settingsOwner?.dispose(); settingsOwner = undefined; clear(ctx); current = undefined; leases.clear(); });
 }

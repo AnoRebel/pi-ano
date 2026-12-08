@@ -1,5 +1,12 @@
 import { test, expect } from 'bun:test';
 import { agentDir, loadLocal, runtimeNodeModules, tui } from './preload.ts';
+// Drafted, reorderable rows: the view supports them even though no owner currently supplies any.
+const draftRows = (values: any) => [
+  { id: 'density', label: 'Density', group: 'Display', scope: 'User', kind: 'choice', value: values.density,
+    choices: [{ label: 'Comfortable', value: 'comfortable' }, { label: 'Compact', value: 'compact' }], help: 'Preview only until Save.' },
+  ...values.segmentLayout.map((entry: any) => ({ id: `segment:${entry.id}`, label: `Footer · ${entry.id}`, group: 'Footer', scope: 'User', kind: 'toggle', value: entry.visible, reorder: 'segment', help: 'Footer segment.' })),
+  ...values.sidebarPanelLayout.map((entry: any) => ({ id: `panel:${entry.id}`, label: `Panel · ${entry.id}`, group: 'Sidebar panels', scope: 'User', kind: 'toggle', value: entry.visible, reorder: 'panel', help: 'Sidebar panel.' })),
+];
 async function fixture() {
   const { createSettingsHubView }: any = await loadLocal.import(`../packages/settings/src/view.ts`);
   const { createHubState }: any = await loadLocal.import(`../packages/settings/src/state.ts`);
@@ -9,7 +16,7 @@ async function fixture() {
   const state = createHubState(initial, initial), actions: string[] = [];
   const viewport = { width: 80, height: 24 }; let saving = false;
   const view = createSettingsHubView({ state, getViewport: () => viewport, getTheme: () => ({ fg: (_c: string,s: string) => s, bold: (s: string) => s }),
-    getRows: (tab: any) => buildHubRows({ tab, snapshot: state.read(), commands: [], appearance: { available: true, values: initial.appearance, stored: {}, panels: [], provenance: { preset: 'product', density: 'product', visibility: {} }, sidebar: { presentation: 'shown' } } }),
+    getRows: (tab: any) => tab === 'appearance' ? draftRows(state.read().appearance) : buildHubRows({ tab, snapshot: state.read(), commands: [] }),
     requestRender() {}, isSaving: () => saving,
     onAction: (action: string) => { actions.push(action); if (action === 'undo') state.undo(state.tab); if (action === 'defaults') state.restoreDefaults(state.tab); },
     onChange: (row: any, value: any) => state.change({ tab: state.tab, patch: { [row.id]: value } }),

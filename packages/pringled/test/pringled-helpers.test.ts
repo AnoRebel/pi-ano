@@ -5,6 +5,8 @@ async function fixture() {
   const handlers = new Map<string, Function[]>(), commands = new Map<string, any>(), widgets = new Map<string, any>();
   const requests: any[] = [], notices: string[] = []; let draft = '', leaf = 'a', approval = false;
   const events = sdk.createEventBus(); events.on('local-permissions:prompt-state', (q: any) => { q.active = approval; });
+  const { createOwnerRegistry, OWNER_REGISTER_EVENT }: any = await loadLocal.import(`../packages/settings/src/owners/v2.ts`);
+  const registry = createOwnerRegistry(); events.on(OWNER_REGISTER_EVENT, (request: any) => { request.result = registry.register(request); });
   const pi: any = { events, on: (n: string, f: Function) => handlers.set(n, [...handlers.get(n) ?? [], f]),
     registerCommand: (n: string, v: any) => commands.set(n, v), getThinkingLevel: () => 'off',
     registerShortcut() { throw Error('No new shortcuts'); }, registerTool() { throw Error('No new tools'); } };
@@ -26,7 +28,7 @@ async function fixture() {
   const command = (n: string, args = '') => commands.get(n).handler(args, ctx);
   const settle = async () => { await emit('before_agent_start', { messageType: 'user' }); await emit('agent_start'); await emit('agent_end', { messages: [...Array(3).fill({ role: 'toolResult' }), reply] }); await emit('agent_settled'); };
   const answer = async (text: string, index = requests.length - 1) => { requests[index].resolve({ stopReason: 'stop', content: [{ type: 'text', text }] }); for (let i=0;i<8;i++) await Promise.resolve(); };
-  return { emit, command, settle, requests, widgets, answer, notices, events,
+  return { emit, command, settle, requests, widgets, answer, notices, events, registry,
     draft: (v?: string) => v === undefined ? draft : (draft = v), leaf: (v: string) => { leaf = v; }, approval: (v: boolean) => { approval = v; } };
 }
 
@@ -86,43 +88,34 @@ test('Pringled helpers skip default/background completion and active UI leases',
   } finally { await f.emit('session_shutdown'); }
 });
 
-test('settings hub owners helper bridge stays live across request cancellation and shares manual command flags', async () => {
+test('helpers register a settings owner so the hub shows a Helpers tab sharing the manual command flags', async () => {
   const f = await fixture();
-  const query = (extra: any = {}) => { const data: any = { version: 1, sessionId: 's', ...extra }; f.events.emit('local-settings-hub:helpers:v1', data); return data.result; };
+  const { availableHubTabs }: any = await loadLocal.import(`../packages/settings/src/owners/v2.ts`);
+  const owner = () => f.registry.list('s').find((entry: any) => entry.id === 'helpers');
+  const values = () => Object.fromEntries(owner().rows().map((row: any) => [row.id, row.value]));
   try {
-    const owner = query(); expect(owner).toBeDefined();
-    const { discoverSettingsOwners }: any = await loadLocal.import(`../packages/settings/src/providers.ts`);
-    expect(discoverSettingsOwners(f.events, 's').helpers).toBe(owner);
-    expect(discoverSettingsOwners(f.events, 'foreign').helpers).toBeUndefined();
-    expect(owner.read()).toEqual({ recap: false, 'heads-up': false, next: false });
+    expect(availableHubTabs(f.registry, 's')).toContain('helpers');
+    expect(owner().rows().every((row: any) => row.kind === 'toggle' && row.scope === 'Session')).toBe(true);
+    expect(values()).toEqual({ 'helpers:recap': false, 'helpers:heads-up': false, 'helpers:next': false });
     f.events.emit('local-permissions:ui-lease', { id: 'settings-hub', active: true });
-    expect(owner.isCurrent()).toBe(true);
-    owner.apply({ recap: true, 'heads-up': false, next: true });
+    owner().set('helpers:recap', true); owner().set('helpers:next', true);
     await f.command('helpers', 'heads-up on');
-    expect(owner.read()).toEqual({ recap: true, 'heads-up': true, next: true });
+    expect(values()).toEqual({ 'helpers:recap': true, 'helpers:heads-up': true, 'helpers:next': true });
     await f.command('helpers'); expect(f.notices.at(-1)).toContain('next automatic'); expect(f.requests).toHaveLength(0);
-    const before = owner.read();
-    for (const invalid of [{ next: true }, { recap: true, 'heads-up': false, next: 'yes' }, { ...before, unknown: true }]) {
-      expect(() => owner.apply(invalid)).toThrow(); expect(owner.read()).toEqual(before);
-    }
-    expect(query({ version: 2 })).toBeUndefined(); expect(query({ sessionId: 'other' })).toBeUndefined();
-    const malformed: any = []; malformed.version = 1; malformed.sessionId = 's';
-    f.events.emit('local-settings-hub:helpers:v1', malformed); expect(malformed.result).toBeUndefined();
-    const sentinel = {}; expect(query({ result: sentinel })).toBe(sentinel);
-    await f.emit('session_start'); expect(owner.isCurrent()).toBe(false);
-    expect(() => owner.apply(before)).toThrow(); expect(query().read()).toEqual({ recap: false, 'heads-up': false, next: false });
-    await f.emit('session_shutdown'); expect(query()).toBeUndefined();
+    for (const [id, value] of [['helpers:unknown', true], ['helpers:next', 'yes']] as const) expect(() => owner().set(id, value)).toThrow();
+    await f.emit('session_start'); expect(f.registry.list('s').filter((entry: any) => entry.id === 'helpers')).toHaveLength(1);
+    expect(values()).toEqual({ 'helpers:recap': false, 'helpers:heads-up': false, 'helpers:next': false });
+    await f.emit('session_shutdown'); expect(owner()).toBeUndefined();
   } finally { await f.emit('session_shutdown'); }
 });
 
 test('settings hub owners helper off cancels optional work without scheduling new provider requests', async () => {
   const f = await fixture();
   try {
-    const data: any = { version: 1, sessionId: 's' }; f.events.emit('local-settings-hub:helpers:v1', data);
-    expect(data.result).toBeDefined();
-    data.result.apply({ recap: false, 'heads-up': false, next: true });
+    const owner = f.registry.list('s').find((entry: any) => entry.id === 'helpers');
+    owner.set('helpers:next', true);
     expect(f.requests).toHaveLength(0); await f.settle(); expect(f.requests).toHaveLength(1);
-    data.result.apply({ recap: false, 'heads-up': false, next: false });
+    owner.set('helpers:next', false);
     expect(f.requests[0].opts.signal.aborted).toBe(true);
     await f.answer('late optional suggestion'); expect(f.widgets.get('pringled-next')).toBeUndefined();
     await f.command('helpers'); expect(f.notices.at(-1)).toContain('next manual'); expect(f.requests).toHaveLength(1);

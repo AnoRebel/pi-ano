@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { HubRow } from "../src/contracts";
 import { availableHubTabs, createOwnerRegistry, OWNER_REGISTER_EVENT, registerOwner, type SettingsOwner } from "../src/owners/v2";
-import { ATELIER_SETTINGS_EVENT } from "../src/contracts";
-import { discoverSettingsOwners } from "../src/providers";
 
 const row = (id: string): HubRow => ({ id, label: id, group: "Test", scope: "User", kind: "toggle", value: false, help: "" });
 
@@ -100,30 +98,6 @@ describe("event registration", () => {
   test("registerOwner fails loudly when no registry is listening", () => {
     const { events } = fakeBus();
     expect(() => registerOwner({ events } as any, "session-1", owner("ui"))).toThrow(/settings/);
-  });
-});
-
-describe("legacy coexistence", () => {
-  test("legacy appearance/helpers owners and v2 owners coexist on one bus", () => {
-    const { events } = fakeBus();
-    const registry = createOwnerRegistry();
-    events.on(OWNER_REGISTER_EVENT, (request: any) => {
-      request.result = registry.register(request);
-    });
-    const legacyAppearance = {
-      isCurrent: () => true,
-      read: () => ({}),
-      defaults: () => ({}),
-      beginPreview: () => ({ isCurrent: () => true, update() {}, save: async () => ({}), discard() {} }),
-    };
-    events.on(ATELIER_SETTINGS_EVENT, (query: any) => {
-      query.result = legacyAppearance;
-    });
-
-    registerOwner({ events } as any, "s", owner("ui"));
-    const discovered = discoverSettingsOwners(events as any, "s");
-    expect(discovered.appearance).toBe(legacyAppearance);
-    expect(registry.list("s").map((entry) => entry.id)).toEqual(["ui"]);
   });
 });
 

@@ -74,8 +74,8 @@ test('OMP headings do not steal focus and keyboard reveals settings after wheel 
 test('OMP owner row groups and labels match the approved preview without changing handoff commands', async () => {
   const { buildHubRows }: any = await loadLocal.import(`../packages/settings/src/providers.ts`);
   const snapshot = { general: { quietStartup: false, collapseChangelog: true }, appearance: null, helpers: null };
-  const appearance = buildHubRows({ tab: 'appearance', snapshot, commands: [] });
-  expect(appearance.find((row: any) => row.id === 'command:/settings')).toMatchObject({ label: 'Theme', group: 'Owner settings', command: '/settings' });
+  const general = buildHubRows({ tab: 'general', snapshot, commands: [] });
+  expect(general.find((row: any) => row.id === 'command:/settings')).toMatchObject({ label: 'Other core settings', group: 'Owner settings', command: '/settings' });
   const models = buildHubRows({ tab: 'models', snapshot, commands: [] });
   expect(models.find((row: any) => row.id === 'credentials').group).toBe('Authentication');
   expect(models.find((row: any) => row.id === 'command:/login')).toMatchObject({ group: 'Authentication', command: '/login' });

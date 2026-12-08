@@ -12,7 +12,8 @@ Two tools share one form and one queue.
 ## Placement
 
 Forms open inline above the composer by default. `~/.pi/agent/pi-ano/dialogs.json` sets the
-default and per-dialog overrides; `/ui settings` is the supported editor.
+default and per-dialog overrides; edit the file directly. The settings hub's Appearance tab shows
+the current placement.
 
 ```json
 { "default": "inline", "perDialog": { "ask": "inline" } }

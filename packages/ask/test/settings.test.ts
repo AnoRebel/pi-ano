@@ -48,6 +48,9 @@ test("the ask owner contributes placement, background and timeout rows", () => {
   expect(owner.tabs).toEqual(["ask"]);
   expect(owner.rows().map((row) => row.id)).toEqual(["ask:placement", "ask:background", "ask:timeout"]);
   expect(owner.rows()[0]?.value).toBe("inline");
+  // No command edits dialog placement; point at the file that does.
+  expect(owner.rows()[0]?.help).not.toContain("/ui settings");
+  expect(owner.rows()[0]?.help).toContain("dialogs.json");
 });
 
 test("session_start registers the owner and announces duplicates", async () => {

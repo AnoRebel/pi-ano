@@ -1,17 +1,16 @@
 import { getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { Editor, SelectList, stripTerminalSequences, truncateToWidth, type Component, type Focusable } from '@earendil-works/pi-tui';
-import { applyDisplayTemplate, derivePresetIdentity } from '@anorebel/pi-ano-shared';
 import { getDisplaySettingsViewportHeight } from './layout.js';
 import { mountDialog } from '@anorebel/pi-ano-ui';
 import { dialogPlacement } from '@anorebel/pi-ano-shared';
-import { createGeneralBackend, discoverSettingsOwners, buildHubRows, resolveHubHandoff } from './providers.js';
+import { createGeneralBackend, buildHubRows, resolveHubHandoff } from './providers.js';
 import { createModelsOwner, createToolsOwner } from './owners/native.js';
 import { createMcpOwner } from './owners/mcp.js';
 import { createJobsOwner } from './owners/jobs.js';
 import { availableHubTabs, createOwnerRegistry, registerOwner, OWNER_REGISTER_EVENT } from './owners/v2.js';
 import { createHubState } from './state.js';
 import { createSettingsHubView, type HubAction } from './view.js';
-import type { AppearancePreview, HubRow, EditableTab, HubEdit, HubTab } from './contracts.js';
+import type { EditableTab, HubEdit, HubTab } from './contracts.js';
 
 const safeError = (error: unknown): string => error instanceof SyntaxError ? 'Invalid settings JSON; fix the file before saving.'
   : stripTerminalSequences(error instanceof Error ? error.message : 'Settings operation failed').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').slice(0, 240);
@@ -73,46 +72,34 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
       // Metadata appends advance the leaf too; only actual tree/session lifecycle events retire preferences.
       const current = (): boolean => generation === token && ctx.sessionManager.getSessionId() === sessionId;
       const id = `settings-hub:${crypto.randomUUID()}`;
-      let closed = false, leased = false, done: (() => void) | undefined, preview: AppearancePreview | undefined, handoff: string | undefined;
+      let closed = false, leased = false, done: (() => void) | undefined, handoff: string | undefined;
       let settle!: () => void; const settlement = new Promise<void>(resolve => { settle = resolve; });
       const saving = new Set<EditableTab>();
       const complete = (command?: string): void => {
         if (closed) return; closed = true; handoff = command;
-        try { preview?.discard(); } finally {
-          preview = undefined;
-          if (leased) { leased = false; pi.events.emit('local-permissions:ui-lease', { id, active: false }); }
-          if (active === run) active = undefined;
-          try { done?.(); } catch { handoff = undefined; /* Never prepare a command over a host that failed to close. */ }
-          settle();
-        }
+        if (leased) { leased = false; pi.events.emit('local-permissions:ui-lease', { id, active: false }); }
+        if (active === run) active = undefined;
+        try { done?.(); } catch { handoff = undefined; /* Never prepare a command over a host that failed to close. */ }
+        settle();
       };
       const run = { id, sessionId, cancel: () => complete() }; active = run;
       try {
         const general = dependencies.createGeneral?.(ctx) ?? createGeneralBackend(SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted: ctx.isProjectTrusted() }));
-        const owners = discoverSettingsOwners(pi.events, sessionId);
         const nativeTabs: HubTab[] = ['general', 'models', 'tools'];
         const tabs = availableHubTabs(registry, sessionId);
-        let appearance = owners.appearance?.read();
-        const initial = { general: general.read().values, appearance: appearance?.values ?? null, helpers: owners.helpers?.read() ?? null };
-        const state = createHubState(initial, { general: general.read().defaults, appearance: owners.appearance?.defaults() ?? null, helpers: initial.helpers ? { recap: false, 'heads-up': false, next: false } : null }, tabs);
+        // Only General is drafted here; every owner tab applies its rows through the owner's set().
+        const state = createHubState({ general: general.read().values, appearance: null, helpers: null }, { general: general.read().defaults, appearance: null, helpers: null }, tabs);
         let confirmation: SelectList | undefined, confirmationRows = 2, notice = '', requestRender = (): void => {};
         const live = (): boolean => !closed && active === run && current();
-        const refresh = (): void => { appearance = owners.appearance?.isCurrent() ? owners.appearance.read() : undefined; };
-        const appearancePreview = (): AppearancePreview => {
-          if (!owners.appearance?.isCurrent()) throw new Error('Atelier settings owner is unavailable');
-          if (!preview?.isCurrent()) preview = owners.appearance.beginPreview();
-          return preview;
-        };
         const rows = (tab = state.tab) => {
           const ownerRows = registry.rows(sessionId, tab);
           if (!nativeTabs.includes(tab)) return ownerRows;
           if ((tab === 'models' || tab === 'tools') && ownerRows.length > 0) return ownerRows;
-          return buildHubRows({ tab, snapshot: state.read(), appearance, commands: pi.getCommands(), general: general.read(), ownerRows,
+          return buildHubRows({ tab, snapshot: state.read(), commands: pi.getCommands(), general: general.read(), ownerRows,
             model: ctx.model ? { id: ctx.model.id, provider: ctx.model.provider, thinkingLevel: pi.getThinkingLevel() } : undefined });
         };
         const applyEdit = (edit: HubEdit): void => {
-          if (edit.tab === 'appearance') appearancePreview().update(edit.patch);
-          state.change(edit); refresh(); notice = ''; requestRender();
+          state.change(edit); notice = ''; requestRender();
         };
         const close = (command?: string): void => {
           if (saving.size) { notice = 'Wait for the current save before closing.'; requestRender(); return; }
@@ -135,23 +122,16 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
               close(allowed); return;
             }
             const tab = state.tab;
-            if (tab !== 'general' && tab !== 'appearance' && tab !== 'helpers' || saving.has(tab)) return;
-            if (action === 'undo') {
-              if (tab === 'appearance') { preview?.discard(); preview = undefined; refresh(); state.markApplied(tab, appearance?.values ?? null); }
-              else if (tab === 'helpers') state.markApplied(tab, owners.helpers?.read() ?? null);
-              else state.markApplied(tab, general.read().values);
-            } else if (action === 'defaults') {
-              if (tab === 'appearance') appearancePreview().update(owners.appearance!.defaults());
-              state.restoreDefaults(tab); refresh();
-            } else if (action === 'save') {
+            if (tab !== 'general' || saving.has(tab)) return;
+            if (action === 'undo') state.markApplied(tab, general.read().values);
+            else if (action === 'defaults') state.restoreDefaults(tab);
+            else if (action === 'save') {
               saving.add(tab); requestRender();
               try {
-                if (tab === 'general') { const saved = await general.save(state.read().general); if (live()) state.markApplied(tab, saved.values); }
-                else if (tab === 'appearance') { const saved = await appearancePreview().save(); preview = undefined; if (live()) { appearance = saved; state.markApplied(tab, saved.values); } }
-                else { if (!owners.helpers?.isCurrent()) throw new Error('Helper settings owner is unavailable'); owners.helpers.apply(state.read().helpers!); if (live()) state.markApplied(tab, owners.helpers.read()); }
-                if (live()) notice = tab === 'helpers' ? 'Applied to this session; resets on reload.' : 'User defaults saved; higher-priority overrides remain unchanged.';
+                const saved = await general.save(state.read().general); if (live()) state.markApplied(tab, saved.values);
+                if (live()) notice = 'User defaults saved; higher-priority overrides remain unchanged.';
               } catch (error) {
-                if (live() && tab === 'general') {
+                if (live()) {
                   const draft = state.read().general;
                   state.markApplied(tab, general.read().values);
                   state.change({ tab, patch: draft });
@@ -186,40 +166,14 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
                   if (!owner.set) { notice = `${owner.title} rows are read-only; change them with its command.`; requestRender(); return; }
                   void Promise.resolve(owner.set(actual.id, value)).then(() => {
                     if (!live()) return;
-                    refresh(); notice = `${actual.label} saved`; requestRender();
+                    notice = `${actual.label} saved`; requestRender();
                   }).catch((error: unknown) => { if (live()) { notice = safeError(error); requestRender(); } });
                   return;
                 }
                 if (state.tab === 'general') applyEdit({ tab: 'general', patch: { [row.id]: value } });
-                else if (state.tab === 'helpers') applyEdit({ tab: 'helpers', patch: { [row.id.slice(7)]: value } });
-                else if (state.tab === 'appearance') {
-                  const draft = state.read().appearance!;
-                  if (row.id === 'preset') applyEdit({ tab: 'appearance', patch: applyDisplayTemplate(value as Parameters<typeof applyDisplayTemplate>[0]) });
-                  else if (row.id.startsWith('segment:')) {
-                    const segmentLayout = draft.segmentLayout.map(entry => entry.id === row.id.slice(8) ? { ...entry, visible: value === true } : entry);
-                    applyEdit({ tab: 'appearance', patch: { segmentLayout, preset: derivePresetIdentity({ ...draft, segmentLayout }) } });
-                  } else if (row.id.startsWith('panel:')) {
-                    const panelId = row.id.slice(6), layout = draft.sidebarPanelLayout.filter(entry => entry.id !== panelId);
-                    const index = draft.sidebarPanelLayout.findIndex(entry => entry.id === panelId);
-                    layout.splice(index < 0 ? layout.length : index, 0, { id: panelId as typeof layout[number]['id'], visible: value === true });
-                    applyEdit({ tab: 'appearance', patch: { sidebarPanelLayout: layout } });
-                  } else if (row.id === 'density') applyEdit({ tab: 'appearance', patch: { density: value as typeof draft.density, preset: derivePresetIdentity({ ...draft, density: value as typeof draft.density }) } });
-                  else applyEdit({ tab: 'appearance', patch: { [row.id]: value } });
-                }
               } catch (error) { notice = safeError(error); requestRender(); }
             },
-            onReorder(row: HubRow, direction) {
-              if (!live() || state.tab !== 'appearance' || saving.has('appearance') || !row.reorder) return;
-              try {
-                const draft = state.read().appearance!;
-                const key = row.reorder === 'segment' ? 'segmentLayout' : 'sidebarPanelLayout';
-                const layout = [...draft[key]], id = row.id.slice(row.reorder === 'segment' ? 8 : 6), index = layout.findIndex(entry => entry.id === id), next = index + direction;
-                if (index < 0 || next < 0 || next >= layout.length) return;
-                [layout[index], layout[next]] = [layout[next], layout[index]];
-                const patch = key === 'segmentLayout' ? { segmentLayout: layout as typeof draft.segmentLayout, preset: derivePresetIdentity({ ...draft, segmentLayout: layout as typeof draft.segmentLayout }) } : { sidebarPanelLayout: layout as typeof draft.sidebarPanelLayout };
-                applyEdit({ tab: 'appearance', patch });
-              } catch (error) { notice = safeError(error); requestRender(); }
-            },
+            onReorder() { /* no owner row is reorderable */ },
           });
           const check = (): boolean => { if (!live()) { complete(); return false; } return true; };
           return {
