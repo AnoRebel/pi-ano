@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { ArtifactStore } from "./artifacts.ts";
 import { MAX_RESUMES } from "./config.ts";
-import { errorText, isLive, PREVIEW_LINES, RESUME_PROMPT, type FailureKind, type ResumeFrom, type ResumeState, type SubAgent, type Config, type PreparedTask, type Question, type RunRecord } from "./types.ts";
+import { errorText, INTERRUPTED_PROMPT, isLive, PREVIEW_LINES, RESUME_PROMPT, type FailureKind, type ResumeFrom, type ResumeState, type SubAgent, type Config, type PreparedTask, type Question, type RunRecord, type TeamPort } from "./types.ts";
 import { overlaps } from "./workspace.ts";
 import { text } from "./validation.ts";
 
@@ -45,7 +45,17 @@ interface Run {
   cleaned: boolean;
   pendingWrites: Set<AbortController>;
   finishing?: Promise<void>;
+  /** A chain, a parent sub-agent or a wait collects this result; no wake-up of its own. */
+  quiet?: boolean;
+  /** Extra instruction appended to the resume prompt. */
+  resumeMessage?: string;
+  /** Restored from disk after Pi restarted; prepared again on resume. */
+  restored?: boolean;
+  guard?: Guard;
 }
+/** Run-guard state for one attempt. */
+interface Guard { turns: number; last?: string; repeats: number; warned: boolean; active: number; seen: number; timer?: ReturnType<typeof setInterval> }
+export interface LaunchMeta { depth?: number; parent?: string; group?: string; quiet?: boolean; nested?: boolean }
 export interface ManagerOptions {
   owner: string;
   config: Config;
@@ -54,7 +64,13 @@ export interface ManagerOptions {
   recordAdmissions?(total: number): void;
   changed?(): void;
   notify?(record: RunRecord, kind: "question" | "finished", finished: RunRecord[]): Promise<void>;
+  /** Every launch and settlement, for the session's record of runs. */
+  recorded?(record: RunRecord): void;
+  /** Prepares a restored run again from its saved request, for resume after a restart. */
+  replan?(record: RunRecord): Promise<PreparedTask>;
   unsafeCleanup?(record: RunRecord): void;
+  /** The mailbox port a run's session gets for messages and the board. */
+  team?(id: string): TeamPort | undefined;
   assertLaunchable?(): void;
   cleanupMs?: number;
   validationMs?: number;
@@ -69,13 +85,31 @@ export class RunManager {
   private blocked?: string;
   private admitted: number;
   private readonly options: ManagerOptions;
+  /** Set by shutdown(true): runs stopped by it end interrupted (resumable), not cancelled. */
+  private interrupting = false;
   constructor(options: ManagerOptions) { this.options = options; this.admitted = options.admitted ?? 0; }
+  /** Launches admitted so far, the session budget counter. */
+  get admittedTotal(): number { return this.admitted; }
+  /**
+   * A wait collects this run: no separate wake-up while claimed. Claiming fails for a settled or
+   * already collected run; releasing a settled run is a no-op, so its result is never announced twice.
+   */
+  claim(id: string, quiet: boolean): boolean {
+    const run = this.owned(id);
+    if (quiet && (run.quiet || !isLive(run.record.state))) return false;
+    if (!quiet && !isLive(run.record.state)) return false;
+    run.quiet = quiet;
+    return true;
+  }
+  get closedForLaunch(): boolean { return this.closed; }
 
   list(): RunRecord[] { return [...this.runs.values()].map(run => this.snapshot(run)); }
   live(): RunRecord[] { return [...this.runs.values()].filter(run => isLive(run.record.state)).map(run => this.snapshot(run)); }
   status(id: string): RunRecord { return this.snapshot(this.owned(id)); }
+  has(id: string): boolean { return this.runs.has(id); }
   preview(id: string): string[] { return this.owned(id).preview.slice(); }
-  get activeCount(): number { return this.liveRecords().length; }
+  /** Nested runs do not take the agent's own concurrency slots (their parent already holds one). */
+  get activeCount(): number { return this.liveRecords().filter(record => (record.depth ?? 1) <= 1).length; }
 
   /** Serialize allocation and admission across concurrent model tool calls. */
   private async serialized<T>(work: () => Promise<T>): Promise<T> {
@@ -86,12 +120,12 @@ export class RunManager {
     try { return await work(); } finally { release(); }
   }
 
-  async launch(plans: PreparedTask[], signal?: AbortSignal): Promise<string[]> {
+  async launch(plans: PreparedTask[], signal?: AbortSignal, meta: LaunchMeta = {}): Promise<string[]> {
     return this.serialized(async () => {
       signal?.throwIfAborted();
       this.assertLaunchable();
       if (plans.length < 1 || plans.length > 4) throw new Error("A batch needs 1–4 tasks");
-      if (this.activeCount + plans.length > this.options.config.maxConcurrent) throw new Error("Concurrent sub-agent limit reached; wait for existing results");
+      if (!meta.nested && this.activeCount + plans.length > this.options.config.maxConcurrent) throw new Error("Concurrent sub-agent limit reached; wait for existing results");
       if (this.admitted + plans.length > this.options.config.maxRuns) throw new Error("Session launch budget exhausted");
       const admitted = this.liveRecords().map(runClaim);
       for (const [index, plan] of plans.entries()) {
@@ -113,8 +147,11 @@ export class RunManager {
             cwd: plan.cwd, workspace: plan.workspace, model: plan.model, thinking: plan.thinking, state: "starting",
             startedAt: new Date().toISOString(), elapsedMs: 0, pid: process.pid,
             metadataPath: path.join(this.options.store.directory(id), "run.json"),
+            ...(plan.spec ? { spec: plan.spec } : {}), depth: meta.depth ?? 1,
+            ...(meta.parent ? { parent: meta.parent } : {}), ...(meta.group ? { group: meta.group } : {}),
+            ...(plan.worktree ? { worktree: { ...plan.worktree } } : {}),
           };
-          const run: Run = { batch, record, plan, preview: [], controller: new AbortController(), work: Promise.resolve(), writes: Promise.resolve(), notified: false, cleaned: false, pendingWrites: new Set() };
+          const run: Run = { batch, record, plan, preview: [], controller: new AbortController(), work: Promise.resolve(), writes: Promise.resolve(), notified: false, cleaned: false, pendingWrites: new Set(), quiet: meta.quiet };
           staged.push(run);
           await this.io(signal => this.options.store.create(record, signal));
         }
@@ -137,19 +174,82 @@ export class RunManager {
         batch.pending.add(run);
       }
       for (const run of staged) {
-        run.timer = setTimeout(() => { void this.stop(run.record.id, "Run deadline exceeded").catch(() => {}); }, this.options.config.timeoutMs);
+        this.arm(run);
         run.work = this.execute(run);
+        this.record(run);
       }
       this.changed();
       return staged.map(run => run.record.id);
     });
   }
 
-  async resume(id: string, signal?: AbortSignal): Promise<void> {
+  /** Deadline plus the run guard (turns, tokens, cost, idle time, repeated tool calls). */
+  private arm(run: Run): void {
+    clearTimeout(run.timer);
+    if (run.guard?.timer) clearInterval(run.guard.timer);
+    const limits = { ...this.options.config.watchdog, ...run.plan.limits };
+    const timeout = run.plan.limits?.timeoutMs ?? this.options.config.timeoutMs;
+    run.timer = setTimeout(() => { void this.stop(run.record.id, `Run deadline exceeded (${Math.round(timeout / 1000)}s)`).catch(() => {}); }, timeout);
+    const guard: Guard = { turns: 0, repeats: 0, warned: false, active: 0, seen: Date.now() };
+    run.guard = guard;
+    guard.timer = setInterval(() => {
+      if (!isLive(run.record.state)) { clearInterval(guard.timer); return; }
+      // Waiting on the agent or inside a long tool call is not idleness.
+      if (run.record.state === "running" && !run.record.currentTool && Date.now() - guard.seen > limits.idleMs) {
+        this.trip(run, `no activity for ${Math.round(limits.idleMs / 1000)}s`);
+      }
+    }, Math.min(15000, limits.idleMs));
+    (guard.timer as { unref?: () => void }).unref?.();
+  }
+  private activity(run: Run, kind: "turn" | "tool", detail?: string): void {
+    const guard = run.guard;
+    if (!guard || !isLive(run.record.state)) return;
+    guard.seen = Date.now();
+    const limits = { ...this.options.config.watchdog, ...run.plan.limits };
+    if (kind === "turn") {
+      run.record.turns = ++guard.turns;
+      if (limits.maxTurns && guard.turns >= limits.maxTurns) this.trip(run, `turn limit ${limits.maxTurns} reached`);
+      return;
+    }
+    guard.repeats = detail && detail === guard.last ? guard.repeats + 1 : 1;
+    guard.last = detail;
+    if (guard.repeats >= limits.loopRepeats * 2) this.trip(run, `the same tool call repeated ${guard.repeats} times`);
+    else if (guard.repeats >= limits.loopRepeats && !guard.warned && run.subAgent) {
+      guard.warned = true;
+      void run.subAgent.steer(`Run guard: you have made the same tool call ${guard.repeats} times in a row. Change approach, or report what blocks you.`).catch(() => {});
+    }
+  }
+  private budget(run: Run): void {
+    const usage = run.record.usage;
+    if (!usage || !run.guard) return;
+    const limits = { ...this.options.config.watchdog, ...run.plan.limits };
+    const tokens = usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+    if (limits.maxTokens && tokens >= limits.maxTokens) this.trip(run, `token budget ${limits.maxTokens} reached (${tokens})`);
+    else if (limits.maxCostUsd && usage.cost >= limits.maxCostUsd) this.trip(run, `cost budget $${limits.maxCostUsd} reached ($${usage.cost.toFixed(2)})`);
+  }
+  /** The run guard stops a run for a reason found outside the manager (the mailbox's message budget). */
+  guard(id: string, reason: string): void { this.trip(this.owned(id), reason); }
+  /** Stops a run the guard caught and leaves a report saying why, with its last output. */
+  private trip(run: Run, reason: string): void {
+    if (run.record.watchdog || !isLive(run.record.state) || run.record.state === "cancelling") return;
+    run.record.watchdog = reason;
+    const report = [`# Stopped by the run guard`, "", `Reason: ${reason}.`, "", "## Last output", "", ...run.preview].join("\n");
+    void this.io(signal => this.options.store.report(run.record.id, report, signal))
+      .then(file => { run.record.reportPath ??= file; }, () => {})
+      .finally(() => { void this.stop(run.record.id, `Run guard: ${reason}`).catch(() => {}); });
+  }
+
+  async resume(id: string, signal?: AbortSignal, message?: string): Promise<void> {
     return this.serialized(async () => {
       const run = this.owned(id);
       this.assertResumable(run);
       this.assertLaunchable();
+      if (run.restored) {
+        if (!this.options.replan) throw new Error("This runtime cannot prepare restored runs again");
+        run.plan = await this.options.replan(this.snapshot(run));
+        run.restored = false;
+      }
+      run.resumeMessage = message;
       const pending = new AbortController();
       run.resuming = pending;
       const combined = AbortSignal.any([pending.signal, this.lifetime.signal, ...(signal ? [signal] : [])]);
@@ -188,6 +288,8 @@ export class RunManager {
     record.notificationError = undefined;
     record.toolErrors = undefined;
     record.contextUsage = undefined;
+    record.watchdog = undefined;
+    const interrupted = priorRecord.state === "interrupted";
     run.controller = new AbortController();
     try { await this.persist(run); }
     catch (error) {
@@ -207,11 +309,60 @@ export class RunManager {
     run.stopping = undefined;
     run.aborting = undefined;
     run.finishing = undefined;
-    clearTimeout(run.timer);
-    run.timer = setTimeout(() => { void this.stop(record.id, "Run deadline exceeded").catch(() => {}); }, this.options.config.timeoutMs);
-    run.work = this.execute(run, { sessionPath: record.sessionPath!, launchHead: record.launchHead, sessionId: record.sessionId });
+    this.arm(run);
+    run.work = this.execute(run, { sessionPath: record.sessionPath!, launchHead: record.launchHead, sessionId: record.sessionId },
+      [interrupted ? INTERRUPTED_PROMPT : RESUME_PROMPT, run.resumeMessage].filter(Boolean).join("\n\n"));
+    this.record(run);
     this.changed();
   }
+
+  /**
+   * Records from an earlier process (Pi exited or was killed). A record that was still live is
+   * marked interrupted: nothing is running it any more. Each becomes a settled, inspectable run.
+   */
+  restore(records: RunRecord[]): RunRecord[] {
+    const restored: RunRecord[] = [];
+    for (const saved of records) {
+      if (this.runs.has(saved.id) || saved.owner !== this.options.owner) continue;
+      const record = structuredClone(saved);
+      if (isLive(record.state) && record.state !== "cleanup_unknown") {
+        record.state = "interrupted";
+        record.error ??= "Pi stopped while this run was live";
+        record.endedAt ??= new Date().toISOString();
+        record.currentTool = undefined;
+        record.question = undefined;
+        record.resume = resumeState(record.resume?.attempts ?? 0, Boolean(record.sessionPath && record.spec), "interrupted");
+      }
+      const run: Run = { batch: { pending: new Set(), finished: [] }, record, plan: undefined as unknown as PreparedTask, preview: [],
+        controller: new AbortController(), work: Promise.resolve(), writes: Promise.resolve(), notified: true, cleaned: true,
+        pendingWrites: new Set(), restored: true };
+      this.runs.set(record.id, run);
+      void this.persist(run).catch(() => {});
+      restored.push(this.snapshot(run));
+    }
+    if (restored.length) this.changed();
+    return restored;
+  }
+
+  /** Resolves with the run's final record once it has settled and been published. */
+  async settledRecord(id: string): Promise<RunRecord> {
+    const run = this.owned(id);
+    await run.work;
+    await run.finishing;
+    return this.snapshot(run);
+  }
+
+  /** Records a worktree merge or discard on the run. */
+  async markWorktree(id: string, merged: "applied" | "discarded"): Promise<void> {
+    const run = this.owned(id);
+    if (!run.record.worktree) throw new Error("This run has no worktree");
+    run.record.worktree.merged = merged;
+    await this.persist(run);
+    this.record(run);
+    this.changed();
+  }
+
+  private record(run: Run): void { try { this.options.recorded?.(this.snapshot(run)); } catch { /* The session record is a convenience, not run authority. */ } }
 
   async steer(id: string, message: string): Promise<string> {
     const run = this.owned(id);
@@ -259,8 +410,10 @@ export class RunManager {
     return run.stopping;
   }
 
-  async shutdown(): Promise<void> {
+  /** With `interrupt`, stopped runs end interrupted and stay resumable from their transcripts. */
+  async shutdown(interrupt = false): Promise<void> {
     this.closed = true;
+    this.interrupting = interrupt;
     for (const run of this.runs.values()) {
       run.batch.finished = [];
       run.batch.pending.clear();
@@ -321,8 +474,9 @@ export class RunManager {
   private assertResumable(run: Run): void {
     const record = run.record;
     const evidence = record.resume;
-    if (record.state !== "failed" || evidence?.kind !== "transient_provider" || !record.sessionPath) {
-      throw new Error("Resume requires a failed transient provider run with confirmed cleanup and a saved transcript");
+    const interrupted = record.state === "interrupted" && evidence?.kind === "interrupted";
+    if (!interrupted && (record.state !== "failed" || evidence?.kind !== "transient_provider") || !record.sessionPath) {
+      throw new Error("Resume requires an interrupted run, or a failed transient provider run, with confirmed cleanup and a saved transcript");
     }
     if (!evidence.eligible || evidence.attempts >= evidence.maxAttempts) throw new Error("Resume allowance exhausted");
   }
@@ -353,7 +507,7 @@ export class RunManager {
       .finally(() => { run.pendingWrites.delete(controller); });
   }
 
-  private async execute(run: Run, resumeFrom?: ResumeFrom): Promise<void> {
+  private async execute(run: Run, resumeFrom?: ResumeFrom, resumePrompt = RESUME_PROMPT): Promise<void> {
     let failed: string | undefined;
     let failure: FailureKind | undefined;
     const attempts = resumeFrom ? run.record.resume!.attempts : 0;
@@ -376,9 +530,11 @@ export class RunManager {
           run.record.pid = snapshot.pid;
           if (snapshot.sessionId) run.record.sessionId = snapshot.sessionId;
           run.record.contextUsage = { ...usage };
-          if (snapshot.usage) { run.record.usage = { ...snapshot.usage }; delete run.record.usagePartial; }
+          if (snapshot.usage) { run.record.usage = { ...snapshot.usage }; delete run.record.usagePartial; this.budget(run); }
           this.changed(); // Cached UI update only; lifecycle writes persist the latest snapshot.
         },
+        activity: (kind, detail) => this.activity(run, kind, detail),
+        team: this.options.team?.(run.record.id),
         baseline: head => { run.record.launchHead ??= head; },
         progress: tool => { if (!run.controller.signal.aborted) { run.record.currentTool = tool; this.changed(); } },
         preview: line => {
@@ -396,7 +552,7 @@ export class RunManager {
       await this.persist(run);
       this.changed();
       run.controller.signal.throwIfAborted();
-      const result = await run.subAgent.prompt(resumeFrom ? RESUME_PROMPT : undefined);
+      const result = await run.subAgent.prompt(resumeFrom ? resumePrompt : undefined);
       run.record.toolErrors = result.toolErrors;
       run.controller.signal.throwIfAborted();
       run.record.reportPath = await this.io(signal => this.options.store.report(run.record.id, result.report, signal));
@@ -424,7 +580,12 @@ export class RunManager {
     run.cleaned = !unclean;
     if (run.cleaned) run.subAgent = undefined; // Do not retain SDK transcripts through settled wrappers.
     if (unclean) this.poison(run, `Cleanup not confirmed: ${unclean}`);
-    if (failed || failure) {
+    if (run.guard?.timer) clearInterval(run.guard.timer);
+    const interrupted = this.interrupting && run.controller.signal.aborted && !run.record.watchdog;
+    if (interrupted) {
+      // Pi is exiting or the session is closing: the transcript is intact, so this run can continue later.
+      run.record.resume = resumeState(attempts, Boolean(run.cleaned && run.record.sessionPath && attempts < MAX_RESUMES), "interrupted");
+    } else if (failed || failure) {
       run.record.resume = resumeState(
         attempts,
         Boolean(failure === "transient_provider" && run.cleaned && run.record.sessionPath && !run.controller.signal.aborted && attempts < MAX_RESUMES),
@@ -441,7 +602,7 @@ export class RunManager {
       await this.finish(run);
       return;
     }
-    run.record.state = run.controller.signal.aborted ? "cancelled"
+    run.record.state = interrupted ? "interrupted" : run.controller.signal.aborted ? "cancelled"
       : failed ? "failed" : "completed";
     run.record.endedAt = new Date().toISOString();
     run.record.currentTool = undefined;
@@ -538,7 +699,8 @@ export class RunManager {
     const batch = run.batch;
     if (kind === "finished") {
       batch.pending.delete(run);
-      batch.finished.push(this.snapshot(run));
+      // A collected result (chain step, nested run, wait) settles its batch slot without a notice.
+      if (!run.quiet) batch.finished.push(this.snapshot(run));
     }
     await this.flush(run, kind);
   }
@@ -592,6 +754,7 @@ export class RunManager {
       // Best effort diagnostic only; do not extend the control deadline for a retry.
       void this.persist(run).catch(() => {});
     }
+    this.record(run);
     this.changed();
     if (!this.closed && !run.notified) {
       run.notified = true;

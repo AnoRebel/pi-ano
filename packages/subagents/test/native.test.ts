@@ -383,7 +383,7 @@ test("real SDK: unconfirmed startup cleanup blocks launches, even after extensio
   const reloaded = load(fresh.default);
   const status = await reloaded.execute({ action: "status" });
   assert(Check(OutputSchema, status.structuredContent));
-  assert.deepEqual(status.structuredContent, { runs: [], blocked: { id: receipt!.id, metadataPath: failedStart.metadataPath } });
+  assert.deepEqual(status.structuredContent, { runs: [], totals: { runs: 0, measuredRuns: 0 }, blocked: { id: receipt!.id, metadataPath: failedStart.metadataPath } });
   await assert.rejects(reloaded.execute(launch), error => error instanceof Error && error.message.includes(failedStart.metadataPath));
 });
 

@@ -10,7 +10,7 @@ import type { RunRecord } from "../src/types.ts";
 import { batchSummary } from "../src/presentation.ts";
 import { boot, temp } from "./helpers.ts";
 
-test("extension registers one tool/command; rejects unknown/headless/untrusted/foreign actions; unloads cleanly", async t => {
+test("extension registers one tool/command; rejects unknown/untrusted/foreign actions; serves rpc/print; unloads cleanly", async t => {
   const root = await temp(t);
   const before = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = path.join(root, "agent");
@@ -31,7 +31,7 @@ test("extension registers one tool/command; rejects unknown/headless/untrusted/f
   assert.deepEqual(tools.map(tool => tool.name), ["subagent"]);
   assert.equal(tools[0]!.exposure, "direct");
   assert(Check(tools[0]!.parameters, { action: "status", id: "run-a" }));
-  assert(!Check(tools[0]!.parameters, { action: "status", cwd: "../elsewhere" }));
+  assert(!Check(tools[0]!.parameters, { action: "status", where: "../elsewhere" }));
   assert.deepEqual([...commands.keys()], ["subagents"]);
   const ctx = {
     mode: "tui", hasUI: true, cwd: root,
@@ -41,11 +41,15 @@ test("extension registers one tool/command; rejects unknown/headless/untrusted/f
   } as unknown as ExtensionToolContext;
   const run = (params: unknown, context = ctx) => tools[0]!.execute("test-call", params, undefined, undefined, context);
   await assert.rejects(run({ action: "run", workflow: true }), /unsupported field/);
-  await assert.rejects(run({ action: "list" }, { ...ctx, mode: "print" }), /interactive npm Pi/);
-  await assert.rejects(run({ action: "list" }, { ...ctx, mode: "rpc" }), /interactive npm Pi/);
+  await assert.rejects(run({ action: "status", cwd: "../elsewhere" }), /unsupported field/, "fields of another action are refused at runtime");
+  // Pi runs child sessions in-process in every mode, so rpc and print serve the tool too.
+  assert((await run({ action: "list" }, { ...ctx, mode: "print" })).details);
+  assert((await run({ action: "list" }, { ...ctx, mode: "rpc" })).details);
   const result = await run({ action: "list" });
-  const listed = result.details as { templates: { name: string }[]; folders: { global: string; project?: string }; starter: string };
-  assert.deepEqual(listed.templates, [], "no fixed roles ship");
+  const listed = result.details as { templates: { name: string; source: string }[]; workflows: { name: string }[]; folders: { global: string; project?: string }; starter: string };
+  assert.deepEqual(listed.templates.map(role => role.name).sort(), ["delegate", "oracle", "planner", "reviewer", "scout", "worker"], "built-in agents ship");
+  assert(listed.templates.every(role => role.source.endsWith(`${role.name}.md`)));
+  assert.deepEqual(listed.workflows.map(workflow => workflow.name).sort(), ["implement", "review"], "built-in workflows ship");
   assert.equal(listed.folders.global, path.join(getAgentDir(), "subagent-templates"));
   assert.match(listed.starter, /skills\/subagents\/template\.md$/);
   assert.deepEqual(result.structuredContent, result.details);
@@ -55,7 +59,7 @@ test("extension registers one tool/command; rejects unknown/headless/untrusted/f
   await writeFile(path.join(target, ".pi", "subagent-templates", "code-reviewer.md"), "---\nname: code-reviewer\ndescription: Target-specific role\nmode: edit\n---\nTarget role\n");
   await writeFile(path.join(target, ".pi", "subagent-templates", "broken.md"), "---\nname: other\ndescription: x\nmode: edit\n---\nx\n");
   const untrusted = (await run({ action: "list", cwd: target })).structuredContent as { templates: unknown[]; folders: { project?: string } };
-  assert.deepEqual(untrusted.templates, [], "a session-trusted owner does not make an arbitrary target's templates trusted");
+  assert(!untrusted.templates.some(role => (role as { name: string }).name === "code-reviewer"), "a session-trusted owner does not make an arbitrary target's templates trusted");
   assert.equal(untrusted.folders.project, undefined);
   new ProjectTrustStore(getAgentDir()).set(target, true);
   const targetList = (await run({ action: "list", cwd: target })).structuredContent as { templates: { name: string; mode: string }[]; skipped: { source: string; error: string }[] };
@@ -66,13 +70,13 @@ test("extension registers one tool/command; rejects unknown/headless/untrusted/f
   await assert.rejects(run({ action: "list" }, { ...ctx, sessionManager: SessionManager.create(root) }), /ownership/);
   await hooks.get("session_shutdown")!();
   const status = await run({ action: "status" });
-  assert.deepEqual(status.details, { runs: [] });
+  assert.deepEqual(status.details, { runs: [], totals: { runs: 0, measuredRuns: 0 } });
   await hooks.get("session_before_tree")!();
   assert.deepEqual(notifications, []);
   await commands.get("subagents")!.handler("", ctx as unknown as ExtensionCommandContext);
-  assert.deepEqual(notifications, ["No runs in this agent runtime."]);
+  assert.deepEqual(notifications, ["No runs in this session."]);
   await commands.get("subagents")!.handler("", { ...ctx, mode: "rpc" } as unknown as ExtensionCommandContext);
-  assert.match(notifications[1]!, /interactive npm Pi/);
+  assert.equal(notifications[1], "No runs in this session.", "rpc gets the fleet as text");
   await hooks.get("session_shutdown")!();
 });
 
@@ -105,7 +109,8 @@ test("action views are allowlisted and match the closed output schema", () => {
   }
   assert(!Check(OutputSchema, { ...finished, owner: "p" }));
   assert(DESCRIPTION.length < 1200);
-  assert(JSON.stringify(OutputSchema).length < 4400, "usage fields and the template list shape are bounded");
+  // Not model-facing (Pi sends name, description and parameters); bounded so structured consumers stay cheap.
+  assert(JSON.stringify(OutputSchema).length < 9500, "output shapes are bounded");
 });
 
 test("batch wake messages retain every allowlisted notice without sub-agent free text", () => {
@@ -224,6 +229,6 @@ test("no other extension is asked to lend its editor or chat workspace", async t
   } as unknown as ExtensionToolContext;
   await hooks.get("session_start")!({}, ctx);
   await tools[0]!.execute("list", { action: "list" }, undefined, undefined, ctx);
-  assert.deepEqual([...new Set(emitted)].sort(), ["pi-ano:subagents:runs:v1", "pi:background-tasks"], "only display-only events are published");
+  assert.deepEqual([...new Set(emitted)].sort(), ["pi-ano:subagents:runs:v1", "pi:background-tasks", "subagent:jobs-changed"], "only display-only events are published (jobs-changed is pi-subagents' display signal)");
   await hooks.get("session_shutdown")!({}, ctx);
 });

@@ -30,7 +30,15 @@ test("exact-ID status presents cached context and current tool inside the closed
 });
 
 test("config is bounded and rejects unknown or unsafe limits", () => {
-  assert.deepEqual(parseConfig(undefined), { maxConcurrent: 4, maxRuns: 32, timeoutMs: 1_800_000 });
+  assert.deepEqual(parseConfig(undefined), { maxConcurrent: 4, maxRuns: 32, timeoutMs: 1_800_000, maxDepth: 2,
+    watchdog: { idleMs: 600_000, loopRepeats: 5 }, agents: {} });
+  const tuned = parseConfig({ maxDepth: 3, watchdog: { maxTurns: 40, maxTokens: 2_000_000, maxCostUsd: 5, idleMs: 60_000, loopRepeats: 3 },
+    agents: { worker: { model: "fixture/test", thinking: "high", tools: ["read", "edit"], maxTurns: 20 } } });
+  assert.equal(tuned.maxDepth, 3);
+  assert.deepEqual(tuned.watchdog, { idleMs: 60_000, loopRepeats: 3, maxTurns: 40, maxTokens: 2_000_000, maxCostUsd: 5 });
+  assert.deepEqual(tuned.agents.worker, { model: "fixture/test", thinking: "high", tools: ["read", "edit"], maxTurns: 20 });
+  for (const value of [{ maxDepth: 5 }, { maxDepth: 0 }, { watchdog: { idleMs: 1 } }, { watchdog: { timeoutMs: 1000 } }, { watchdog: { loopRepeats: 1 } },
+    { agents: { worker: { tools: ["rm"] } } }, { agents: { worker: { unknown: 1 } } }, { agents: { "Bad Name": {} } }, { agents: [] }]) assert.throws(() => parseConfig(value), JSON.stringify(value));
   assert.equal(parseConfig({ maxConcurrent: 2 }).maxConcurrent, 2);
   assert.equal(parseConfig({ timeoutMs: 21_600_000 }).timeoutMs, 21_600_000, "six-hour deadlines are explicit opt-in");
   assert.throws(() => parseConfig({ timeoutMs: 21_600_001 }), /between 1000 and 21600000/);

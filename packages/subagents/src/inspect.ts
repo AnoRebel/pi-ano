@@ -6,14 +6,23 @@ import { formatUsage } from "./usage.ts";
 import { formatContext, formatElapsed, plain } from "./ui.ts";
 import { HumanState, stateLabel } from "./presentation.ts";
 import { conversationText, readConversation, type ConversationMessage } from "./conversation.ts";
+import { threadOverlay } from "./fleet.ts";
 
 export type HumanCommand = { action: "list" } | { action: "attach"; id: string } | { action: "stop"; id: string }
   | { action: "resume"; id: string }
-  | { action: "steer"; id: string; message: string } | { action: "followUp"; id: string; message: string } | { action: "reply"; id: string; message: string };
+  | { action: "steer"; id: string; message: string } | { action: "followUp"; id: string; message: string } | { action: "reply"; id: string; message: string }
+  | { action: "doctor" } | { action: "cost" } | { action: "merge"; id: string; op: "diff" | "apply" | "discard" };
+export const USAGE = "Usage: /subagents [id | doctor | cost | resume <id> | stop <id> | steer <id> <text> | followUp <id> <text> | reply <id> <text> | merge <id> diff|apply|discard]";
 export function parseCommand(args: string): HumanCommand {
   const trimmed = args.trim();
-  if (!trimmed) return { action: "list" };
+  if (!trimmed || trimmed === "fleet") return { action: "list" };
   const words = trimmed.split(/\s+/), head = words[0]!;
+  if ((head === "doctor" || head === "cost") && words.length === 1) return { action: head };
+  if (head === "merge") {
+    const op = words[2];
+    if (words.length !== 3 || (op !== "diff" && op !== "apply" && op !== "discard")) throw new Error("Usage: /subagents merge <id> diff|apply|discard");
+    return { action: "merge", id: words[1]!, op };
+  }
   if (head === "stop") {
     if (words.length !== 2) throw new Error("Usage: /subagents stop <id>");
     return { action: "stop", id: words[1]! };
@@ -28,7 +37,7 @@ export function parseCommand(args: string): HumanCommand {
     return { action: head, id: rest.slice(0, split), message: rest.slice(split).trim() };
   }
   if (words.length === 1 && /^[a-f0-9-]{8,36}$/i.test(head)) return { action: "attach", id: head };
-  throw new Error("Usage: /subagents [id | resume <id> | stop <id> | steer <id> <text> | followUp <id> <text> | reply <id> <text>]");
+  throw new Error(USAGE);
 }
 export function resolveRun(runs: RunRecord[], ref: string): RunRecord {
   const exact = runs.find(run => run.id === ref);
@@ -42,11 +51,14 @@ export interface InspectActions {
   status(id: string): RunRecord;
   preview(id: string): string[];
   steer(id: string, message: string): Promise<string>;
+  followUp?(id: string, message: string): Promise<string>;
   reply(id: string, requestId: string, message: string): Promise<void>;
   resume(id: string): Promise<void>;
   stop(id: string): Promise<void>;
   subscribe(listener: () => void): () => void;
   live(): RunRecord[];
+  /** Messages this run sent or received, and its batch board, as display lines. */
+  mail?(id: string): string[];
 }
 
 /** Threads always open as this package's own opaque full-viewport overlay; no host lends a workspace. */
@@ -58,7 +70,7 @@ export async function attach(ctx: ExtensionContext, id: string, actions: Inspect
     // The overlay host owns focus acquisition and its original restore target.
     return view;
   }, {
-    overlay: true, overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 },
+    overlay: true, overlayOptions: threadOverlay,
   });
 }
 
@@ -73,6 +85,7 @@ export class InspectView implements Component, Focusable {
   private closed = false;
   private details = false;
   private confirmStop = false;
+  private followUp = false;
   private confirmResume = false;
   private stopping = false;
   private resuming = false;
@@ -142,7 +155,7 @@ export class InspectView implements Component, Focusable {
     const record = this.safeStatus();
     return record?.state === "failed" && record.resume?.eligible
       ? ["Back", "Details", "Tools", "Older", "Latest", "Stop", "Resume"]
-      : ["Back", "Details", "Tools", "Older", "Latest", "Stop"];
+      : ["Back", "Details", "Tools", "Older", "Latest", "Stop", ...(this.actions.followUp ? [this.followUp ? "Send: follow-up" : "Send: steer"] : [])];
   }
   invalidate(): void { this.input.invalidate(); this.markdownCache.clear(); this.bodyCache = undefined; }
   handleInput(data: string): void {
@@ -193,7 +206,7 @@ export class InspectView implements Component, Focusable {
     const editor = this.fitEditor(inner, Math.max(1, Math.min(5, height - 5)));
     const footer = [this.theme.fg("dim", truncateToWidth(this.note, inner)),
       this.theme.fg("accent", truncateToWidth(this.buttons.map((label, i) => `${this.zone === "actions" && this.action === i ? CURSOR_MARKER + "›" : ""}[${label}]`).join(" "), inner)),
-      ...(this.details ? [] : [this.theme.fg("dim", truncateToWidth(record?.question ? "Reply to this question" : record && !isLive(record.state) ? "Settled · sending disabled · draft retained" : "Message the sub-agent", inner)), ...editor])];
+      ...(this.details ? [] : [this.theme.fg("dim", truncateToWidth(record?.question ? "Reply to this question" : record && !isLive(record.state) ? "Settled · sending disabled · draft retained" : this.followUp ? "Follow-up (queued after its current work)" : "Message the sub-agent (steer)", inner)), ...editor])];
     const content = this.body(inner, record);
     const keptFooter = footer.slice(-Math.max(1, height - 1));
     const keptHeader = header.slice(0, Math.max(0, height - keptFooter.length - 1));
@@ -244,6 +257,9 @@ export class InspectView implements Component, Focusable {
       `Usage: ${formatUsage(record.usage, record.usagePartial)}`, `Accounting (includes cache tokens): ${JSON.stringify(record.usage ?? "unknown")}`, `Metadata: ${record.metadataPath}`, `Transcript: ${record.sessionPath ?? "not ready"}`,
       `Report: ${record.reportPath ?? "not saved"}`, `Delivery warning: ${record.notificationError ?? "none"}`,
       `Resume: ${record.resume ? `${record.resume.eligible ? "eligible" : "not eligible"} · ${record.resume.attempts} of ${record.resume.maxAttempts} resumes used` : "not resumable"}`,
+      ...(record.worktree ? [`Worktree: ${record.worktree.path} · ${record.worktree.branch}${record.worktree.merged ? ` · ${record.worktree.merged}` : ""}`] : []),
+      ...(record.watchdog ? [`Run guard: ${record.watchdog}`] : []),
+      ...(this.actions.mail?.(record.id) ?? []),
     ].join("\n")), width);
     const lines: string[] = [];
     if (this.history) lines.push(this.theme.fg("dim", "Earlier conversation page · Latest returns to live messages"));
@@ -336,6 +352,7 @@ export class InspectView implements Component, Focusable {
       else if (this.resuming) this.note = "Resume already requested";
       else { this.confirmResume = true; this.note = `Resume this worker (${record.resume.attempts} of ${record.resume.maxAttempts} resumes used)? Enter confirms · Esc cancels`; }
     }
+    else if (this.buttons[index]?.startsWith("Send:")) { this.followUp = !this.followUp; this.note = this.followUp ? "Messages queue as follow-ups" : "Messages steer after the current turn"; }
     else if (index === 3) {
       const path = this.safeStatus()?.sessionPath;
       if (this.reading) this.note = "Loading conversation · try Older again when ready";
@@ -369,6 +386,7 @@ export class InspectView implements Component, Focusable {
     this.inflight = true;
     try {
       if (record.question) await this.actions.reply(this.id, record.question.id, message);
+      else if (this.followUp && this.actions.followUp) await this.actions.followUp(this.id, message);
       else await this.actions.steer(this.id, message);
       if (this.draft.text === value) {
         this.draft.text = ""; this.draft.questionId = this.safeStatus()?.question?.id;

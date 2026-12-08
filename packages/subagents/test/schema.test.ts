@@ -38,6 +38,12 @@ const valid = [
   { action: "steer", id: "run-id", message: "Focus on tests" },
   { action: "followUp", id: "run-id", message: "Run the tests after" },
   { action: "reply", id: "run-id", requestId: "question-id", message: "Use the existing API" },
+  { action: "resume", id: "run-id", message: "Continue from the tests" },
+  { action: "chain", tasks: [{ ...task, template: "scout", step: 1 }, { task: "Plan from {previous}", template: "planner", step: 2 }] },
+  { action: "workflow", name: "review", input: "the auth module" }, { action: "workflow", name: "implement", cwd: "../target" },
+  { action: "wait" }, { action: "wait", ids: ["run-a", "run-b"], timeoutMs: 60000 },
+  { action: "merge", id: "run-id", op: "diff" }, { action: "merge", id: "run-id", op: "apply" },
+  { action: "run", tasks: [{ ...task, worktree: true }] },
 ];
 const invalid: unknown[] = [
   null, [], "list", 1, {}, { action: "unknown" },
@@ -57,7 +63,6 @@ const invalid: unknown[] = [
   { action: "list", cwd: "" }, { action: "list", cwd: "x".repeat(4097) },
   { action: "status", id: "" }, { action: "status", id: "x".repeat(65) },
   { action: "stop" }, { action: "resume" }, { action: "resume", id: "" },
-  { action: "resume", id: "run-id", message: "x" },
   { action: "steer", id: "run-id" },
   { action: "steer", message: "Focus" }, { action: "steer", id: "run-id", message: "" },
   { action: "steer", id: "run-id", message: "x".repeat(8193) },
@@ -70,13 +75,25 @@ const invalid: unknown[] = [
   { action: "reply", id: "run-id", requestId: "q" },
   { action: "reply", id: "run-id", requestId: "x".repeat(65), message: "Yes" },
   ...valid.map(input => ({ ...input, extra: true })),
-  // Fields valid on another action must not leak across branches.
+  // Fields valid on another action must not leak across branches. The flat schema cannot see these; the runtime guard does.
   { action: "run", tasks: [task], id: "run-id" },
   { action: "list", tasks: [task] }, { action: "list", id: "run-id" },
   { action: "status", cwd: "../target" }, { action: "status", message: "Focus" },
   { action: "stop", id: "run-id", requestId: "q" },
   { action: "steer", id: "run-id", message: "Focus", requestId: "q" },
   { action: "reply", id: "run-id", requestId: "q", message: "Yes", tasks: [task] },
+  { action: "chain", tasks: Array(5).fill({ ...task, step: 1 }) }, { action: "run", tasks: [{ ...task, step: 2 }] },
+  { action: "workflow" }, { action: "workflow", name: "Review" }, { action: "merge", id: "run-id" },
+  { action: "merge", id: "run-id", op: "squash" }, { action: "wait", timeoutMs: 10 }, { action: "wait", ids: [] },
+];
+/** Shape errors the flat schema itself rejects: types, bounds, enums and unknown fields. */
+const shapeInvalid: unknown[] = [
+  null, [], "list", 1, {}, { action: "unknown" }, { action: "run", tasks: [] }, { action: "run", tasks: Array(17).fill(task) },
+  { action: "run", tasks: [null] }, { action: "run", tasks: [{}] }, { action: "run", tasks: [{ ...task, mode: "write" }] },
+  { action: "run", tasks: [{ ...task, thinking: "highest" }] }, { action: "run", tasks: [{ ...task, extra: true }] },
+  { action: "list", cwd: "" }, { action: "status", id: "" }, { action: "steer", id: "run-id", message: "" },
+  { action: "merge", id: "run-id", op: "squash" }, { action: "wait", timeoutMs: 10 },
+  ...valid.map(input => ({ ...input, extra: true })),
 ];
 
 test("schema and runtime guards agree on all actions, optional fields, bounds and closed field combinations", () => {
@@ -87,8 +104,9 @@ test("schema and runtime guards agree on all actions, optional fields, bounds an
   const boundary = { action: "run", tasks: [{ mode: "inspect", name: "a".repeat(64), role: "r".repeat(16384), task: "x".repeat(32768), cwd: "x".repeat(4096), model: "p/" + "x".repeat(510) }] };
   assert(Check(Parameters, boundary));
   assert.deepEqual(parseRequest(boundary), boundary);
-  for (const input of invalid) {
-    assert(!Check(Parameters, input), "schema accepted invalid input");
+  for (const input of invalid) assert.throws(() => parseRequest(input), JSON.stringify(input));
+  for (const input of shapeInvalid) {
+    assert(!Check(Parameters, input), `schema accepted ${JSON.stringify(input)}`);
     assert.throws(() => parseRequest(input));
   }
   // Existing runtime text/model policy is deliberately stricter than JSON string lengths.
@@ -110,7 +128,7 @@ test("schema and runtime guards agree on all actions, optional fields, bounds an
     { action: "run", tasks: [{ ...task, role: "Focus on auth" }] });
 });
 
-test("actual OpenAI-completions serialization preserves object-root union in onPayload and HTTP body", async () => {
+test("actual OpenAI-completions serialization sends the flat object root unchanged and non-strict", async () => {
   const model: Model<"openai-completions"> = {
     id: "schema-fixture", name: "Schema fixture", api: "openai-completions", provider: "fixture",
     baseUrl: "https://fixture.invalid/v1", reasoning: false, input: ["text"], compat: { supportsStrictMode: true },
@@ -118,8 +136,8 @@ test("actual OpenAI-completions serialization preserves object-root union in onP
   };
   const context = normalizeContext({
     messages: [{ role: "user", content: "List templates", timestamp: 0 }],
-    tools: [{ name: "subagent", description: DESCRIPTION, parameters: Parameters,
-      constrainedSampling: { type: "json_schema", strict: "prefer" } }],
+    // The tool does not opt into strict sampling: strict would make every optional field nullable.
+    tools: [{ name: "subagent", description: DESCRIPTION, parameters: Parameters }],
   });
   let payload: unknown, body: unknown, requests = 0;
   const events = stream(model, context, {
@@ -148,7 +166,7 @@ test("actual OpenAI-completions serialization preserves object-root union in onP
   assert.equal(wire.tools.length, 1);
   assert.equal(wire.tools[0]!.type, "function");
   assert.equal(wire.tools[0]!.function.name, "subagent");
-  assert.equal(wire.tools[0]!.function.strict, false, "root action union falls back to non-strict despite strict-mode support");
+  assert.notEqual(wire.tools[0]!.function.strict, true, "sent non-strict");
   const parameters = wire.tools[0]!.function.parameters;
   assert.equal(parameters.type, "object", "provider requires an object root");
   assert.deepEqual(parameters, JSON.parse(JSON.stringify(Parameters)), "transport preserves the validated request shapes");

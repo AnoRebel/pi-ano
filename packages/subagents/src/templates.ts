@@ -3,11 +3,15 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as pi from "@earendil-works/pi-coding-agent";
-import type { Profile, Task } from "./types.ts";
+import type { Config, Profile, Task } from "./types.ts";
 import { keys, modelName, object, text, thinkingLevel } from "./validation.ts";
+import { parseLimits, parseTools } from "./config.ts";
 
 /** Starter for agent-authored templates. It is a guide to copy, never a launchable role. */
 export const STARTER = fileURLToPath(new URL("../skills/subagents/template.md", import.meta.url));
+/** Built-in agents (scout, planner, worker, reviewer, oracle, delegate); any user or project template of the same name wins. */
+export const BUILTIN = fileURLToPath(new URL("../agents", import.meta.url));
+const WRITE_TOOLS = ["bash", "edit", "write"];
 export const NAME = /^[a-z][a-z0-9-]{0,63}$/;
 const MAX_TEMPLATE_BYTES = 32768;
 
@@ -56,27 +60,41 @@ export function parseTemplate(contents: string, source: string): Profile {
     throw new Error(`Invalid YAML frontmatter: ${source}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   const data = object(raw, source);
-  keys(data, ["name", "description", "mode", "model", "thinking"], source);
+  keys(data, ["name", "description", "mode", "model", "thinking", "tools", "timeoutMs", "maxTurns", "maxTokens", "maxCostUsd"], source);
   const name = text(data.name, "template name", 64);
   if (!NAME.test(name)) throw new Error(`Invalid template name: ${name}`);
   if (path.basename(source, ".md") !== name) throw new Error(`Template name must match filename: ${source}`);
   if (data.mode !== "inspect" && data.mode !== "edit") throw new Error(`Template '${name}' needs mode: inspect or edit`);
+  const tools = data.tools === undefined ? undefined : parseTools(data.tools, `${name}.tools`);
+  if (data.mode === "inspect" && tools?.some(tool => WRITE_TOOLS.includes(tool))) throw new Error(`Template '${name}': bash, edit and write need mode: edit`);
   return {
     name, description: text(data.description, "description", 512), mode: data.mode,
     model: data.model === undefined ? undefined : modelName(data.model),
     thinking: data.thinking === undefined ? undefined : thinkingLevel(data.thinking),
+    ...(tools ? { tools } : {}), ...parseLimits(data, name),
     prompt: text(match[2], "role prompt", 30000).trim(), source,
   };
 }
 
-/** Flat, regular Markdown files. Project templates override global ones by name. */
-export async function loadTemplates(agentDir: string, cwd: string, trusted: boolean): Promise<Templates> {
+export interface LoadOptions {
+  /** Include the built-in agents (lowest precedence). */
+  builtin?: boolean;
+  /** Agents registered by other extensions at runtime; above built-ins, below files. */
+  runtime?: ReadonlyMap<string, Profile>;
+}
+/** Flat, regular Markdown files. Project templates override global ones, which override runtime and built-in agents, by name. */
+export async function loadTemplates(agentDir: string, cwd: string, trusted: boolean, options: LoadOptions = {}): Promise<Templates> {
   const folders = templateFolders(agentDir, cwd, trusted);
   const templates = new Map<string, Profile>();
   const broken = new Map<string, string>();
   const skipped: SkippedTemplate[] = [];
   let unreadable: string | undefined;
-  for (const root of [folders.global, ...(folders.project ? [folders.project] : [])]) {
+  const roots = [...(options.builtin ? [BUILTIN] : []), "runtime", folders.global, ...(folders.project ? [folders.project] : [])];
+  for (const root of roots) {
+    if (root === "runtime") {
+      for (const [name, profile] of options.runtime ?? []) { templates.set(name, profile); broken.delete(name); }
+      continue;
+    }
     let entries;
     try { entries = await readdir(root, { withFileTypes: true }); }
     catch (error) {
@@ -110,7 +128,7 @@ export async function loadTemplates(agentDir: string, cwd: string, trusted: bool
 }
 
 /** A task's effective role: an optional saved template plus optional inline instructions. */
-export function resolveRole(task: Task, templates: ReadonlyMap<string, Profile>, broken: ReadonlyMap<string, string> = new Map(), unreadable?: string): Profile {
+export function resolveRole(task: Task, templates: ReadonlyMap<string, Profile>, broken: ReadonlyMap<string, string> = new Map(), unreadable?: string, profiles: Config["agents"] = {}): Profile {
   if (task.template !== undefined && unreadable) throw new Error(`Template '${task.template}' cannot be resolved: the project template folder is unreadable (${unreadable}). Inline roles still work.`);
   const failure = task.template === undefined ? undefined : broken.get(task.template);
   if (failure) throw new Error(`Template '${task.template}' failed to load: ${failure}`);
@@ -119,12 +137,14 @@ export function resolveRole(task: Task, templates: ReadonlyMap<string, Profile>,
   const mode = task.mode ?? template?.mode;
   if (!mode) throw new Error("Each task needs mode (inspect or edit) unless its template sets one");
   const prompt = [template?.prompt, task.role].filter((part): part is string => Boolean(part)).join("\n\n");
+  const name = task.name ?? template?.name ?? (mode === "edit" ? "worker" : "inspector");
+  // A settings profile, keyed by template (else run) name, overrides the template's model, thinking, tools and limits.
+  const { model, thinking, tools, timeoutMs, maxTurns, maxTokens, maxCostUsd } = { ...template, ...(profiles[template?.name ?? name] ?? {}) };
+  if (mode === "inspect" && tools?.some(tool => WRITE_TOOLS.includes(tool))) throw new Error(`Agent '${name}' lists bash, edit or write; run it in edit mode`);
   return {
-    name: task.name ?? template?.name ?? (mode === "edit" ? "worker" : "inspector"),
-    description: template?.description ?? "Inline role",
-    mode, prompt,
-    ...(template?.model ? { model: template.model } : {}),
-    ...(template?.thinking ? { thinking: template.thinking } : {}),
+    name, description: template?.description ?? "Inline role", mode, prompt,
+    ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(tools ? { tools } : {}),
+    ...(timeoutMs ? { timeoutMs } : {}), ...(maxTurns ? { maxTurns } : {}), ...(maxTokens ? { maxTokens } : {}), ...(maxCostUsd ? { maxCostUsd } : {}),
     source: template?.source ?? "inline",
   };
 }

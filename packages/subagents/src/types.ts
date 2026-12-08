@@ -2,12 +2,16 @@
 export type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const satisfies readonly Thinking[];
 export type Mode = "inspect" | "edit";
-export interface Profile {
+/** Run guard limits; an unset limit is off. */
+export interface Limits { timeoutMs?: number; maxTurns?: number; maxTokens?: number; maxCostUsd?: number }
+export interface Profile extends Limits {
   name: string;
   description: string;
   mode: Mode;
   model?: string;
   thinking?: Thinking;
+  /** Narrows the mode's tools; `subagent` allows nesting. Undefined = every mode tool. */
+  tools?: string[];
   prompt: string;
   source: string;
 }
@@ -22,11 +26,23 @@ export interface Task {
   cwd?: string;
   model?: string;
   thinking?: Thinking;
+  /** edit mode: run in a fresh Git worktree on its own branch; merge back with the merge action. */
+  worktree?: boolean;
+  /** chain/workflow only: tasks with the same step run in parallel; steps run in ascending order. */
+  step?: number;
 }
-export interface Config { maxConcurrent: number; maxRuns: number; timeoutMs: number }
+export interface Watchdog extends Limits { idleMs: number; loopRepeats: number }
+export interface Config {
+  maxConcurrent: number; maxRuns: number; timeoutMs: number;
+  /** Delegation levels below the main session: 1 means sub-agents cannot delegate. */
+  maxDepth: number;
+  watchdog: Watchdog;
+  /** Per-agent profiles, keyed by template name. */
+  agents: Record<string, Partial<Pick<Profile, "model" | "thinking" | "tools"> & Limits>>;
+}
 export type State = "starting" | "running" | "waiting_for_agent" | "cancelling"
-  | "completed" | "failed" | "cancelled" | "cleanup_unknown";
-export type FailureKind = "transient_provider" | "provider" | "cancelled" | "unknown";
+  | "completed" | "failed" | "cancelled" | "interrupted" | "cleanup_unknown";
+export type FailureKind = "transient_provider" | "provider" | "cancelled" | "interrupted" | "unknown";
 export interface ResumeState {
   eligible: boolean;
   attempts: number;
@@ -71,7 +87,20 @@ export interface RunRecord {
   sessionId?: string;
   contextUsage?: ContextEstimate;
   toolErrors?: number;
+  /** Original request, kept so an interrupted run can be prepared again after Pi restarts. */
+  spec?: Task;
+  /** Delegation depth: 1 for the agent's own sub-agents. */
+  depth?: number;
+  /** Run that launched this one (nested delegation). */
+  parent?: string;
+  /** Chain or workflow this run belongs to. */
+  group?: string;
+  worktree?: WorktreeInfo;
+  turns?: number;
+  /** Why the run guard stopped the run. */
+  watchdog?: string;
 }
+export interface WorktreeInfo { path: string; branch: string; base: string; repo: string; merged?: "applied" | "discarded" }
 export interface SubAgentResult { report: string; usage?: Usage; toolErrors: number }
 export interface SubAgent {
   prompt(message?: string): Promise<SubAgentResult>;
@@ -84,6 +113,7 @@ export interface SubAgent {
 }
 export const PREVIEW_LINES = 24;
 export const RESUME_PROMPT = "Continue the original task from this saved conversation. A transient provider failure interrupted the previous attempt. Do not repeat completed tool calls; inspect the current state and finish the original task.";
+export const INTERRUPTED_PROMPT = "Continue the original task from this saved conversation. Pi stopped or reloaded while you were working. Do not repeat completed tool calls; inspect the current state and finish the original task.";
 export interface RunContext {
   signal: AbortSignal;
   directory: string;
@@ -94,10 +124,16 @@ export interface RunContext {
   /** Preserve launch-time review context without making it model-facing. */
   baseline?(head: string | undefined): void;
   progress(tool?: string): void;
+  /** Turn ends and tool calls (name plus an argument digest), for the run guard. */
+  activity?(kind: "turn" | "tool", detail?: string): void;
   preview(line: string): void;
   transcript(path: string): void;
   ask(message: string, signal?: AbortSignal): Promise<string>;
+  /** Messages to the agent and other runs, and the shared board; absent when the owner offers none. */
+  team?: TeamPort;
 }
+/** A run's side of the owner's mailbox; text only. */
+export interface TeamPort { send(to: string, text: string): string; board(key?: string, text?: string): string }
 export interface ResumeFrom { sessionPath: string; launchHead?: string; sessionId?: string }
 export interface PreparedTask {
   /** Resolved human role label; the record keeps this as `agent`. */
@@ -108,6 +144,9 @@ export interface PreparedTask {
   workspace: string;
   model: string;
   thinking: Thinking;
+  spec?: Task;
+  limits?: Limits;
+  worktree?: WorktreeInfo;
   /** Recheck live policy before admission or resume mutates evidence/capacity. */
   validate(signal?: AbortSignal): void | Promise<void>;
   start(context: RunContext, resumeFrom?: ResumeFrom): Promise<SubAgent>;
@@ -130,5 +169,5 @@ function describe(error: unknown, depth: number): string {
 /** True while the run still occupies concurrency and workspace capacity.
  *  cleanup_unknown stays live: cleanup was not confirmed, so the slot is never released. */
 export function isLive(state: State): boolean {
-  return !["completed", "failed", "cancelled"].includes(state);
+  return !["completed", "failed", "cancelled", "interrupted"].includes(state);
 }

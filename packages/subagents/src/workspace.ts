@@ -3,14 +3,14 @@ import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
-export function git(cwd: string, args: string[], signal?: AbortSignal): Promise<string> {
+export function git(cwd: string, args: string[], signal?: AbortSignal, timeout = 10000): Promise<string> {
   // Case-insensitive GIT_* stripping: Windows environment variables are case-insensitive.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("GIT_")));
   env.LC_ALL = "C"; // Deterministic English fatals for error classification.
   env.LANG = "C";
   return new Promise((resolve, reject) => {
     execFile("git", ["--no-optional-locks", "--literal-pathspecs", "--no-pager", "-c", "core.fsmonitor=false", "-C", cwd, ...args], {
-      env, signal, timeout: 10000, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", windowsHide: true,
+      env, signal, timeout, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", windowsHide: true,
     }, (error, stdout, stderr) => {
       if (!error) return resolve(stdout);
       const detail = (stderr || error.message).trim();

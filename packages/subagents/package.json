@@ -1,7 +1,7 @@
 {
   "name": "@anorebel/pi-ano-subagents",
   "version": "0.2.0",
-  "description": "Lean subagent tool for Pi Coding Agent: 1-4 tasks per run, inspect or edit mode",
+  "description": "Subagents for Pi Coding Agent: parallel runs, chains and saved workflows, built-in agents, worktree isolation, nesting, messaging, run guard, fleet view and pi-subagents compatibility",
   "license": "MIT",
   "author": "Ano Rebel",
   "repository": {
@@ -34,7 +34,9 @@
   },
   "files": [
     "dist",
-    "skills"
+    "skills",
+    "agents",
+    "workflows"
   ],
   "scripts": {
     "build": "bunx tsc -b"

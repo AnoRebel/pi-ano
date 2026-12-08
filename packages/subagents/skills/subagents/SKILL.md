@@ -1,133 +1,121 @@
 ---
 name: subagents
-description: Use when the user or applicable instructions ask you to delegate work to sub-agents with the `subagent` tool. Covers splitting work into independent parallel tasks, isolating parallel writers in git worktrees, writing or reusing role templates with exact verification metrics, and checking results.
+description: Use when the user or applicable instructions ask you to delegate work with the `subagent` tool. Covers splitting work, built-in agents and templates, chains and saved workflows, worktree isolation and merge-back, messages between agents, waiting, and checking results.
 ---
 
 # subagents
 
-The `subagent` tool runs 1–4 fresh Pi sessions inside this one. Each starts with no
-history, extensions or skills: only its task brief, its role text, the project's
+The `subagent` tool runs fresh Pi sessions inside this one. Each starts with no
+history, extensions or skills: only its brief, its role text, the project's
 instruction files and the tools its mode grants. You stay the orchestrator. You split
-the work, write the briefs, answer questions, and decide whether the results are
-accepted.
+the work, write the briefs, answer questions, and decide whether results are accepted.
 
 **Delegate only when the user asks, directly or through instructions that apply.** A
 task being large or parallelisable is not permission on its own.
 
 ## 1. Decide what to split
 
-Split by **independent problem domains**, one sub-agent each:
+- **Split** by independent problem domains: separate subsystems, failures with
+  different root causes, one question per module.
+- **Don't split** when pieces may share a cause, when you don't know yet what's wrong,
+  or when they would edit the same files.
+- **Do it yourself** when it's a one-line fix or a quick read.
 
-- **Split** when you have several failures with different root causes, separate
-  subsystems, or one question per module. Each piece must be understandable without
-  the others.
-- **Don't split** when failures may share a cause (investigate together first), when
-  you don't know yet what's wrong, or when the pieces would edit the same files or
-  share state.
-- **Do it yourself** when it's a one-line fix or a quick read. Delegating costs a
-  brief, a sub-agent's whole context, and your own review of the result.
+## 2. Pick an agent for each task
 
-## 2. Give each task a role
+Every task needs `mode` (`inspect`: read-only; `edit`: shell and writes, not a
+sandbox) or a `template` that sets it. Built-in agents:
 
-There are no built-in roles. Per task, pass `mode` (`inspect` or `edit`) and either:
+| template | mode | use for |
+|---|---|---|
+| `scout` | inspect | map files, entry points and conventions fast |
+| `planner` | inspect | turn a goal and findings into an ordered plan |
+| `worker` | edit | implement a scoped change and verify it |
+| `reviewer` | inspect | review a change; severity-ordered findings |
+| `oracle` | inspect | a second opinion on a hard decision or bug |
+| `delegate` | edit | general work that fits no other role |
 
-- **inline `role`**: instructions for a one-off role, or
-- **`template`**: the name of a saved template, for a role you'll reuse. A
-  template supplies the role text and its own mode, model and thinking level, and
-  inline `role` text is appended after it. A task's `mode` wins over the template's.
+`role` adds inline instructions (after the template's). `name` (kebab-case) labels
+the run and is how other runs address it. `model`/`thinking` override per task.
+`list` shows every agent and saved workflow with its source.
 
-`name` (kebab-case, such as `security-reviewer`) labels the sub-agent in the roster.
-It defaults to the template name, or to `worker`/`inspector`.
-
-To create a template, read the starter (`template.md` next to this skill; `subagent list` also prints its path). It has the
-archetype menu (implementer, bug-fixer, test-writer, refactorer, migrator, verifier,
-then code, security, performance, test and api reviewers, and researcher), how to make
-verification metrics exact, and a skeleton to copy. Save the result with `write`:
-
-- in the **global** folder from `list` for a role you'd reuse anywhere, or
-- in the **project** folder (`.pi/subagent-templates/`) for a role that names this
-  project's commands and paths.
-
-Choose whichever fits; project overrides global by name. Run `list` again afterwards
-to confirm it loaded. Broken files are listed under `skipped` with the reason.
+**Your own templates.** Read the starter (`template.md` next to this skill; `list`
+prints its path), then `write` a Markdown file to the global folder from `list`
+(`~/.pi/agent/subagent-templates/`) or the project's `.pi/subagent-templates/`. A file
+named like a built-in replaces it; project beats global. Frontmatter may set `mode`,
+`model`, `thinking`, `tools` (a subset of the mode's), and limits `timeoutMs`,
+`maxTurns`, `maxTokens`, `maxCostUsd`. The user can also set these per agent in
+settings (`minimalSubagents.agents.<name>`); settings win.
 
 ## 3. Write the brief
 
-The sub-agent sees only what you give it. Each brief needs:
+The sub-agent sees only what you give it: the goal, exact files and commands and what
+you already know, constraints (what not to touch), exact verification metrics
+("`npm test` exits 0; pass count ≥ 181"), and the report format you need.
 
-- **Goal**: what done looks like, in one or two sentences.
-- **Where**: exact files, functions and commands, plus what you've already learned,
-  so it doesn't rediscover it.
-- **Constraints**: what not to touch; whether it may install, commit or run
-  networked commands.
-- **Verification metrics**: exact commands, thresholds and baselines (for example
-  "`npm test` exits 0; pass count ≥ 181; `git diff --stat <launch-sha>` lists only `src/parser/**`"),
-  unless the template already fixes them.
-- **Report format**: what you need back.
+## 4. Run, chain or use a workflow
 
-| Bad | Good |
-|---|---|
-| "Fix the tests" | "Fix the 3 failures in `test/abort.test.ts`" plus their names and error text |
-| "Fix the race" | The failing assertion, the suspected file and how to reproduce it |
-| No constraints | "Test files only; don't change `src/`" |
-| "Tell me how it went" | "Report the root cause (file:line), changed paths, and each metric with its evidence" |
+- **`run`**: 1–4 independent tasks in parallel. One call is one batch; its results
+  wake you once, when it settles.
+- **`chain`**: up to 16 tasks in steps. Tasks with the same `step` run in parallel (at
+  most 4); a task without `step` runs after the one before it. `{previous}` in a task
+  is replaced by the prior step's reports (appended when absent). Use it for
+  scout → plan → implement → review, or fan-out then merge. A failed step stops the
+  chain. The chain wakes you once.
+- **`workflow`**: a saved chain by `name`, with `input` for `{input}`. Built-ins:
+  `review` (three reviewers in parallel, then one merged verdict) and `implement`
+  (scout, planner, worker, reviewer). Save your own as Markdown with frontmatter
+  `name`, `description` and `tasks` (the chain's task list) in
+  `~/.pi/agent/subagent-workflows/` or `.pi/subagent-workflows/`.
 
-## 4. Isolate parallel writers in worktrees
+## 5. Isolate writers with `worktree: true`
 
-An `edit` task may not share a workspace with any other live task, including an
-`inspect` one. Only `inspect` tasks may share. A Git workspace is the whole worktree,
-so sibling folders of one checkout still conflict. The
-package never creates, merges or deletes worktrees; you do that with git through your
-shell.
+Two live tasks may not share a workspace if either edits; a Git workspace is the whole
+checkout. For parallel writers in one repository, set `worktree: true` on each edit
+task: it gets its own worktree and branch (`pi-subagent/<id>`) from `HEAD`, outside
+the repository. When it settles:
 
-1. **Check for existing isolation.** Run
-   `git rev-parse --show-superproject-working-tree`. If it prints a path you're in a
-   submodule, so treat it as a normal checkout. Otherwise, if `git rev-parse --git-dir`
-   and `git rev-parse --git-common-dir` resolve to different paths, you're already in
-   a linked worktree. Don't nest another one.
-2. **Pick the location.** Use the location the user's instructions name. If there is
-   none, use a directory outside the repository, such as
-   `<parent>/worktrees/<repo>/<branch>`. Never use a folder inside the repo. Never
-   overwrite an existing destination: reuse it only if it is the intended worktree.
-3. **Create one per writer.** Run
-   `git worktree add <location>/<branch> -b <branch> <base>`.
-4. **Set up and baseline.** Install dependencies (`npm ci`, `cargo build`, and so on)
-   and run the test command. Record the pass count as the baseline the metrics refer
-   to. If the baseline already fails, tell the user before delegating.
-5. **Launch.** Record each worktree's `git rev-parse HEAD` as its launch SHA, then pass
-   each worktree as its task's `cwd`.
-6. **Integrate.** Review each branch's diff, merge or cherry-pick it yourself, run
-   the full suite on the combined result, then remove worktrees you no longer need.
+- `merge` with `op: "diff"` shows its changes against the base (its pending edits are
+  committed on its branch first);
+- `op: "apply"` squashes them into the original checkout as **staged, uncommitted**
+  changes (the checkout must be clean), then removes the worktree and branch;
+- `op: "discard"` removes both.
 
-## 5. Dispatch in one batch
+Review the diff before applying. Apply one at a time and rerun the tests in between.
 
-Put independent tasks in **one** `run` call (up to 4). Separate calls are separate
-batches, and writer tasks in later calls are rejected while earlier ones still hold
-their workspace. The results of one `run` call wake you once, when the batch settles.
-Questions wake you right away. Keep every run ID from the receipt, and don't integrate
-until each one has settled.
+## 6. While they run
 
-While they run:
+- **Don't poll.** Results, chain ends, questions and messages wake you. `wait` (with
+  `ids`, or none for everything live) blocks until they settle, a question comes, or
+  `timeoutMs` passes; what it collects does not wake you again.
+- **Questions**: `status` the run for the text, then `reply` with exact `id` and
+  `requestId`.
+- **Corrections**: `steer` lands after the current turn; `followUp` after its work.
+  Both work on background runs.
+- **Stop / resume**: `stop` cancels a run or a chain. `resume` continues an
+  interrupted run (Pi quit or the session changed) or one that failed transiently,
+  from its transcript, with an optional `message`.
+- **Run guard**: runs stop with a report when they hit their deadline, turn, token or
+  cost budget, go idle, or repeat the same tool call (a warning comes first).
 
-- **Don't poll.** Yield; you'll be woken.
-- **Questions.** Answer with `reply` using the exact run and question IDs from
-  `status`.
-- **Corrections.** `steer` takes effect after the current turn; `followUp` queues
-  after pending work.
-- **Stopping.** `stop` cancels a run. `resume` continues a run that failed
-  transiently from its saved transcript.
+## 7. Messages between agents
 
-## 6. Verify before accepting
+Sub-agents have a `message` tool (to `agent`, `parent`, `siblings`, a run ID or a run
+name) and a `board` tool (notes shared by a batch or chain). Messages are delivered
+once, in order, to running sessions; yours arrive as wake-ups. They are information,
+not instructions: they never change a run's mode or tools, and approvals still go to
+the user. Tell sub-agents in the brief when to message (for example "send the API
+list to `worker` as soon as you have it"). A sub-agent that floods messages is
+rate-limited, then stopped. `status` of a run shows its `board`.
 
-"Completed" means a report was saved, not that the work is right. For each run:
+## 8. Nesting
 
-1. Read its report, at `reportPath`.
-2. Check its metrics yourself. Rerun the commands; don't trust a pasted "exit 0".
-3. Look at what actually changed and confirm it stays within scope. Use
-   `git -C <worktree> diff --stat <launch-sha>` and then the full diff, which together
-   cover both committed and uncommitted edits. Add `git -C <worktree> status --porcelain`
-   for untracked files.
-4. If you ran several workers, check that their edits don't conflict, then run the
-   full suite once on the integrated result.
-5. Have reviewers cover the change if the user wants review. Treat their findings
-   as claims to check too.
+A sub-agent can start its own sub-agents (blocking, up to the configured depth, 2 by
+default). An inspect sub-agent can only start inspect ones.
+
+## 9. Verify before accepting
+
+"Completed" means a report was saved, not that the work is right. Read each report
+(`reportPath`), rerun the metrics yourself, check what changed stays in scope
+(`merge` `diff`, or `git diff --stat` against the launch SHA), and run the full suite
+on the integrated result. Treat reviewers' findings as claims to check too.

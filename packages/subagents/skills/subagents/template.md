@@ -1,8 +1,9 @@
 # Sub-agent template starter
 
-This package ships no fixed roles. Each task either carries `role` instructions
-inline or names a saved `template`, or both: the template first, then the inline
-text. Use this guide to write one, then save it with your ordinary `write` tool.
+Six agents ship built in (scout, planner, worker, reviewer, oracle, delegate). Each
+task carries `role` instructions inline or names a `template`, or both: the template
+first, then the inline text. Use this guide to write your own or to replace a built-in
+(save a file with its name), then save it with your ordinary `write` tool.
 
 - **Global** (`<agentDir>/subagent-templates/<name>.md`): a role you'd reuse in
   any project, such as `security-reviewer`.
@@ -11,12 +12,14 @@ text. Use this guide to write one, then save it with your ordinary `write` tool.
   when the project is trusted, and they override a global template of the same name.
 
 `subagent list` prints both folder paths and any template that failed to load, with
-the reason. The filename must equal `name`.
+the reason. The filename must equal `name`. Besides `name`, `description` and `mode`,
+frontmatter may set `model`, `thinking`, `tools` (a subset of the mode's tools) and run
+guard limits: `timeoutMs`, `maxTurns`, `maxTokens`, `maxCostUsd`.
 
 ## 1. Pick a family and an archetype
 
 The mode is the only thing that grants tools. `inspect` has read, grep, find, ls,
-diff and contact_agent, and no shell. `edit` adds bash, edit and write. Neither is
+diff, contact_agent, message and board, and no shell. `edit` adds bash, edit and write. Neither is
 an OS sandbox.
 
 ### Workers (`mode: edit`) change the workspace

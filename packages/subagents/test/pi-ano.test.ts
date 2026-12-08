@@ -66,7 +66,7 @@ test("with pi-subagents loaded this package registers no tool, command or skill"
 test("the SUBAGENTS panel can ask for runs before the first run and is told at session_start", () => {
   const h = host({ getCommands: () => [], getAllTools: () => [] });
   h.start("s1");
-  assert.deepEqual(h.emitted.at(-1), { name: RUNS_EVENT, data: { version: 1, sessionId: "s1", runs: [] } });
+  assert.deepEqual(h.emitted.at(-1), { name: RUNS_EVENT, data: { version: 1, sessionId: "s1", runs: [], hint: "ctrl+alt+s fleet" } });
   h.bus.get(RUNS_REQUEST)!({ version: 1, sessionId: "s1" });
   assert.equal(h.emitted.length, 2);
   h.bus.get(RUNS_REQUEST)!({ version: 2, sessionId: "s1" });
@@ -81,6 +81,8 @@ test("token footprint stays under its ceiling", () => {
   const skill = readFileSync(new URL("../skills/subagents/SKILL.md", import.meta.url), "utf8");
   const listing = tokens(/^name: .*$/m.exec(skill)![0] + /^description: .*$/m.exec(skill)![0]);
   console.log(`subagent tool ≈ ${tool} tokens, skill listing ≈ ${listing} tokens, skill body ≈ ${tokens(skill)} tokens (read on demand)`);
-  assert(tool <= 1100, `tool definition ≈ ${tool} tokens`);
-  assert(listing <= 100, `skill listing ≈ ${listing} tokens`);
+  // Measured: tool ≈ 616 (951 before chains, workflows, wait, merge and worktrees: the flat schema is cheaper
+  // than the old union of closed branches), listing ≈ 74. A little headroom, no more.
+  assert(tool <= 650, `tool definition ≈ ${tool} tokens`);
+  assert(listing <= 80, `skill listing ≈ ${listing} tokens`);
 });

@@ -1,4 +1,5 @@
 // Adapted from pi-subagents (MIT, GaganSD): https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-subagents
+import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { getSupportedThinkingLevels, isRetryableAssistantError, type Api, type Model, type AssistantMessage } from "@earendil-works/pi-ai";
@@ -10,7 +11,8 @@ import { Type } from "typebox";
 import { captureHead, diffTool } from "./diff.ts";
 import { formatMessage } from "./transcript.ts";
 import { measuredUsage } from "./usage.ts";
-import type { ContextEstimate, FailureKind, SubAgent, PreparedTask, Profile, ResumeFrom, RunContext, Task, Telemetry, Thinking } from "./types.ts";
+import { createWorktree } from "./worktree.ts";
+import type { ContextEstimate, FailureKind, SubAgent, PreparedTask, Profile, ResumeFrom, RunContext, Task, TeamPort, Telemetry, Thinking, WorktreeInfo } from "./types.ts";
 
 export function contextEstimate(usage: ContextUsage | undefined, window?: number): ContextEstimate {
   const limit = usage?.contextWindow ?? window;
@@ -28,7 +30,29 @@ function publishTelemetry(context: RunContext, snapshot: Telemetry): void {
 export const INSPECT_TOOLS = ["read", "grep", "find", "ls", "diff", "contact_agent"];
 export const EDIT_TOOLS = [...INSPECT_TOOLS, "bash", "edit", "write"];
 const QuestionParams = Type.Object({ message: Type.String({ minLength: 1, maxLength: 8192 }) }, { additionalProperties: false });
-const BOUNDARY = `You are a sub-agent, not the agent. Perform only your task. You cannot delegate or resume other agents.
+const NestedParams = Type.Object({
+  tasks: Type.Array(Type.Object({
+    task: Type.String({ minLength: 1, maxLength: 32768 }),
+    mode: Type.Optional(Type.String({ enum: ["inspect", "edit"] })),
+    template: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+    role: Type.Optional(Type.String({ minLength: 1, maxLength: 16384 })),
+    name: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+    worktree: Type.Optional(Type.Boolean()),
+  }, { additionalProperties: false }), { minItems: 1, maxItems: 4 }),
+}, { additionalProperties: false });
+/** Runs 1–4 nested tasks and returns their reports; the owner validates and admits them. */
+export type Delegate = (tasks: unknown[], signal?: AbortSignal) => Promise<string>;
+function nestedTool(delegate: Delegate): ToolDefinition<typeof NestedParams> {
+  return {
+    name: "subagent", label: "Sub-agent",
+    description: "Delegate 1–4 independent tasks to fresh sub-agents and wait for their reports. Each task needs mode (inspect or edit) or a template (scout, planner, worker, reviewer, oracle, delegate, or saved). Edit tasks in one Git repo need worktree:true. Use only for clearly separable work.",
+    parameters: NestedParams,
+    async execute(_id, args, signal) {
+      return { content: [{ type: "text", text: await delegate(args.tasks, signal) }], details: undefined };
+    },
+  };
+}
+const BOUNDARY = `You are a sub-agent, not the agent. Perform only your task. Do not resume other agents.
 Use contact_agent for missing decisions; do not improvise around missing required safety policy or tools.
 Your tools run with the host's OS permissions, not in a sandbox. Stay in your assigned workspace and scope.
 Return your report normally. The host saves it; do not write a report file yourself or send a completion question.
@@ -51,6 +75,31 @@ export function contactAgentTool(context: RunContext): ToolDefinition<typeof Que
   };
 }
 
+const MessageParams = Type.Object({
+  to: Type.Optional(Type.String({ minLength: 1, maxLength: 64, description: "agent (default), parent, siblings, a run ID or a run name" })),
+  text: Type.String({ minLength: 1, maxLength: 4000 }),
+}, { additionalProperties: false });
+const BoardParams = Type.Object({
+  key: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+  text: Type.Optional(Type.String({ maxLength: 8000 })),
+}, { additionalProperties: false });
+/** Mid-run messages to the agent or other runs; delivery does not wait for a reply. */
+export function teamTools(team: TeamPort): ToolDefinition[] {
+  const message: ToolDefinition<typeof MessageParams> = {
+    name: "message", label: "Message",
+    description: "Send a short message without waiting: to the agent (default), parent, siblings, or a run by ID or name. For findings others need now; your final report still goes in your reply. Replies arrive as messages.",
+    parameters: MessageParams,
+    async execute(_id, args) { return { content: [{ type: "text", text: team.send(args.to ?? "agent", args.text) }], details: undefined }; },
+  };
+  const board: ToolDefinition<typeof BoardParams> = {
+    name: "board", label: "Board",
+    description: "Shared notes for your batch or chain: key+text writes, key reads, nothing lists.",
+    parameters: BoardParams,
+    async execute(_id, args) { return { content: [{ type: "text", text: team.board(args.key, args.text) }], details: undefined }; },
+  };
+  return [message, board] as unknown as ToolDefinition[];
+}
+
 export interface NativeOptions {
   agentDir: string;
   runtime: ModelRuntime;
@@ -64,6 +113,18 @@ export interface NativeOptions {
   scopedModels(): readonly string[];
   /** Policy carriers the owner requires in every child (automode's relay and gate); their tools join the mode's. */
   extensions?: readonly string[];
+  /** Nested delegation, offered while the depth limit allows and the profile's tools include it. */
+  delegate?: Delegate;
+  /** Worktree to create at start; cwd and workspace then point inside it. */
+  worktree?: WorktreeInfo;
+  /** Directory whose project settings apply (the original cwd for a worktree task). */
+  settingsCwd?: string;
+}
+
+/** The mode's tools, narrowed by a profile's `tools` list; contact_agent always stays. */
+export function modeTools(profile: Pick<Profile, "mode" | "tools">): string[] {
+  const all = profile.mode === "edit" ? EDIT_TOOLS : INSPECT_TOOLS;
+  return profile.tools ? all.filter(tool => tool === "contact_agent" || profile.tools!.includes(tool)) : [...all];
 }
 
 /** Model and policy resolution happens before the manager admits any batch member. */
@@ -96,17 +157,23 @@ export function prepareNative(options: NativeOptions): PreparedTask {
   };
   // No extension discovery is allowed; only trusted global/project instruction
   // files and ordinary Pi settings are inherited. This manager never writes them.
-  const disk = SettingsManager.create(options.cwd, options.agentDir, { projectTrusted: true });
+  const disk = SettingsManager.create(options.settingsCwd ?? options.cwd, options.agentDir, { projectTrusted: true });
   const errors = disk.drainErrors();
   if (errors.length) throw new Error(`Cannot load Pi settings: ${errors.map(error => error.error.message).join("; ")}`);
   const settings = SettingsManager.inMemory({
     ...disk.getSettings(), packages: [], extensions: [], skills: [], prompts: [], themes: [],
     cacheWarming: "off", enableSkillCommands: false,
   }, { projectTrusted: true });
+  const limits = Object.fromEntries((["timeoutMs", "maxTurns", "maxTokens", "maxCostUsd"] as const)
+    .filter(key => profile[key] !== undefined).map(key => [key, profile[key]]));
+  const delegate = options.delegate && (!profile.tools || profile.tools.includes("subagent")) ? options.delegate : undefined;
   return {
-    agent: profile.name, task: task.task, cwd: options.cwd, workspace: options.workspace, model: name, thinking, mode: profile.mode, validate: async signal => { await validate(signal); },
+    agent: profile.name, task: task.task, cwd: options.cwd, workspace: options.workspace, model: name, thinking, mode: profile.mode,
+    spec: task, limits, ...(options.worktree ? { worktree: options.worktree } : {}),
+    validate: async signal => { await validate(signal); },
     async start(context, resumeFrom?: ResumeFrom) {
       context.signal.throwIfAborted();
+      if (options.worktree) await createWorktree(options.worktree, context.signal);
       if (!resumeFrom) publishTelemetry(context, { pid: process.pid, contextUsage: contextEstimate(undefined, resolve().contextWindow) });
       if (resumeFrom) {
         if (!resumeFrom.sessionId) throw new Error("Resume requires the saved native session identity");
@@ -133,13 +200,14 @@ export function prepareNative(options: NativeOptions): PreparedTask {
       if (loaded.extensions.length !== required.length || loaded.errors.length) {
         throw new Error(`Sub-agent loaded unexpected extensions or extension errors${loaded.errors.length ? `: ${loaded.errors.map(error => error.error).join("; ")}` : ""}`);
       }
-      const tools = [...profile.mode === "edit" ? EDIT_TOOLS : INSPECT_TOOLS, ...new Set(loaded.extensions.flatMap(extension => [...extension.tools.keys()]))];
+      const team = context.team ? teamTools(context.team) : [];
+      const tools = [...modeTools(profile), ...team.map(tool => tool.name), ...(delegate ? ["subagent"] : []), ...new Set(loaded.extensions.flatMap(extension => [...extension.tools.keys()]))];
       // Snapshot plain model metadata so even an in-place catalog edit cannot change this attempt.
       const model = structuredClone(await validate(context.signal));
       const { session } = await createAgentSession({
         cwd: options.cwd, agentDir: options.agentDir, modelRuntime: runtime, model, thinkingLevel: thinking,
         settingsManager: settings, resourceLoader: loader, tools,
-        customTools: [diffTool(options.workspace, head), contactAgentTool(context)],
+        customTools: [diffTool(options.workspace, head), contactAgentTool(context), ...team, ...(delegate ? [nestedTool(delegate)] : [])],
         sessionManager: resumeFrom
           ? SessionManager.open(resumeFrom.sessionPath, path.dirname(resumeFrom.sessionPath), options.cwd)
           : SessionManager.create(options.cwd, path.join(context.directory, "transcript")),
@@ -231,7 +299,11 @@ export function wrapSession(session: AgentSession, task: string, context: RunCon
       return;
     }
     if (event.type === "agent_settled") { settled = true; return; }
-    if (event.type === "tool_execution_start") tools.set(event.toolCallId, event.toolName);
+    if (event.type === "turn_end") { try { context.activity?.("turn"); } catch { /* The guard never breaks the session. */ } return; }
+    if (event.type === "tool_execution_start") {
+      tools.set(event.toolCallId, event.toolName);
+      try { context.activity?.("tool", `${event.toolName}:${createHash("sha1").update(JSON.stringify(event.args ?? null)).digest("hex").slice(0, 12)}`); } catch { /* As above. */ }
+    }
     else if (event.type === "tool_execution_end") { tools.delete(event.toolCallId); if (event.isError) toolErrors++; }
     else return;
     context.progress([...tools.values()].at(-1));

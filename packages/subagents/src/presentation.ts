@@ -11,6 +11,8 @@ export function stateLabel(run: RunRecord): string {
   if (run.question) return "Needs reply";
   if (run.state === "completed" && run.notificationError) return "Finished · report saved · delivery warning";
   if (run.state === "failed" && run.resume?.eligible) return "Failed · resumable";
+  if (run.state === "interrupted") return run.resume?.eligible ? "Interrupted · resumable" : "Interrupted";
+  if (run.watchdog && !isLive(run.state)) return "Stopped by run guard";
   return ({ starting: "Starting", running: "Running", waiting_for_agent: "Needs reply", cancelling: "Stopping",
     cleanup_unknown: "Cleanup unknown", completed: "Finished · report saved", failed: "Failed", cancelled: "Cancelled" })[run.state];
 }

@@ -197,6 +197,12 @@ test("pi-ano-subagents pushes its runs: asked at session_start, no pi-subagents 
   expect(host.panel("subagents")?.summary).toBe("1 active");
   host.pi.events.emit(PIANO_RUNS_EVENT, { version: 1, sessionId: "s", runs: [{ id: "a", name: "reviewer", state: "cancelled" }] });
   expect(host.panel("subagents")?.summary).toBe("0 active");
+  host.pi.events.emit(PIANO_RUNS_EVENT, { version: 1, sessionId: "s", hint: "ctrl+alt+s fleet",
+    runs: [{ id: "c", name: "Scout 1", state: "interrupted", cost: "$0.012" }] });
+  const lines = host.panel("subagents")?.render(60) ?? [];
+  expect(lines[0]).toContain("■ Scout 1");
+  expect(lines[0]).toContain("$0.012");
+  expect(lines.at(-1)).toBe("ctrl+alt+s fleet");
   await host.fire("tool_execution_end", { toolName: "subagent" });
   await Bun.sleep(1);
   expect(rpc).toBe(0);

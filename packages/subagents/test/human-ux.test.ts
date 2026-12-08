@@ -58,9 +58,11 @@ test("the package's full-viewport overlay leaves focus to Pi and restores the or
   const ctx = { ui: {
     setWidget() { assert.fail("threads must not use a host widget slot"); },
     async custom(factory: (tui: TUI, theme: Theme, keys: unknown, done: () => void) => InspectView,
-      options: { overlay?: boolean; overlayOptions: Parameters<TUI["showOverlay"]>[1] }) {
+      raw: { overlay?: boolean; overlayOptions: Parameters<TUI["showOverlay"]>[1] | (() => Parameters<TUI["showOverlay"]>[1]) }) {
+      // Re-read on every layout, so the overlay follows the sidebar's column lease.
+      const options = { ...raw, overlayOptions: typeof raw.overlayOptions === "function" ? raw.overlayOptions() : raw.overlayOptions };
       assert.equal(options.overlay, true);
-      assert.equal(options.overlayOptions?.width, "100%");
+      assert.equal(options.overlayOptions?.width, "100%", "no sidebar lease: the full width");
       assert.equal(options.overlayOptions?.maxHeight, "100%");
       // Same ordering as Pi showExtensionCustom: factory first, then showOverlay.
       const view = factory(tui, theme, undefined, () => tui.hideOverlay());

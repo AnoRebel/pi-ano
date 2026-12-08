@@ -24,10 +24,11 @@ interface Run {
   state: string;
   startedAt?: number;
   endedAt?: number;
+  cost?: string;
 }
 
 export interface WorkerPanelSource {
-  snapshot(): { runs: readonly { name: string; state: string; elapsed?: string }[]; available?: boolean; reason?: string };
+  snapshot(): { runs: readonly { name: string; state: string; elapsed?: string; cost?: string }[]; available?: boolean; reason?: string; hint?: string };
 }
 
 const STATES: Record<string, SubagentRun["state"]> = {
@@ -45,6 +46,7 @@ const STATES: Record<string, SubagentRun["state"]> = {
   cancelling: "running",
   completed: "done",
   cancelled: "stopped",
+  interrupted: "stopped",
   cleanup_unknown: "failed",
 };
 
@@ -52,7 +54,8 @@ export function createWorkersPanel(source: WorkerPanelSource): PanelContribution
   return panelFromData("subagents", "SUBAGENTS", () => {
     const state = source.snapshot();
     if (state.available === false) return { summary: "-", available: false, unavailableReason: state.reason ?? "subagent transport unavailable" };
-    return subagentsPanel(state.runs.map((run) => ({ ...run, state: STATES[run.state] ?? (run.state as SubagentRun["state"]) })));
+    const data = subagentsPanel(state.runs.map((run) => ({ ...run, state: STATES[run.state] ?? (run.state as SubagentRun["state"]) })));
+    return state.hint && state.runs.length ? { ...data, lines: [...(data.lines ?? []), state.hint] } : data;
   });
 }
 
@@ -94,6 +97,7 @@ export function readPianoRuns(data: unknown, sessionId: string | undefined): Run
     state: String(run.state),
     ...(time(run.startedAt) !== undefined ? { startedAt: time(run.startedAt) } : {}),
     ...(time(run.endedAt) !== undefined ? { endedAt: time(run.endedAt) } : {}),
+    ...(typeof run.cost === "string" ? { cost: run.cost.slice(0, 16) } : {}),
   }));
 }
 
@@ -105,6 +109,7 @@ export default function workersPanel(pi: ExtensionAPI): void {
   let available = false;
   let error: string | undefined;
   let runs: Run[] = [];
+  let hint: string | undefined;
   let sessionId: string | undefined;
   /** Set once pi-ano-subagents answered for this session; pi-subagents is then not polled. */
   let piano = false;
@@ -122,8 +127,9 @@ export default function workersPanel(pi: ExtensionAPI): void {
         return {
           runs: runs.map((run) => {
             const took = elapsed(run.startedAt, run.endedAt ?? now);
-            return { name: run.name, state: run.state, ...(took ? { elapsed: took } : {}) };
+            return { name: run.name, state: run.state, ...(took ? { elapsed: took } : {}), ...(run.cost ? { cost: run.cost } : {}) };
           }),
+          ...(piano && hint ? { hint } : {}),
         };
       },
     }),
@@ -146,6 +152,8 @@ export default function workersPanel(pi: ExtensionAPI): void {
     available = true;
     error = undefined;
     runs = next;
+    const pushed = (data as { hint?: unknown } | null)?.hint;
+    hint = typeof pushed === "string" ? pushed.slice(0, 40) : undefined;
     changed();
   });
 
