@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { createQuestionForm } from "../src/form";
+import { createQuestionForm, type QuestionFormOptions } from "../src/form";
+import type { FormDraft } from "../src/types";
 import type { AskQuestion, FormResult } from "../src/types";
 
 const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as any;
 
-function fixture(questions: AskQuestion[], rows = 24) {
+function fixture(questions: AskQuestion[], rows = 24, extra: Partial<QuestionFormOptions> = {}) {
   const results: FormResult[] = [];
   const rendered: string[][] = [];
   const tui = { terminal: { rows, columns: 80 }, requestRender() {} } as any;
@@ -16,6 +17,7 @@ function fixture(questions: AskQuestion[], rows = 24) {
     done: (result) => results.push(result),
     invalidate: () => {},
     deadline: Date.now() + 30_000,
+    ...extra,
   });
   const render = (width = 80) => {
     const lines = form.render(width);
@@ -116,4 +118,75 @@ test("long option lists scroll inside a bounded height and keep the cursor visib
   const scrolled = render();
   expect(scrolled.length).toBeLessThanOrEqual(16);
   expect(scrolled.join("\n")).toContain("Option 26");
+});
+
+test("Ctrl+L defers only where answering later is allowed", () => {
+  const blocked = fixture([single]);
+  blocked.render();
+  blocked.form.handleInput("\x0c");
+  expect(blocked.results).toEqual([]);
+
+  const allowed = fixture([single], 24, { allowDefer: true });
+  allowed.render();
+  allowed.form.handleInput("\x0c");
+  expect(allowed.results[0]?.status).toBe("deferred");
+});
+
+test("Esc hides a queued form instead of cancelling it", () => {
+  const { form, results, render } = fixture([single], 24, { allowDefer: true, escapeDefers: true });
+  render();
+  form.handleInput("\x1b");
+  expect(results[0]?.status).toBe("deferred");
+});
+
+test("t switches a question to multi-select", () => {
+  const { form, results, render } = fixture([single]);
+  render();
+  form.handleInput("t");
+  expect(render().join("\n")).toContain("[ ] App");
+  form.handleInput(" ");
+  form.handleInput("\x1b[B");
+  form.handleInput(" ");
+  form.handleInput("\x1b[B");
+  form.handleInput("\x1b[B");
+  form.handleInput("\r");
+  expect(results[0]?.answers.scope?.values).toEqual(["App", "Core"]);
+});
+
+test("a draft is restored and every change is reported", () => {
+  const changes: FormDraft[] = [];
+  const { form, results, render } = fixture([single, text], 24, {
+    draft: { answers: { note: { values: [], customText: "kept" } } },
+    onChange: (draft) => changes.push(draft),
+  });
+  render();
+  form.handleInput("\x1b[B");
+  form.handleInput("\r");
+  expect(changes.at(-1)?.answers.scope?.values).toEqual(["Core"]);
+  form.handleInput("\x1b[B");
+  form.handleInput("\r");
+  expect(results[0]?.answers.note?.customText).toBe("kept");
+});
+
+test("the first key stops the countdown and hides it", () => {
+  let interactions = 0;
+  const { form, render } = fixture([single], 24, { onInteract: () => { interactions += 1; } });
+  expect(render()[0]).toMatch(/\d+s/);
+  form.handleInput("\x1b[B");
+  form.handleInput("\x1b[A");
+  expect(interactions).toBe(1);
+  expect(render()[0]).not.toMatch(/\d+s/);
+});
+
+test("the paste key puts clipboard contents into the answer", async () => {
+  const { form, results, render } = fixture([text], 24, {
+    keys: { matches: (data, id) => data === "\x16" && id === "app.clipboard.pasteImage" },
+    paste: async () => "/tmp/shot.png",
+  });
+  render();
+  form.handleInput("\x16");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  form.handleInput("\r");
+  form.handleInput("\r");
+  expect(results[0]?.answers.note?.customText).toBe("/tmp/shot.png");
 });

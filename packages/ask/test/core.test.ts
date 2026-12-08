@@ -65,6 +65,35 @@ test("rejects an option that is not on the question", () => {
   expect(() => form.choose("scope", ["Missing"])).toThrow(/option/i);
 });
 
+test("t switches single and multi; back to single keeps the first pick", () => {
+  const form = createForm([single]);
+  expect(form.toggleType("scope")).toBe("multi");
+  expect(form.questions[0]?.type).toBe("multi");
+  form.choose("scope", ["Core", "App"]);
+  expect(form.toggleType("scope")).toBe("single");
+  expect(form.draft("scope")?.values).toEqual(["Core"]);
+  expect(form.snapshot().types).toBeUndefined();
+  expect(form.toggleType("scope")).toBe("multi");
+  expect(form.snapshot().types).toEqual({ scope: "multi" });
+});
+
+test("a draft snapshot restores answers and type toggles", () => {
+  const first = createForm([single, text]);
+  first.toggleType("scope");
+  first.choose("scope", ["App", "Core"]);
+  first.setNote("note", "later");
+  const restored = createForm([single, text], first.snapshot());
+  expect(restored.questions[0]?.type).toBe("multi");
+  expect(restored.submit().answers.scope?.values).toEqual(["App", "Core"]);
+});
+
+test("defer ends the form without answers", () => {
+  const form = createForm([single]);
+  form.choose("scope", ["App"]);
+  expect(form.defer()).toEqual({ status: "deferred", answers: {}, unanswered: ["scope"], skipped: [] });
+  expect(form.snapshot().answers.scope?.values).toEqual(["App"]);
+});
+
 test("submitting twice is refused", () => {
   const form = createForm([single]);
   form.choose("scope", ["App"]);

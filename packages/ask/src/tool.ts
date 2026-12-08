@@ -1,4 +1,4 @@
-import type { AskQuestion, FormAnswer, FormResult } from "./types.js";
+import type { AskQuestion, FormAnswer, FormDraft, FormResult } from "./types.js";
 import { ENVELOPE_PREFIX, ENVELOPE_SUFFIX } from "./legacy.js";
 
 export type AskStatus = "submitted" | "cancelled" | "unavailable" | "invalid" | "queued" | "deferred" | "expired";
@@ -18,23 +18,39 @@ export interface AskOutput {
   skipped: string[];
   expired: string[];
   comment?: string;
+  /** Ties a `queued`/`deferred` receipt to the answer delivered later. */
+  requestId?: string;
+  /** Forms waiting, this one included (`queued` only). */
+  pending?: number;
 }
 
 export interface PresentOptions {
   title?: string;
   timeoutSeconds?: number;
   signal: AbortSignal;
+  /** Restores an earlier draft. */
+  draft?: FormDraft;
+  /** Every change to the answers, for the session journal. */
+  onChange?: (draft: FormDraft) => void;
+  /** Ctrl+L ("answer later") ends the form as `deferred`. */
+  allowDefer?: boolean;
+  /** Esc defers instead of cancelling. */
+  escapeDefers?: boolean;
+  /** The first key pressed in the form. */
+  onInteract?: () => void;
+  notice?: string;
 }
 
 export type Presenter = (questions: readonly AskQuestion[], options: PresentOptions) => Promise<FormResult>;
 
 export interface AskDeps {
   presenter?: Presenter;
-  send?: (text: string) => void;
   signal?: AbortSignal;
+  /** Extra presentation options: draft journaling, "answer later". */
+  present?: Omit<PresentOptions, "signal" | "title" | "timeoutSeconds">;
 }
 
-const empty = (status: AskStatus): AskOutput => ({ status, answers: {}, unanswered: [], skipped: [], expired: [] });
+export const emptyOutput = (status: AskStatus): AskOutput => ({ status, answers: {}, unanswered: [], skipped: [], expired: [] });
 
 export type AskValidation = { ok: true; questions: AskQuestion[] } | { ok: false; message: string };
 
@@ -65,7 +81,7 @@ function formatAnswer(answer: FormAnswer): string {
   return values.length > 0 ? values.join(", ") : "(no input)";
 }
 
-/** Text delivered to the agent for a background or deferred answer. */
+/** Text sent to the agent for answers given outside a tool call (`/answer`). */
 export function formatAskText(questions: readonly AskQuestion[], result: FormResult): string {
   const segments = questions
     .filter((question) => result.answers[question.id])
@@ -76,69 +92,62 @@ export function formatAskText(questions: readonly AskQuestion[], result: FormRes
 
 function fallbackAnswers(questions: readonly AskQuestion[]): Record<string, FormAnswer> {
   const answers: Record<string, FormAnswer> = {};
-  const expired: string[] = [];
   for (const question of questions) {
-    const fallback = question.fallback;
-    if (fallback === undefined) {
-      expired.push(question.id);
-      continue;
-    }
-    const values = Array.isArray(fallback) ? fallback : [fallback];
+    if (question.fallback === undefined) continue;
+    const values = Array.isArray(question.fallback) ? question.fallback : [question.fallback];
     answers[question.id] = { values, labels: values };
-    expired.push(question.id);
   }
   return answers;
 }
 
 /**
- * Runs one questionnaire. Presentation is injected, so this module stays testable
- * and the tool layer chooses inline/centered dialogs.
+ * Runs one blocking questionnaire. Presentation is injected, so this module stays testable and
+ * the tool layer chooses inline/centered dialogs. Background questions are queued by the tool
+ * layer (see background.ts) and never reach this function.
  */
 export async function runAsk(input: AskInput, deps: AskDeps): Promise<AskOutput> {
   const validation = validateAskInput(input);
-  if (!validation.ok) return { ...empty("invalid"), comment: validation.message };
-  if (!deps.presenter) return empty("unavailable");
+  if (!validation.ok) return { ...emptyOutput("invalid"), comment: validation.message };
+  if (!deps.presenter) return emptyOutput("unavailable");
 
-  // A background question outlives the turn, so only a blocking one follows its signal.
   const controller = new AbortController();
-  const turn = input.background ? undefined : deps.signal;
+  const turn = deps.signal;
   const forward = () => controller.abort();
   turn?.addEventListener("abort", forward, { once: true });
   if (turn?.aborted) controller.abort();
 
+  const timeoutMs = input.timeoutSeconds ? input.timeoutSeconds * 1000 : 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expiry =
+    timeoutMs > 0
+      ? new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), timeoutMs);
+          timer.unref?.();
+        })
+      : undefined;
+
   const present = deps.presenter(validation.questions, {
+    ...deps.present,
     title: input.title,
     timeoutSeconds: input.timeoutSeconds,
     signal: controller.signal,
+    onInteract: () => {
+      // Any key stops the countdown for good; the form then waits like any other.
+      clearTimeout(timer);
+      deps.present?.onInteract?.();
+    },
   });
 
-  if (input.background) {
-    void present
-      .then((result) => {
-        if (result?.status === "submitted" && deps.send) deps.send(formatAskText(validation.questions, result));
-      })
-      .catch(() => {});
-    return empty("queued");
-  }
-
-  const timeoutMs = input.timeoutSeconds ? input.timeoutSeconds * 1000 : 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const result = timeoutMs > 0
-    ? await Promise.race([
-        present.catch(() => null),
-        new Promise<null>((resolve) => {
-          timer = setTimeout(() => resolve(null), timeoutMs);
-          timer.unref?.();
-        }),
-      ])
-    : await present;
+  const result = expiry ? await Promise.race([present.catch(() => null), expiry]) : await present;
   clearTimeout(timer);
   turn?.removeEventListener("abort", forward);
 
   if (!result) {
     // Expired: close the form so a later answer cannot be silently lost.
     controller.abort();
-    return { ...empty("expired"), answers: fallbackAnswers(validation.questions), expired: validation.questions.map((question) => question.id) };
+    const ids = validation.questions.map((question) => question.id);
+    const answers = fallbackAnswers(validation.questions);
+    return { ...emptyOutput("expired"), answers, unanswered: ids.filter((id) => !answers[id]), expired: Object.keys(answers) };
   }
 
   return {

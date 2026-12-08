@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { applyLegacy, planLegacy } from "../src/legacy";
-import { isMigrationApplied, planMigration } from "../src/migrate";
+import { enableLegacyAskTool, hadLegacyAskTool, isMigrationApplied, planMigration } from "../src/migrate";
 
 let root: string;
 let agentDir: string;
@@ -172,4 +172,28 @@ test("converting the permissions config moves the legacy extension into the back
 
 test("nothing legacy means nothing to do", () => {
   expect(planLegacy(agentDir)).toEqual({ conversions: [], disableExtension: false });
+});
+
+test("ask_user_question users keep it: rpiv-ask-user-question or the old permissions extension", () => {
+  expect(hadLegacyAskTool(agentDir, { packages: ["npm:pi-lens"] })).toBe(false);
+  expect(hadLegacyAskTool(agentDir, { packages: [{ source: "npm:@juicesharp/rpiv-ask-user-question@1.2.0" }] })).toBe(true);
+  mkdirSync(join(agentDir, "extensions", "permissions"), { recursive: true });
+  expect(hadLegacyAskTool(agentDir, {})).toBe(true);
+});
+
+test("enabling the legacy ask tool keeps other keys and never overrides a choice", () => {
+  const path = join(agentDir, "pi-ano", "ask.json");
+  expect(enableLegacyAskTool(agentDir)).toBe(true);
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ legacyTool: true });
+
+  writeFileSync(path, JSON.stringify({ notify: "off" }));
+  expect(enableLegacyAskTool(agentDir)).toBe(true);
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ notify: "off", legacyTool: true });
+
+  writeFileSync(path, JSON.stringify({ legacyTool: false }));
+  expect(enableLegacyAskTool(agentDir)).toBe(false);
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ legacyTool: false });
+
+  writeFileSync(path, "{ broken");
+  expect(enableLegacyAskTool(agentDir)).toBe(false);
 });

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { agentDir as resolveAgentDir } from "@anorebel/pi-ano-shared";
 import { runDoctor } from "./doctor.js";
 import { applyLegacy, planLegacy } from "./legacy.js";
-import { planMigration } from "./migrate.js";
+import { enableLegacyAskTool, hadLegacyAskTool, planMigration } from "./migrate.js";
 import { assertCheckout, hasCheckout, installLocal, installPublished, revertInstall, writeAtomic } from "./install.js";
 
 // dist/cli.js (or src/cli.ts) lives in <root>/packages/pi-ano/, so the checkout is three levels up.
@@ -66,6 +66,8 @@ if (command === "doctor") {
     }
   }
   const legacy = planLegacy(agentDir);
+  // Checked before the permissions extension is parked: it registered ask_user_question.
+  const askLegacy = hadLegacyAskTool(agentDir, settings);
   // The old permissions extension registers ask_user_question; ask is skipped only while it stays active.
   const permissionsActive = existsSync(join(agentDir, "extensions", "permissions", "index.ts")) && !legacy.disableExtension;
   const plan = planMigration({ root, settings, skipAsk: permissionsActive });
@@ -83,6 +85,7 @@ if (command === "doctor") {
   if (legacy.disableExtension) console.log(`legacy:  ${join(agentDir, "extensions", "permissions")} is disabled (moved to backups; revert restores it)`);
   if (permissionsActive) console.log("warning: extensions/permissions stays active, so ask is not added");
   for (const warning of plan.warnings.slice(1)) console.log(`warning: ${warning}`);
+  if (askLegacy) console.log("config:  ask: legacyTool on, so ask_user_question stays available");
   if (!process.argv.includes("--apply")) {
     console.log("dry run: pass --apply to write settings.json (a backup is kept)");
     process.exit(0);
@@ -98,6 +101,7 @@ if (command === "doctor") {
   try {
     const parked = applyLegacy(agentDir, legacy, backupDir, stamp);
     if (parked) console.log(`moved legacy permissions extension to ${parked}`);
+    if (askLegacy && enableLegacyAskTool(agentDir)) console.log(`set legacyTool in ${join(agentDir, "pi-ano", "ask.json")}`);
   } catch (cause) {
     fail(cause);
   }
