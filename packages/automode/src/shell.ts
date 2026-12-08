@@ -735,9 +735,10 @@ export function verifyReadOnly(command: string, ctx: ReadOnlyContext): ReadOnlyV
   if (!resolved) return fail(`${program} does not resolve to an executable`);
   if (within(ctx.workspace, resolved.candidate) || within(ctx.workspace, resolved.real)) return fail(`${program} resolves inside the workspace`);
   if (!TRUSTED_PREFIXES.some((prefix) => within(prefix, resolved.real))) return fail(`${program} resolves outside the system directories (${resolved.real})`);
-  // a symlink to another program (./cat -> /bin/rm) is that other program; multi-call coreutils are fine
+  // a symlink to another program (./cat -> /bin/rm) is that other program; multi-call coreutils
+  // and Ubuntu's gnu-prefixed coreutils (/usr/bin/true -> gnutrue) are fine
   const realName = basename(resolved.real);
-  if (realName !== name && !/^(?:coreutils|busybox|uutils)$/.test(realName)) {
+  if (realName !== name && realName !== `gnu${name}` && !/^(?:coreutils|busybox|uutils)$/.test(realName)) {
     return fail(`${program} is really ${realName}`);
   }
 
