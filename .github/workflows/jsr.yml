@@ -37,14 +37,11 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: bun scripts/jsr.ts
+      # one workspace publish: the CLI orders packages by their dependencies
+      # and skips versions already on JSR
       - name: Publish
         run: |
-          for dir in packages/*/; do
-            [ -f "$dir/jsr.json" ] || continue
-            id=$(node -p 'const j = require(process.argv[1]); j.name + "@" + j.version' "$PWD/$dir/jsr.json")
-            if curl -sf "https://jsr.io/${id%@*}/${id##*@}_meta.json" -o /dev/null; then
-              echo "$id is already on JSR"
-            else
-              (cd "$dir" && bunx jsr@0.16.1 publish --allow-dirty --allow-slow-types)
-            fi
-          done
+          members=$(for f in packages/*/jsr.json; do printf '"./%s",' "$(dirname "$f")"; done)
+          echo "{\"workspace\":[${members%,}]}" > deno.json
+          cat deno.json
+          bunx jsr@0.16.1 publish --allow-dirty --allow-slow-types
