@@ -4,7 +4,7 @@ import { DEFAULT_UI_CONFIG, loadUiConfig, parseUiConfig, saveUiConfig, type UiCo
 import { startUiHost, type UiHost } from "./host.js";
 import { resolveMode } from "./modes.js";
 import { mountColumnLease } from "./pane/lease.js";
-import { createPanelStack, PANEL_ORDER } from "./panels/stack.js";
+import { createPanelStack, PANEL_ORDER, PANEL_TITLES, type PanelId } from "./panels/stack.js";
 import { contextPanel, subagentsPanel, todosPanel, toolsPanel, workspacePanel } from "./panels/data.js";
 import { contributionData, createPanelRegistry, PANEL_REGISTER_EVENT, type PanelRegisterRequest } from "./panels/registry.js";
 import { createActivity, renderActivity } from "./status.js";
@@ -13,7 +13,10 @@ import { truncateWithMarker } from "@anorebel/pi-ano-shared";
 import { createUiOwner } from "./settings.js";
 import { resolveTheme } from "./theme/palettes.js";
 
-const USAGE = "Use /ui side left|right · /ui width 15-40 · /ui mode auto|full|focused|wide · /ui palette <name> · /ui pane widget|column";
+const USAGE = "Use /ui side left|right · /ui width 15-40 · /ui mode auto|full|focused|wide · /ui palette <name> · /ui pane widget|column · /ui panel <name>";
+
+/** Panels that list items start expanded; the rest show one summary line. `/ui panel` toggles. */
+const LIST_PANELS: readonly PanelId[] = ["todos", "subagents", "diagnostics"];
 
 function apply(config: UiConfig, key: string | undefined, value: string | undefined): UiConfig {
   if (!key) return config;
@@ -72,6 +75,8 @@ export default function ui(pi: ExtensionAPI): void {
 
   let activity: ReturnType<typeof createActivity> | undefined;
   let lastCtx: ExtensionContext | undefined;
+  const expanded = new Set<PanelId>(LIST_PANELS);
+  let stack: ReturnType<typeof createPanelStack> | undefined;
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   const start = (ctx: ExtensionContext): void => {
@@ -83,7 +88,7 @@ export default function ui(pi: ExtensionAPI): void {
     host = undefined;
     const model = createActivity();
     activity = model;
-    const stack = createPanelStack({ panels: PANEL_ORDER, theme: resolveTheme(ctx.ui.theme, config.palette) });
+    const panelStack = createPanelStack({ panels: PANEL_ORDER, expanded: [...expanded], theme: resolveTheme(ctx.ui.theme, config.palette) });
     const data = (width = terminalColumns()) => {
       const usage = typeof ctx.getContextUsage === "function" ? ctx.getContextUsage() : undefined;
       const percent = usage && typeof usage.percent === "number" ? usage.percent : 0;
@@ -95,7 +100,7 @@ export default function ui(pi: ExtensionAPI): void {
         return panel ? contributionData(panel, Math.max(1, width - 2)) : undefined;
       };
       const diagnostics = contributed("diagnostics");
-      stack.setVisible("diagnostics", diagnostics !== undefined);
+      panelStack.setVisible("diagnostics", diagnostics !== undefined);
       return {
         activity: { summary: renderActivity(model.snapshot(), width), lines: [renderActivity(model.snapshot(), width)] },
         context: contextPanel(percent, used, total),
@@ -106,7 +111,8 @@ export default function ui(pi: ExtensionAPI): void {
         workspace: workspacePanel(ctx.cwd),
       };
     };
-    const sidebar = (width: number) => stack.render(data(width), width);
+    stack = panelStack;
+    const sidebar = (width: number) => panelStack.render(data(width), width);
     const columns = process.stdout.columns ?? 120;
     const mode = resolveMode({ columns, configured: config.mode });
     const percent = mode === "wide" ? 40 : config.width;
@@ -215,6 +221,19 @@ export default function ui(pi: ExtensionAPI): void {
     description: "Show or change interface settings: side, width, mode, palette",
     handler: async (args, ctx) => {
       const [key, value] = args.trim().split(/\s+/);
+      if (key === "panel") {
+        const id = value as PanelId;
+        if (!value || !Object.hasOwn(PANEL_TITLES, id)) {
+          ctx.ui.notify(`unknown panel ${value ?? ""}; panels: ${Object.keys(PANEL_TITLES).join(", ")}`.replace("panel ;", "panel;"), "error");
+          return;
+        }
+        if (expanded.has(id)) expanded.delete(id);
+        else expanded.add(id);
+        stack?.toggle(id);
+        refresh?.();
+        ctx.ui.notify(`UI: ${PANEL_TITLES[id]} ${expanded.has(id) ? "expanded" : "collapsed"}`, "info");
+        return;
+      }
       try {
         const next = apply(config, key, value);
         if (next !== config) {

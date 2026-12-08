@@ -1,7 +1,6 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import type { Component, KeybindingsManager, TUI } from "@earendil-works/pi-tui";
-import type { DialogPlacement } from "@anorebel/pi-ano-shared";
-import { currentLease } from "../pane/adapter.js";
+import { mainColumn, type DialogPlacement } from "@anorebel/pi-ano-shared";
 
 export type { DialogPlacement } from "@anorebel/pi-ano-shared";
 
@@ -38,12 +37,9 @@ const CENTERED_OPTIONS = { width: "98%", maxHeight: "95%", margin: 1, anchor: "c
 
 /** Centered dialogs center in the main column when a sidebar is mounted, instead of covering it. */
 export function centeredOptions(columns = process.stdout.columns ?? 80): Record<string, unknown> {
-  const lease = currentLease();
-  const reserved = lease ? Math.min(lease.columns(), Math.max(0, columns - 20)) : 0;
-  if (!lease || reserved <= 0) return { ...CENTERED_OPTIONS };
-  const width = Math.max(20, columns - reserved - 2);
-  const shift = Math.round(reserved / 2);
-  return { ...CENTERED_OPTIONS, width, offsetX: lease.side === "right" ? -shift : shift };
+  const main = mainColumn(columns);
+  if (main.offsetX === 0) return { ...CENTERED_OPTIONS };
+  return { ...CENTERED_OPTIONS, width: Math.max(20, main.columns - 2), offsetX: main.offsetX };
 }
 
 export function resolvePlacement(

@@ -59,3 +59,12 @@ test("themed panel frames keep ANSI colors instead of literal codes", () => {
   expect(text).toContain("\u001b[38;2;1;2;3m");
   for (const line of lines) expect(visibleWidth(line)).toBe(40);
 });
+
+test("panels listed in `expanded` start open and show their summary above the body", () => {
+  const stack = createPanelStack({ panels: ["context", "todos"], expanded: ["todos"], maxBodyRows: 4 });
+  const text = stack.render({ context: { summary: "42%", lines: ["detail"] }, todos: { summary: "2 open", lines: ["○ a", "○ b"] } }, 30).join("\n");
+  expect(text).toContain("2 open");
+  expect(text).toContain("○ a");
+  expect(text).toContain("42%");
+  expect(text).not.toContain("detail");
+});

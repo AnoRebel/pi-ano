@@ -72,6 +72,13 @@ test('file list and detail scroll independently; clicking a file/hunk can ask an
           }
           terminal.columns = 80;
           expect(options.overlayOptions()).toMatchObject({ anchor: 'center', width: 78 });
+          // with the pi-ano sidebar on the right, the overlay centers in the column beside it
+          const lease = Symbol.for('pi-ano.column-lease.v1');
+          (globalThis as any)[lease] = { side: 'right', columns: () => 40 };
+          terminal.columns = 200;
+          try {
+            expect(options.overlayOptions()).toMatchObject({ anchor: 'center', width: 110, offsetX: -20 });
+          } finally { delete (globalThis as any)[lease]; terminal.columns = 80; }
           view.render(78);
           const askResult = view.handleMouse(mouse(view.layout.titleRow, 74));
           expect(askResult?.focus).not.toBe(true);

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { KeyId } from '@earendil-works/pi-tui';
-import { abortableUi } from '@anorebel/pi-ano-shared';
+import { abortableUi, mainColumn } from '@anorebel/pi-ano-shared';
 import { createStashPicker, type PickerAction } from './lib/picker.ts';
 import { createShortcutDialog } from './lib/shortcut-dialog.ts';
 import { DEFAULT_STASH_SHORTCUT } from './lib/shortcut.ts';
@@ -46,6 +46,11 @@ export default function promptStash(pi: ExtensionAPI) {
     if (confirmed && !signal.aborted) change(ctx, current => ({ ...current, stashes: current.stashes.filter(entry => !ids.has(entry.id)) }));
   }
   // Match the overlay's maxHeight (90%, clamped to rows minus the 1-row margins) so the footer and border fit.
+  // Beside the pi-ano sidebar, center in the main column instead of covering the sidebar.
+  const beside = (width: number, rest: Record<string, unknown>) => () => {
+    const main = mainColumn(process.stdout.columns ?? 80);
+    return main.offsetX === 0 ? { width, ...rest } : { width: Math.max(1, Math.min(width, main.columns - 2)), offsetX: main.offsetX, ...rest };
+  };
   const overlayRows = (rows: number) => Math.min(Math.floor(rows * 0.9), rows - 2);
   async function picker(ctx: ExtensionContext, signal: AbortSignal) {
     const ui = abortableUi(ctx.ui, signal);
@@ -54,7 +59,7 @@ export default function promptStash(pi: ExtensionAPI) {
         stashes: state.stashes, theme, done, getHeight: () => overlayRows(tui.terminal.rows),
         requestRender: () => tui.requestRender(),
         onDelete: id => change(ctx, current => ({ ...current, stashes: current.stashes.filter(entry => entry.id !== id) })),
-      }), { overlay: true, overlayOptions: { width: 100, maxHeight: '90%', margin: 1 } });
+      }), { overlay: true, overlayOptions: beside(100, { maxHeight: '90%', margin: 1 }) });
       if (signal.aborted || action === undefined) return;
       if (action === 'add') { await add(ctx, signal); continue; }
       if (action === 'clear') { await clear(ctx, signal); continue; }
@@ -122,7 +127,7 @@ export default function promptStash(pi: ExtensionAPI) {
         const shortcut = await abortableUi(ctx.ui, signal).custom<KeyId | undefined>((tui, theme, keys, done) => createShortcutDialog({
           initialValue: activeShortcut, theme, keybindings: keys, done,
           getHeight: () => tui.terminal.rows - 2, requestRender: () => tui.requestRender(),
-        }), { overlay: true, overlayOptions: { width: 62, margin: 1 } });
+        }), { overlay: true, overlayOptions: beside(62, { margin: 1 }) });
         if (!signal.aborted && shortcut && shortcut !== activeShortcut && change(ctx, current => ({ ...current, shortcut }))) await ctx.reload();
         return;
       }

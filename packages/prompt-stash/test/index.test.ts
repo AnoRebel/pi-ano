@@ -133,7 +133,7 @@ test("the picker fits inside its overlay so the footer and border stay visible",
   let lines: string[] = [];
   let maxHeight = "";
   ctx.ui.custom = async (factory: any, options: any) => {
-    maxHeight = options.overlayOptions.maxHeight;
+    maxHeight = (typeof options.overlayOptions === "function" ? options.overlayOptions() : options.overlayOptions).maxHeight;
     lines = factory({ terminal: { rows: 40 }, requestRender() {} }, theme, {}, () => {}).render(60);
     return undefined;
   };
@@ -143,4 +143,28 @@ test("the picker fits inside its overlay so the footer and border stay visible",
   expect(lines.length).toBeGreaterThan(20);
   expect(lines.length).toBeLessThanOrEqual(36);
   expect(lines.at(-1)).toMatch(/^─+$/);
+});
+
+test("beside the pi-ano sidebar the picker centers in the main column", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pi-ano-stash-"));
+  process.env.PI_CODING_AGENT_DIR = dir;
+  writeFileSync(join(dir, "prompt-stash.json"), JSON.stringify({ stashes: [{ id: 1, text: "a", timestamp: 1 }], nextId: 2 }));
+  const { pi, command } = fakePi();
+  const { ctx } = fakeCtx();
+  let options: any;
+  ctx.ui.custom = async (_factory: any, given: any) => { options = given; return undefined; };
+  promptStash(pi);
+  await command("stash")("", ctx);
+  const lease = Symbol.for("pi-ano.column-lease.v1");
+  const columns = process.stdout.columns;
+  (globalThis as any)[lease] = { side: "right", columns: () => 40 };
+  Object.defineProperty(process.stdout, "columns", { value: 120, configurable: true });
+  try {
+    expect(options.overlayOptions()).toMatchObject({ width: 78, offsetX: -20, maxHeight: "90%" });
+  } finally {
+    delete (globalThis as any)[lease];
+    Object.defineProperty(process.stdout, "columns", { value: columns, configurable: true });
+  }
+  expect(options.overlayOptions()).toMatchObject({ width: 100 });
+  expect(options.overlayOptions().offsetX).toBeUndefined();
 });

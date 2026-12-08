@@ -1,4 +1,5 @@
 import { sliceByColumn, truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui";
+import { COLUMN_LEASE_KEY, columnLease, type ColumnLease } from "@anorebel/pi-ano-shared";
 
 export interface PaneTerminal {
   rows: number;
@@ -245,11 +246,8 @@ export function conditionalSlot(target: Component, show: () => boolean): Compone
 }
 
 /** Where a column lease sits, for dialogs that should center beside it instead of covering it. */
-export interface LeaseGeometry {
-  side: "left" | "right";
-  columns(): number;
-}
-const LEASE_KEY = Symbol.for("pi-ano.column-lease.v1");
+export type LeaseGeometry = ColumnLease;
+const LEASE_KEY = COLUMN_LEASE_KEY;
 type LeaseRoot = { [LEASE_KEY]?: LeaseGeometry };
 
 export function publishLease(geometry: LeaseGeometry | undefined): void {
@@ -258,6 +256,4 @@ export function publishLease(geometry: LeaseGeometry | undefined): void {
   else delete root[LEASE_KEY];
 }
 
-export function currentLease(): LeaseGeometry | undefined {
-  return (globalThis as LeaseRoot)[LEASE_KEY];
-}
+export const currentLease = columnLease;

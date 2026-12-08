@@ -3,11 +3,13 @@ import { resolve } from 'node:path';
 import { homedir } from 'node:os';
 import type { ExtensionAPI, ExtensionContext, Theme } from '@earendil-works/pi-coding-agent';
 import { Key, matchesKey, sliceByColumn, truncateToWidth, type TUI, type TuiMouseEvent } from '@earendil-works/pi-tui';
+import { mainColumn } from '@anorebel/pi-ano-shared';
 import { displayText, listWorkingChanges, readFileDiff, type FileChange } from './git.ts';
 
 interface AskTarget { path: string; hunk?: string }
 type ReviewTarget = AskTarget | { directory: true };
 const directoryPath = (base: string, value: string) => resolve(base, value === '~' ? homedir() : value.startsWith('~/') ? homedir() + value.slice(1) : value);
+const tildify = (path: string) => { const home = homedir(); return path === home ? '~' : path.startsWith(home + '/') ? '~' + path.slice(home.length) : path; };
 const filename = (value: string) => displayText(value).replaceAll('\n', '↵');
 
 class DiffView {
@@ -161,7 +163,7 @@ class DiffView {
       const color = line.startsWith('+') ? 'success' : line.startsWith('-') ? 'error' : line.startsWith('@@') ? 'accent' : 'text';
       return box(this.theme.fg(color, sliceByColumn(line, this.left, bodyWidth)));
     });
-    const directory = this.theme.fg('border', `╭${truncateToWidth(`─ Git: ${filename(this.cwd)} · d directory`, bodyWidth, '…', true)}╮`);
+    const directory = this.theme.fg('border', `╭${truncateToWidth(`─ Git: ${filename(tildify(this.cwd))} · d directory`, bodyWidth, '…', true)}╮`);
     return [directory, box(this.theme.fg('accent', summary)),
       box(this.theme.fg('muted', `${this.focus === 'files' ? '›' : ' '} FILES · click / ↑↓ · wheel scrolls this list`)),
       ...rows, border('├', '┤'), box(this.theme.fg('accent', title)), ...body,
@@ -203,6 +205,10 @@ export default function (pi: ExtensionAPI) {
           return view;
         }, { overlay: true, overlayOptions: () => {
           const columns = terminal?.columns ?? 80, rows = terminal?.rows ?? 24;
+          // Beside the pi-ano sidebar, center in the main column instead of covering the sidebar.
+          const main = mainColumn(columns);
+          if (main.offsetX !== 0) return { anchor: 'center', width: Math.max(1, Math.min(110, main.columns - 2)), offsetX: main.offsetX,
+            maxHeight: Math.max(1, rows - 2), margin: 1 };
           return { anchor: columns >= 120 ? 'right-center' : 'center',
             width: columns >= 120 ? Math.min(110, Math.floor(columns * 0.48)) : Math.max(1, columns - 2),
             maxHeight: Math.max(1, rows - 2), margin: 1 };

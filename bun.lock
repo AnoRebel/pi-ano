@@ -53,6 +53,9 @@
     "packages/diff-review": {
       "name": "@anorebel/pi-ano-diff-review",
       "version": "0.1.0",
+      "dependencies": {
+        "@anorebel/pi-ano-shared": "workspace:*",
+      },
       "peerDependencies": {
         "@earendil-works/pi-coding-agent": "*",
         "@earendil-works/pi-tui": "*",

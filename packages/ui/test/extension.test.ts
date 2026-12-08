@@ -208,3 +208,19 @@ test("without a diagnostics contribution the panel stays hidden", async () => {
   await handler("session_start")({}, ctx);
   expect((widgets[0] as any)({ terminal: { columns: 120, rows: 300 } }, {}).render(120).join("\n")).not.toContain("DIAGNOSTICS");
 });
+
+test("list panels start expanded and /ui panel toggles one", async () => {
+  const { pi, handler, command, ctx, widgets, notices } = fakeHost();
+  ui(pi);
+  registerPanel(pi, "session-1", { id: "todos", title: "TODOS", summary: "1 open", render: () => ["○ write tests"] });
+  await handler("session_start")({}, ctx);
+  const render = () => (widgets[0] as any)({ terminal: { columns: 120, rows: 300 } }, {}).render(120).join("\n");
+  expect(render()).toContain("○ write tests");
+  await command("ui").handler("panel todos", ctx);
+  expect(render()).not.toContain("○ write tests");
+  expect(render()).toContain("1 open");
+  await command("ui").handler("panel todos", ctx);
+  expect(render()).toContain("○ write tests");
+  await command("ui").handler("panel nope", ctx);
+  expect(notices.at(-1)).toContain("unknown panel nope");
+});

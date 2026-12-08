@@ -47,6 +47,8 @@ export interface PanelTheme {
 
 export interface PanelStackOptions {
   panels?: readonly PanelId[];
+  /** Panels that start expanded (body rows under the summary); the rest show only the summary. */
+  expanded?: readonly PanelId[];
   maxBodyRows?: number;
   theme?: PanelTheme;
 }
@@ -68,7 +70,7 @@ export function createPanelStack(options: PanelStackOptions = {}): PanelStack {
   const muted = (text: string): string => (theme ? theme.fg("muted", text) : text);
   const states = new Map<PanelId, PanelState>();
   for (const id of options.panels ?? PANEL_ORDER) {
-    states.set(id, { id, title: PANEL_TITLES[id], collapsed: true, visible: true, scroll: 0 });
+    states.set(id, { id, title: PANEL_TITLES[id], collapsed: !options.expanded?.includes(id), visible: true, scroll: 0 });
   }
 
   const state = (id: PanelId): PanelState | undefined => states.get(id);
@@ -102,11 +104,15 @@ export function createPanelStack(options: PanelStackOptions = {}): PanelStack {
             lines.push(fitLine(`${border("│")} ${muted(row)}`, width));
           }
         } else {
+          // The summary heads the body and counts against the panel's row budget.
+          const summary = panel.available !== false && panel.summary && panel.summary !== "-" ? panel.summary : undefined;
+          if (summary) lines.push(fitLine(`${border("│")} ${muted(truncateWithMarker(summary, Math.max(1, width - 2)))}`, width));
+          const budget = Math.max(1, maxBodyRows - (summary ? 1 : 0));
           const body = panel.available === false
             ? [panel.unavailableReason ?? "not available"]
             : [...(panel.lines ?? [])];
-          const overflowing = body.length > maxBodyRows;
-          const visibleRows = overflowing ? Math.max(1, maxBodyRows - 1) : maxBodyRows;
+          const overflowing = body.length > budget;
+          const visibleRows = overflowing ? Math.max(1, budget - 1) : budget;
           const maxScroll = Math.max(0, body.length - visibleRows);
           entry.scroll = Math.min(entry.scroll, maxScroll);
           const visible = body.slice(entry.scroll, entry.scroll + visibleRows);
