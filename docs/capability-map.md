@@ -15,10 +15,11 @@ outside pi-ano.
 | Diff review | `@anorebel/pi-ano-diff-review` | — |
 | Feedback helpers | `@anorebel/pi-ano-pringled` | — |
 | Prompt stash | `@anorebel/pi-ano-prompt-stash` | — |
+| Subagents (`subagent` tool) | `@anorebel/pi-ano-subagents` | pi-subagents (inactive while pi-subagents is installed; `pi-ano migrate` swaps them) |
 | Install, doctor, migration | `@anorebel/pi-ano` | — |
 
-Optional integrations, used when installed and never required: `pi-subagents` (subagent view
-and child approval relay), `pi-lens` (diagnostics panel), `pi-background-tasks` (Jobs tab),
+Optional integrations, used when installed and never required: `pi-subagents` (subagents panel
+and child approval relay, in place of `@anorebel/pi-ano-subagents`), `pi-lens` (diagnostics panel), `pi-background-tasks` (Jobs tab),
 `pi-powerline-footer` (reads the `permissions` status key).
 
 Upstream sources and licenses are listed in `upstream/ledger.yaml`.

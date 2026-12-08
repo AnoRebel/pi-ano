@@ -152,6 +152,16 @@
         "@earendil-works/pi-tui": "*",
       },
     },
+    "packages/subagents": {
+      "name": "@anorebel/pi-ano-subagents",
+      "version": "0.1.1",
+      "peerDependencies": {
+        "@earendil-works/pi-ai": "*",
+        "@earendil-works/pi-coding-agent": "*",
+        "@earendil-works/pi-tui": "*",
+        "typebox": "*",
+      },
+    },
     "packages/ui": {
       "name": "@anorebel/pi-ano-ui",
       "version": "0.1.1",
@@ -194,6 +204,8 @@
     "@anorebel/pi-ano-settings": ["@anorebel/pi-ano-settings@workspace:packages/settings"],
 
     "@anorebel/pi-ano-shared": ["@anorebel/pi-ano-shared@workspace:packages/shared"],
+
+    "@anorebel/pi-ano-subagents": ["@anorebel/pi-ano-subagents@workspace:packages/subagents"],
 
     "@anorebel/pi-ano-ui": ["@anorebel/pi-ano-ui@workspace:packages/ui"],
 

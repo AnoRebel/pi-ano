@@ -19,7 +19,14 @@ export const REPLACED_SOURCES = [
   "npm:pi-web-access",
   "npm:pi-ask-user",
   "npm:@juicesharp/rpiv-ask-user-question",
+  "npm:pi-subagents",
 ];
+
+/** What users of npm:pi-subagents lose when migrate swaps it for @anorebel/pi-ano-subagents. */
+export const SUBAGENTS_WARNING =
+  "npm:pi-subagents is replaced by @anorebel/pi-ano-subagents (1-4 tasks per run, inspect or edit, foreground only): " +
+  "builtin agents, chains and workflows, background runs, /council, FleetView, the watchdog and subagents:rpc:v1 are not carried over. " +
+  "Roles become templates in ~/.pi/agent/subagent-templates/. Keep pi-subagents by re-adding it after migrate (pi-ano-subagents then stays inactive), or run pi-ano revert.";
 
 /** Workspace packages that declare a Pi extension entry. */
 export const PIANO_PACKAGES = [
@@ -34,6 +41,7 @@ export const PIANO_PACKAGES = [
   "pringled",
   "prompt-stash",
   "panels",
+  "subagents",
 ];
 
 /** Every workspace dir an earlier migration may have pointed at, including the meta package. */
@@ -88,6 +96,7 @@ export function planMigration(options: MigrationOptions): MigrationPlan {
     kept,
     warnings: [
       "Only the automode and search configs are converted; set up the rest per docs/migration.md.",
+      ...(removed.some((source) => stripVersion(source) === "npm:pi-subagents") ? [SUBAGENTS_WARNING] : []),
     ],
   };
 }

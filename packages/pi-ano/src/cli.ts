@@ -82,6 +82,7 @@ if (command === "doctor") {
   }
   if (legacy.disableExtension) console.log(`legacy:  ${join(agentDir, "extensions", "permissions")} is disabled (moved to backups; revert restores it)`);
   if (permissionsActive) console.log("warning: extensions/permissions stays active, so ask is not added");
+  for (const warning of plan.warnings.slice(1)) console.log(`warning: ${warning}`);
   if (!process.argv.includes("--apply")) {
     console.log("dry run: pass --apply to write settings.json (a backup is kept)");
     process.exit(0);

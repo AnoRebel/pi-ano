@@ -3,6 +3,9 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { panelFromData, subagentsPanel, type PanelContribution, type SubagentRun } from "@anorebel/pi-ano-ui";
 import { bindPanel, hasTool } from "./bind.js";
 
+/** Runs pushed by @anorebel/pi-ano-subagents (pi-ano's `subagent` tool); asked for at session_start. */
+export const PIANO_RUNS_EVENT = "pi-ano:subagents:runs:v1";
+export const PIANO_RUNS_REQUEST = "pi-ano:subagents:runs:request:v1";
 /** pi-subagents' documented in-process RPC (docs/extension-api.md, "In-process event-bus RPC"). */
 export const RPC_REQUEST = "subagents:rpc:v1:request";
 export const RPC_REPLY_PREFIX = "subagents:rpc:v1:reply:";
@@ -36,6 +39,13 @@ const STATES: Record<string, SubagentRun["state"]> = {
   partial: "failed",
   stopped: "stopped",
   paused: "stopped",
+  // @anorebel/pi-ano-subagents
+  starting: "queued",
+  waiting_for_agent: "running",
+  cancelling: "running",
+  completed: "done",
+  cancelled: "stopped",
+  cleanup_unknown: "failed",
 };
 
 export function createWorkersPanel(source: WorkerPanelSource): PanelContribution {
@@ -75,11 +85,29 @@ export function readStatus(data: unknown): Run[] {
   return [...active, ...finished];
 }
 
-/** Subagent runs through pi-subagents' event-bus RPC; no import of pi-subagents itself. */
+/** Runs from a pi-ano-subagents push, or undefined when the payload is not for `sessionId`. */
+export function readPianoRuns(data: unknown, sessionId: string | undefined): Run[] | undefined {
+  const value = (data ?? {}) as { version?: unknown; sessionId?: unknown; runs?: unknown };
+  if (value.version !== 1 || sessionId === undefined || value.sessionId !== sessionId) return undefined;
+  return list(value.runs).map((run) => ({
+    name: String(run.name ?? run.id ?? "subagent"),
+    state: String(run.state),
+    ...(time(run.startedAt) !== undefined ? { startedAt: time(run.startedAt) } : {}),
+    ...(time(run.endedAt) !== undefined ? { endedAt: time(run.endedAt) } : {}),
+  }));
+}
+
+/**
+ * Subagent runs pushed by pi-ano's own subagents package or, when that is not running, read
+ * through pi-subagents' event-bus RPC. Imports neither.
+ */
 export default function workersPanel(pi: ExtensionAPI): void {
   let available = false;
   let error: string | undefined;
   let runs: Run[] = [];
+  let sessionId: string | undefined;
+  /** Set once pi-ano-subagents answered for this session; pi-subagents is then not polled. */
+  let piano = false;
   let inFlight = false;
   let again = false;
   let live = false;
@@ -88,7 +116,7 @@ export default function workersPanel(pi: ExtensionAPI): void {
     pi,
     createWorkersPanel({
       snapshot: () => {
-        if (!available) return { runs: [], available: false, reason: "pi-subagents not loaded" };
+        if (!available) return { runs: [], available: false, reason: "no subagent tool loaded" };
         if (error) return { runs: [], available: false, reason: `pi-subagents: ${error}` };
         const now = Date.now();
         return {
@@ -99,18 +127,31 @@ export default function workersPanel(pi: ExtensionAPI): void {
         };
       },
     }),
-    () => {
+    (ctx) => {
       live = true;
+      sessionId = ctx.sessionManager.getSessionId();
+      piano = false;
       available = hasTool(pi, "subagent");
       error = undefined;
       runs = [];
+      pi.events.emit(PIANO_RUNS_REQUEST, { version: 1, sessionId });
       poll();
     },
   );
 
+  pi.events.on(PIANO_RUNS_EVENT, (data) => {
+    const next = live ? readPianoRuns(data, sessionId) : undefined;
+    if (!next) return;
+    piano = true;
+    available = true;
+    error = undefined;
+    runs = next;
+    changed();
+  });
+
   // One status read at a time; events arriving mid-read queue exactly one more.
   function poll(): void {
-    if (!live) return;
+    if (!live || piano) return;
     if (inFlight) {
       again = true;
       return;

@@ -1,0 +1,42 @@
+{
+  "name": "@anorebel/pi-ano-subagents",
+  "version": "0.1.1",
+  "description": "Lean subagent tool for Pi Coding Agent: 1-4 tasks per run, inspect or edit mode",
+  "license": "MIT",
+  "author": "Ano Rebel",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AnoRebel/pi-ano.git",
+    "directory": "packages/subagents"
+  },
+  "homepage": "https://github.com/AnoRebel/pi-ano/tree/main/packages/subagents#readme",
+  "bugs": "https://github.com/AnoRebel/pi-ano/issues",
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "pi-extension",
+    "subagents"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "pi": {
+    "extensions": [
+      "./dist/index.js"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "files": [
+    "dist",
+    "skills"
+  ],
+  "scripts": {
+    "build": "bunx tsc -b"
+  }
+}

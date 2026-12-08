@@ -85,7 +85,7 @@ describe("repo and publish plan", () => {
   test("every package is published", () => {
     const plan = publishPlan(ROOT);
     expect(plan.skipped).toEqual([]);
-    expect(plan.ran).toHaveLength(13);
+    expect(plan.ran).toHaveLength(14);
   });
 
   test("a public package may not depend on a private workspace package", () => {

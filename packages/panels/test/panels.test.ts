@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createPanelRegistry, PANEL_REGISTER_EVENT, registerPanel } from "@anorebel/pi-ano-ui";
 import todoPanel, { createTodoPanel, readTodos } from "../src/todo";
-import workersPanel, { createWorkersPanel, RPC_REPLY_PREFIX, RPC_REQUEST, SUBAGENT_EVENTS } from "../src/workers";
+import workersPanel, { createWorkersPanel, PIANO_RUNS_EVENT, PIANO_RUNS_REQUEST, RPC_REPLY_PREFIX, RPC_REQUEST, SUBAGENT_EVENTS } from "../src/workers";
 import lensPanel, { createLensPanel, LENS_DIAGNOSTICS_EVENT } from "../src/lens";
 
 /** A Pi stand-in with an event bus that owns a panel registry, as the UI does. */
@@ -167,11 +167,39 @@ test("the workers extension reads pi-subagents status over its RPC and re-reads 
   expect(host.panel("subagents")?.summary).toBe("0 active");
 });
 
-test("without pi-subagents the subagents panel says so", async () => {
+test("without a subagent tool the subagents panel says so", async () => {
   const host = fakePi([]);
   workersPanel(host.pi);
   await host.fire("session_start");
-  expect(host.panel("subagents")?.render(60)).toEqual(["pi-subagents not loaded"]);
+  expect(host.panel("subagents")?.render(60)).toEqual(["no subagent tool loaded"]);
+});
+
+test("pi-ano-subagents pushes its runs: asked at session_start, no pi-subagents RPC afterwards", async () => {
+  const host = fakePi(["subagent"]);
+  let rpc = 0;
+  host.pi.events.on(RPC_REQUEST, () => (rpc += 1));
+  // stands in for @anorebel/pi-ano-subagents, which answers the request for its session
+  host.pi.events.on(PIANO_RUNS_REQUEST, (request: any) =>
+    host.pi.events.emit(PIANO_RUNS_EVENT, {
+      version: 1,
+      sessionId: request.sessionId,
+      runs: [
+        { id: "a", name: "reviewer", state: "running", startedAt: Date.now() - 3_000 },
+        { id: "b", name: "worker", state: "completed", startedAt: Date.now() - 9_000, endedAt: Date.now() - 1_000 },
+      ],
+    }),
+  );
+  workersPanel(host.pi);
+  await host.fire("session_start");
+  expect(host.panel("subagents")?.summary).toBe("1 active");
+  expect(host.panel("subagents")?.render(60).join("\n")).toContain("worker");
+  host.pi.events.emit(PIANO_RUNS_EVENT, { version: 1, sessionId: "other", runs: [] });
+  expect(host.panel("subagents")?.summary).toBe("1 active");
+  host.pi.events.emit(PIANO_RUNS_EVENT, { version: 1, sessionId: "s", runs: [{ id: "a", name: "reviewer", state: "cancelled" }] });
+  expect(host.panel("subagents")?.summary).toBe("0 active");
+  await host.fire("tool_execution_end", { toolName: "subagent" });
+  await Bun.sleep(1);
+  expect(rpc).toBe(0);
 });
 
 test("the lens adapter reports diagnostics or why not", () => {

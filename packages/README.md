@@ -1,6 +1,6 @@
 # pi-ano packages
 
-[pi-ano](https://github.com/AnoRebel/pi-ano) is thirteen packages for Pi Coding Agent. Eleven are Pi
+[pi-ano](https://github.com/AnoRebel/pi-ano) is fourteen packages for Pi Coding Agent. Twelve are Pi
 extensions you install with `pi install npm:@anorebel/pi-ano-<name>`. `shared` is a library only, and
 `pi-ano` is the command-line tool that installs the rest. The extensions that other packages build
 on (`ui`, `settings`, `ask`, `automode`, `search`) also export their modules as libraries, on npm and
@@ -15,7 +15,8 @@ JSR.
 | [`@anorebel/pi-ano-ask`](ask/README.md) | Extension + library | `ask_user_question` and `ask_user` tools: question forms, background questions, timeouts with a fallback. |
 | [`@anorebel/pi-ano-automode`](automode/README.md) | Extension + library | Permission gate on every tool call: rules, protected paths, optional classifier, approval dialog, audit log, `shift+tab` mode cycling, subagent relay. |
 | [`@anorebel/pi-ano-search`](search/README.md) | Extension + library | `search` tool for the web, public code and URLs, with fallback providers, a cache, result references and optional ranking. |
-| [`@anorebel/pi-ano-panels`](panels/README.md) | Extension | Todos, subagents and diagnostics sidebar panels, fed by rpiv-todo, pi-subagents and pi-lens. |
+| [`@anorebel/pi-ano-subagents`](subagents/README.md) | Extension | `subagent` tool: 1–4 tasks per run in fresh in-process sessions, inspect or edit mode, `/subagents` to steer or stop them. Stays inactive when pi-subagents is installed. |
+| [`@anorebel/pi-ano-panels`](panels/README.md) | Extension | Todos, subagents and diagnostics sidebar panels, fed by rpiv-todo, pi-ano-subagents or pi-subagents, and pi-lens. |
 | [`@anorebel/pi-ano-misc`](misc/README.md) | Extension | Queue status key and opt-in environment defaults (`session-defaults.json`). |
 | [`@anorebel/pi-ano-clipboard`](clipboard/README.md) | Extension | Preview of a pasted clipboard image above the composer. |
 | [`@anorebel/pi-ano-diff-review`](diff-review/README.md) | Extension | `/diff`: Git changes overlay with a file list and diff, and "ask about this file". |
@@ -43,6 +44,7 @@ flowchart LR
     automode["automode"]
     search["search"]
     panels["panels"]
+    piasub["subagents"]
     misc["misc"]
     pringled["pringled"]
     stash["prompt-stash"]
@@ -70,6 +72,8 @@ flowchart LR
   pringled --> settings
 
   panels -. "pi-ano:panel:register:v1" .-> ui
+  piasub -. "pi-ano:subagents:runs:v1" .-> panels
+  automode -. "required child extension registry" .-> piasub
   ui & ask & automode & search & pringled -. "pi-ano:settings-owner:register:v1" .-> settings
   diff & stash & pringled -. "local-permissions:ui-lease" .-> settings
   automode -. "relayed ask_user_question" .-> ask
@@ -93,9 +97,12 @@ flowchart LR
   form, and child sessions get a forwarding `ask_user_question` tool. It registers its child
   carrier through pi-subagents' global registry
   (`Symbol.for("pi-subagents.required-child-extensions.v1")`), without importing pi-subagents.
+  `subagents` reads the same registry and loads those carriers, plus automode itself, into each
+  child, so a child's approvals and questions reach the owning session.
 - **Providers → panels.** The todos panel replays rpiv-todo's `rpiv-todo-state` session entries
-  (or its last `todo` tool result). The subagents panel polls pi-subagents' `subagents:rpc:v1`
-  status RPC after its change events. The diagnostics panel listens for pi-lens's
+  (or its last `todo` tool result). The subagents panel takes the runs `subagents` pushes on
+  `pi-ano:subagents:runs:v1`; when pi-subagents is the provider instead, it polls its
+  `subagents:rpc:v1` status RPC after its change events. The diagnostics panel listens for pi-lens's
   `pilens:diagnostics` event.
 - **Dialog leases.** `diff-review`, `prompt-stash`, `pringled` and the settings hub announce open
   dialogs on `local-permissions:ui-lease`. The hub won't open over another owner's dialog, and

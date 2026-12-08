@@ -11,7 +11,6 @@ export * from "./media.js";
 export * from "./theme/palettes.js";
 export * from "./input/actions.js";
 export * from "./modes.js";
-export * from "./subagents/index.js";
 export * from "./settings.js";
 export * from "./panels/registry.js";
 export * from "./host.js";

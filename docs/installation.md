@@ -12,7 +12,7 @@ pi install npm:@anorebel/pi-ano-<name>   # e.g. ui, settings, ask, automode, sea
 ```
 
 Every extension package at once (`settings`, `ask`, `automode`, `search`, `ui`, `misc`,
-`clipboard`, `diff-review`, `pringled`, `prompt-stash`, `panels`):
+`clipboard`, `diff-review`, `pringled`, `prompt-stash`, `panels`, `subagents`):
 
 ```bash
 bunx @anorebel/pi-ano install
@@ -39,6 +39,13 @@ checkout install removes `npm:@anorebel/pi-ano-*` entries and entries pointing a
 an npm install removes checkout paths. Other packages in `settings.json` are left alone, and
 `pi-ano revert` restores the previous list.
 
+`subagents` and the npm `pi-subagents` package both provide a `subagent` tool. With both installed,
+pi-subagents wins and `subagents` stays inactive (no tool, command or skill). To switch, run
+`pi-ano migrate --apply`, which removes `npm:pi-subagents` after a backup (`pi-ano revert` brings
+it back), or remove it yourself with `pi remove npm:pi-subagents`. The
+[subagents README](../packages/subagents/README.md#replacing-pi-subagents) lists what pi-subagents
+features are not carried over.
+
 ## Where things live
 
 `~/.pi/agent` is Pi's agent directory; `PI_CODING_AGENT_DIR` overrides it.
@@ -48,6 +55,8 @@ an npm install removes checkout paths. Other packages in `settings.json` are lef
 | Per-package config | `~/.pi/agent/pi-ano/<package>.json` |
 | Dialog placement | `~/.pi/agent/pi-ano/dialogs.json` |
 | Automode audit | `~/.pi/agent/pi-ano/logs/automode.jsonl` |
+| Subagent templates | `~/.pi/agent/subagent-templates/*.md`, `<project>/.pi/subagent-templates/*.md` (trusted projects) |
+| Subagent reports and transcripts | `~/.pi/agent/minimal-subagents/` |
 | Settings backups | `~/.pi/agent/pi-ano/backups/settings-*.json` |
 | Keybindings (Pi) | `~/.pi/agent/keybindings.json` |
 

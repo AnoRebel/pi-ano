@@ -69,7 +69,6 @@ Every package, its files and what each file owns. Behaviour lives in the specs u
 | `src/media.ts` | image tokens, previews, open/copy actions |
 | `src/input/actions.ts` | action registry, key conflicts, focus lease with priority |
 | `src/modes.ts` | full/focused/wide resolution and the narrow-screen drawer |
-| `src/subagents/index.ts` | fleet parse, RPC client (status/steer/resume/interrupt/stop), drill-in state |
 | `src/settings.ts` | Appearance owner rows and writes |
 | `src/dialogs/host.ts` | one dialog host: inline/centered/auto, blocked metadata |
 
@@ -135,7 +134,8 @@ Child carriers register through `Symbol.for("pi-subagents.required-child-extensi
 
 | Package | Files | Responsibility |
 |---|---|---|
-| `panels` | `todo.ts`, `workers.ts`, `lens.ts` | sidebar panels fed by providers' public signals, no imports: rpiv-todo's session entries (`rpiv-todo-state`, `todo` results), pi-subagents' `subagents:rpc:v1` status RPC and change events, pi-lens's `pilens:diagnostics` event; each says when its provider isn't loaded |
+| `panels` | `todo.ts`, `workers.ts`, `lens.ts` | sidebar panels fed by providers' public signals, no imports: rpiv-todo's session entries (`rpiv-todo-state`, `todo` results), the runs pi-ano-subagents pushes on `pi-ano:subagents:runs:v1` (else pi-subagents' `subagents:rpc:v1` status RPC and change events), pi-lens's `pilens:diagnostics` event; each says when its provider isn't loaded |
+| `subagents` | `index.ts`, `tool.ts`, `runs.ts`, `session.ts`, `templates.ts`, `inspect.ts`, `ui.ts`, … | `subagent` tool and `/subagents`, ported from GaganSD's pi-subagents: run manager (1–4 tasks, deadlines, resume), in-process native child sessions (inspect/edit tool sets, `contact_agent`, `diff`), templates, roster and thread view. Registers at `session_start` only when pi-subagents is absent; loads the owner's required child extensions plus automode into each child; publishes `pi-ano:subagents:runs:v1` |
 | `misc` | `queue-status.ts`, `session-defaults.ts` | queue status key; opt-in env defaults from `session-defaults.json` |
 | `clipboard` | `index.ts`, `preview.ts` | clipboard image preview |
 | `diff-review` | `index.ts`, `git.ts` | working diff listing and review overlay |
