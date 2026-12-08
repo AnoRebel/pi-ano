@@ -8,3 +8,4 @@ coverage/
 .packs/
 .claude/settings.local.json
 .pi/
+.claude/
