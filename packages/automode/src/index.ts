@@ -14,6 +14,7 @@ import { forwardDecision, type QuestionReply } from "./bridge.js";
 import { PermissionPrompt, summarizeRequest, type PromptReply } from "./dialog.js";
 import type { ToolCall } from "./gate.js";
 import { decide, type HostDialogResult, type HostState } from "./host.js";
+import { describeRule, editRules, formatLog, rulesDialog } from "./commands.js";
 import { applyFrozen, freezeArgs } from "./freeze.js";
 import { createAutomodeOwner } from "./settings.js";
 import { publishStatus } from "./status.js";
@@ -362,7 +363,7 @@ export default function automode(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("automode", {
-    description: "Show or change automode: on, off, allow-all, revoke-session",
+    description: "Show or change automode: on, off, allow-all, revoke-session, rules, logs",
     handler: async (args, ctx) => {
       const action = args.trim();
       if ((action === "on" || action === "off" || action === "allow-all") && refuseWhileBroken(ctx)) return;
@@ -388,6 +389,63 @@ export default function automode(pi: ExtensionAPI): void {
         ctx.ui.notify("Session grants revoked.", "info");
         return;
       }
+      if (action === "rules" || action.startsWith("rules ")) {
+        const rest = action.slice("rules".length).trim();
+        const interactive = ctx.hasUI && ctx.mode === "tui";
+        if (!rest) {
+          if (!interactive) {
+            ctx.ui.notify(config.rules.length ? config.rules.map(describeRule).join("\n") : "No rules.", "info");
+            return;
+          }
+          if (refuseWhileBroken(ctx)) return;
+          const next = await rulesDialog(ctx.ui, config);
+          if (!next) return;
+          config = { ...config, rules: next };
+          saveGateConfig(config);
+          ctx.ui.notify(`Automode rules saved (${next.length}).`, "info");
+          return;
+        }
+        if (refuseWhileBroken(ctx)) return;
+        const edited = editRules(config.rules, rest);
+        if (!edited) {
+          ctx.ui.notify("Usage: /automode rules [add <allow|deny> <command|path> <pattern> | remove <n>]", "error");
+          return;
+        }
+        if ("error" in edited) {
+          ctx.ui.notify(`Automode: ${edited.error}`, "error");
+          return;
+        }
+        // a slash command can be sent by other code: a person confirms every rule change
+        if (!interactive || !(await ctx.ui.confirm("Change automode rules?", edited.message))) {
+          ctx.ui.notify("Automode rules unchanged.", "info");
+          return;
+        }
+        config = { ...config, rules: edited.rules };
+        saveGateConfig(config);
+        ctx.ui.notify(edited.message, "info");
+        return;
+      }
+      if (action === "logs" || action === "logs clear") {
+        if (action === "logs clear") {
+          if (ctx.hasUI && (await ctx.ui.confirm("Clear the automode decision log?", "Every recorded decision is deleted."))) {
+            audit.clear?.();
+            ctx.ui.notify("Automode decision log cleared.", "info");
+          }
+          return;
+        }
+        const lines = formatLog(audit.read());
+        if (!lines.length) {
+          ctx.ui.notify("No automode decisions recorded yet.", "info");
+          return;
+        }
+        if (!ctx.hasUI || ctx.mode !== "tui") {
+          ctx.ui.notify(lines.slice(0, 50).join("\n"), "info");
+          return;
+        }
+        const picked = await ctx.ui.select(`Automode decisions · newest first (${lines.length})`, lines);
+        if (picked) ctx.ui.notify(picked, "info");
+        return;
+      }
       ctx.ui.notify(
         `Automode: ${config.enabled ? (state.allowAll ? "allow all (session)" : config.mode) : "off"} · ${config.rules.length} rules · classifier ${config.classifierModel ?? "off"}`,
         "info",
@@ -398,6 +456,7 @@ export default function automode(pi: ExtensionAPI): void {
 
 export * from "./audit.js";
 export * from "./classifier.js";
+export * from "./commands.js";
 export * from "./config.js";
 export * from "./dialog.js";
 export * from "./escape.js";

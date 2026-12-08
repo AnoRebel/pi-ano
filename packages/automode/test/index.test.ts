@@ -290,6 +290,28 @@ test("arguments the gate can't copy exactly, or of the wrong type, are blocked",
   expect(await hook({ toolName: "write", input: { path: 5, content: "x" } }, ctx)).toMatchObject({ block: true });
 });
 
+test("/automode rules changes rules only with a person's confirmation; /automode logs lists decisions", async () => {
+  saveGateConfig({ ...DEFAULT_GATE_CONFIG, enabled: true });
+  const host = fakeHost();
+  automode(host.pi);
+  await host.handlers.get("session_start")![0]!({}, host.ctx);
+  const command = host.commands.get("automode");
+  host.setConfirm(false);
+  await command.handler("rules add allow command make *", host.ctx);
+  expect(loadGateConfig().rules).toEqual([]);
+  host.setConfirm(true);
+  await command.handler("rules add deny command git push *", host.ctx);
+  expect(loadGateConfig().rules).toEqual([{ kind: "deny", match: "command", pattern: "git push *" }]);
+  const headless = { ...host.ctx, hasUI: false };
+  await command.handler("rules remove 1", headless);
+  expect(loadGateConfig().rules).toHaveLength(1);
+
+  await host.handlers.get("tool_call")![0]!({ toolName: "bash", input: { command: "git push origin" } }, host.ctx);
+  host.notices.length = 0;
+  await command.handler("logs", headless);
+  expect(host.notices.join("\n")).toContain("rule: git push *");
+});
+
 test("a disabled gate leaves the input untouched", async () => {
   saveGateConfig({ ...DEFAULT_GATE_CONFIG, enabled: false });
   const { pi, handlers, ctx } = fakeHost();

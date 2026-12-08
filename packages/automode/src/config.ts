@@ -1,5 +1,5 @@
 import { loadConfig, saveConfig } from "@anorebel/pi-ano-shared";
-import { checkPattern, type Rule } from "./gate.js";
+import { checkPattern, SHELL_SYNTAX, type Rule } from "./gate.js";
 import type { PermissionMode } from "./status.js";
 
 export interface GateConfig {
@@ -74,12 +74,21 @@ export function parseGateConfig(raw: unknown, warn?: (message: string) => void):
       : fail("protectedExtra must be an array of paths");
   if (protectedExtra.some((entry) => typeof entry !== "string")) fail("protectedExtra must be an array of paths");
 
+  // allow-all is per session: a stored one must not silently start the next session wide open
+  if (mode === "session-allow") warn?.('mode "session-allow" is per session and is not loaded from the file: starting in ask-risk');
+  const parsed = rules.map(parseRule);
+  // valid but inert: these never matched, and with the shell parser they still don't. Warn, don't fail.
+  for (const rule of parsed) {
+    if (rule.kind === "allow" && rule.match === "command" && SHELL_SYNTAX.test(rule.pattern)) {
+      warn?.(`allow rule "${rule.pattern}" contains shell syntax and never matches: allow rules only match plain commands`);
+    }
+  }
+
   return {
     version: 1,
     enabled: value.enabled === true,
-    // allow-all is per session: a stored one must not silently start the next session wide open
     mode: mode === "session-allow" ? "ask-risk" : (mode as PermissionMode),
-    rules: rules.map(parseRule),
+    rules: parsed,
     threshold: threshold as number,
     ...(typeof value.classifierModel === "string" ? { classifierModel: value.classifierModel } : {}),
     protectedExtra: [...protectedExtra] as string[],

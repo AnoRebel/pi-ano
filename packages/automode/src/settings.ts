@@ -35,7 +35,7 @@ export function createAutomodeOwner(readConfig: () => GateConfig): SettingsOwner
           scope: "Owner",
           kind: "readonly",
           value: `${config.rules.length}`,
-          help: "Deny rules win, then protected paths, then allow rules.",
+          help: "Deny rules win, then protected paths, then allow rules. Edit with /automode rules.",
         },
         {
           id: "automode:protected",
@@ -43,7 +43,7 @@ export function createAutomodeOwner(readConfig: () => GateConfig): SettingsOwner
           group: "Automode",
           scope: "Owner",
           kind: "readonly",
-          value: "agent · .pi · .git · CI · secrets · toolkit",
+          value: "agent · .pi · .git · CI · secrets · startup files · toolkit",
           help: "Writes here are refused regardless of rules or approval.",
         },
         {
@@ -53,7 +53,7 @@ export function createAutomodeOwner(readConfig: () => GateConfig): SettingsOwner
           scope: "Owner",
           kind: "readonly",
           value: "bounded JSONL",
-          help: "Decisions are recorded under ~/.pi/agent/pi-ano/logs/automode.jsonl.",
+          help: "Decisions are recorded under ~/.pi/agent/pi-ano/logs/automode.jsonl. View with /automode logs.",
         },
       ];
     },
