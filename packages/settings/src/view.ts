@@ -61,6 +61,22 @@ const sliceWithWidth = (text: string, from: number, size: number) => { const cut
 const inside = (rect: HubRect, x: number, y: number): boolean => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
 const rowLabel = (row: Item): string => row.label.replace(/^(Footer|Panel) · /, '');
 
+/** The widest run of tabs around `current` that fits with a 2-column arrow gutter each side; undefined if fewer than two fit. */
+export function tabWindow(texts: readonly string[], current: number, width: number): [number, number] | undefined {
+  if (current < 0) return undefined;
+  const size = (i: number): number => visibleWidth(texts[i]!);
+  let first = current, last = current, used = 4 + size(current);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const side of [1, -1] as const) {
+      const next = side === 1 ? last + 1 : first - 1;
+      if (next < 0 || next >= texts.length || used + 2 + size(next) > width) continue;
+      used += 2 + size(next); if (side === 1) last = next; else first = next; grew = true;
+    }
+  }
+  return last > first ? [first, last] : undefined;
+}
+
 export function createSettingsHubView(options: SettingsHubViewOptions): Component & Focusable {
   const { state } = options;
   const tabs = options.tabs ?? HUB_TABS;
@@ -288,6 +304,18 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
             put(x, tabsY, tab === state.tab ? highlight(theme.bold(theme.fg('accent', text))) : theme.fg('muted', text));
             addHit({ kind: 'tab', tab, x, y: tabsY, width: size, height: 1 }); x += size + 2;
           }
+        } else if (tabWindow(tabTexts, tabs.indexOf(state.tab), innerWidth)) {
+          // as many tabs as fit around the current one; ‹ › mark (and click to) the hidden ones
+          const [first, last] = tabWindow(tabTexts, tabs.indexOf(state.tab), innerWidth)!;
+          let x = layout.inset;
+          if (first > 0) { put(x, tabsY, theme.fg('muted', '‹')); addHit({ kind: 'tab', tab: tabs[first - 1], x, y: tabsY, width: 1, height: 1 }); }
+          x += 2;
+          for (let i = first; i <= last; i++) {
+            const text = tabTexts[i], size = visibleWidth(text), tab = tabs[i];
+            put(x, tabsY, tab === state.tab ? highlight(theme.bold(theme.fg('accent', text))) : theme.fg('muted', text));
+            addHit({ kind: 'tab', tab, x, y: tabsY, width: size, height: 1 }); x += size + 2;
+          }
+          if (last < tabs.length - 1) { const at = layout.width - layout.inset - 1; put(at, tabsY, theme.fg('muted', '›')); addHit({ kind: 'tab', tab: tabs[last + 1], x: at, y: tabsY, width: 1, height: 1 }); }
         } else {
           const size = Math.max(0, innerWidth - 2);
           put(layout.inset, tabsY, innerWidth < 2 ? '‹' : `‹${highlight(theme.bold(theme.fg('accent', fit(` ${labels[state.tab]}${state.isDirty(state.tab) ? ' *' : ''}`, size))))}›`, innerWidth);

@@ -99,6 +99,21 @@ try:
     font = ImageFont.truetype(font_path, args.size)
 except OSError:
     font = ImageFont.load_default()
+# glyphs the main font lacks (icons such as ⚙ ⚿ ✧) come from whichever installed font fontconfig
+# says covers them, instead of drawing an empty box
+try:
+    from fontTools.ttLib import TTFont
+    main_cmap = TTFont(font_path, fontNumber=0).getBestCmap() or {}
+except Exception:
+    main_cmap = None
+fallbacks = {}
+def font_for(char):
+    if main_cmap is None or len(char) != 1 or ord(char) in main_cmap: return font
+    if char not in fallbacks:
+        path = subprocess.run(["fc-match", "-f", "%{file}", f":charset={ord(char):x}"], capture_output=True, text=True).stdout.strip()
+        try: fallbacks[char] = ImageFont.truetype(path, args.size) if path else font
+        except OSError: fallbacks[char] = font
+    return fallbacks[char]
 cw = max(6, int(args.size * 0.62)); chh = int(args.size * 1.32)
 img = Image.new("RGB", (args.cols*cw, args.rows*chh), DEFAULT_BG)
 draw = ImageDraw.Draw(img)
@@ -107,6 +122,6 @@ for row in range(args.rows):
         char, cf, cb, cbold = grid[row][col]
         if not char: continue
         if cb != DEFAULT_BG: draw.rectangle([col*cw, row*chh, (col+1)*cw, (row+1)*chh], fill=cb)
-        draw.text((col*cw, row*chh), char, font=font, fill=cf)
+        draw.text((col*cw, row*chh), char, font=font_for(char), fill=cf)
 img.save(args.out)
 print(f"{args.out}: {img.size}")

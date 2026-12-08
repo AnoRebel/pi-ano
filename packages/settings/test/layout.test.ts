@@ -25,3 +25,14 @@ test('settings hub layout bounds Unicode, empty search and every very short view
   viewport = { width: 80, height: 24 }; state.query.general = 'no such setting';
   expect(tui.stripTerminalSequences(view.render(80).join('\n'))).toContain('No matching settings');
 });
+
+test("tabs that don't all fit show a window around the current tab", async () => {
+  const { tabWindow } = await import("../src/view.ts");
+  const texts = Array.from({ length: 10 }, (_, i) => `tab-${i}     `); // 10 columns each
+  expect(tabWindow(texts, 0, 200)).toEqual([0, 9]);
+  const [first, last] = tabWindow(texts, 5, 60)!;
+  expect(first).toBeLessThanOrEqual(5); expect(last).toBeGreaterThanOrEqual(5);
+  expect(4 + (last - first + 1) * 10 + (last - first) * 2).toBeLessThanOrEqual(60);
+  expect(tabWindow(texts, 9, 60)![1]).toBe(9);
+  expect(tabWindow(texts, 3, 15)).toBeUndefined();
+});
