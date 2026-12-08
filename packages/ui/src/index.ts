@@ -6,7 +6,6 @@ export * from "./status.js";
 export * from "./panels/data.js";
 export * from "./theme/palettes.js";
 export * from "./modes.js";
-export * from "./subagents/index.js";
 export * from "./settings.js";
 export * from "./panels/registry.js";
 export * from "./host.js";

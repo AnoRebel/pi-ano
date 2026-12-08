@@ -4,8 +4,8 @@ entries:
     repo: GaganSD/coding-agent-toolkit
     pinned: main@2026-12-04
     license: MIT
-    packages: [pi-slate, pi-web-search, pi-ask, pi-automode]
-    notes: Reference for the UI merge, search sources, ask features and automode rules.
+    packages: [pi-slate, pi-web-search, pi-ask, pi-automode, pi-subagents]
+    notes: Reference for the UI merge, search sources, ask features and automode rules. pi-subagents (commit 38e7ec23) is ported into packages/subagents; its LICENSE keeps the notice.
   - name: pi-atelier
     repo: michaelmjhhhh/pi-atelier
     pinned: 0.22.0
@@ -25,4 +25,4 @@ entries:
     repo: nicobailon/pi-subagents
     pinned: 0.90.0
     license: MIT
-    notes: Integration only (event-bus RPC); no code derived.
+    notes: Integration only (event-bus RPC, child-extension registry); no code derived. packages/subagents replaces it and stays inactive while it is installed.

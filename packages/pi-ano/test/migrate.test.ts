@@ -38,19 +38,19 @@ test("applying the plan is idempotent", () => {
   expect(isMigrationApplied(first.next)).toBe(true);
   const second = planMigration({ root, settings: first.next });
   expect(second.removed).toEqual([]);
-  expect(second.added).toHaveLength(11);
+  expect(second.added).toHaveLength(12);
 });
 
 test("the plan never drops unrelated packages", () => {
   const settings = { packages: ["npm:pi-lens", "npm:pi-memory", { source: "npm:pi-pigment", themes: [] }] };
   const plan = planMigration({ root, settings });
   expect(plan.removed).toEqual([]);
-  expect(plan.next.packages).toHaveLength(3 + 11);
+  expect(plan.next.packages).toHaveLength(3 + 12);
 });
 
 test("a missing packages array is created, not crashed", () => {
   const plan = planMigration({ root, settings: { theme: "dark" } });
-  expect(plan.added).toHaveLength(11);
+  expect(plan.added).toHaveLength(12);
   expect(Array.isArray(plan.next.packages)).toBe(true);
 });
 
@@ -67,7 +67,15 @@ test("versioned duplicate sources are still replaced, and ask is skipped while p
   const plan = planMigration({ root, settings, skipAsk: true });
   expect(plan.removed).toEqual(["npm:pi-ask-user@0.16.0"]);
   expect(plan.added.some((source) => source.endsWith("/packages/ask"))).toBe(false);
-  expect(plan.added).toHaveLength(10);
+  expect(plan.added).toHaveLength(11);
+});
+
+test("npm:pi-subagents is replaced by the subagents package, with a warning naming what is not carried over", () => {
+  const plan = planMigration({ root, settings: { packages: ["npm:pi-subagents@0.90.0", "npm:pi-lens"] } });
+  expect(plan.removed).toEqual(["npm:pi-subagents@0.90.0"]);
+  expect(plan.added).toContain(`${root}/packages/subagents`);
+  expect(plan.warnings.join(" ")).toContain("background runs");
+  expect(planMigration({ root, settings: { packages: ["npm:pi-lens"] } }).warnings.join(" ")).not.toContain("pi-subagents");
 });
 
 test("a rerun from another clone replaces earlier pi-ano entries instead of duplicating them", () => {

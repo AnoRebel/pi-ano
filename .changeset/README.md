@@ -1,13 +1,13 @@
 # Changesets and releasing
 
-Each file here is a pending release note. Add one with `bunx changeset` for any change a package user would notice. The thirteen `@anorebel/pi-ano*` packages share one version (`fixed` in `config.json`), so a bump to any of them bumps all of them; the root follows (`bun run release:version`), and `bun run pack` refuses to pack if any version differs.
+Each file here is a pending release note. Add one with `bunx changeset` for any change a package user would notice. The fourteen `@anorebel/pi-ano*` packages share one version (`fixed` in `config.json`), so a bump to any of them bumps all of them; the root follows (`bun run release:version`), and `bun run pack` refuses to pack if any version differs.
 
 ## Release from GitHub
 
 `main` only takes pull requests, so the version bump happens on a branch first:
 
 ```sh
-bun run release:version        # applies the changesets, bumps all thirteen packages
+bun run release:version        # applies the changesets, bumps all fourteen packages
 git switch -c release/v<version> && git commit -am "chore(release): v<version>"
 gh pr create --fill && gh pr merge --squash   # admins can push straight to main instead
 ```
@@ -26,7 +26,7 @@ Then **Actions → Release → Run workflow** on `main`. It refuses to run while
    done
    ```
 
-3. JSR: create the `@anorebel` scope on jsr.io (if it doesn't exist), create the thirteen `pi-ano*` packages, link each to this repository in its settings, run **Actions → JSR** from `main`, and tick `jsr` on later releases. `scripts/jsr.ts` writes each `jsr.json` from `package.json` at publish time.
+3. JSR: create the `@anorebel` scope on jsr.io (if it doesn't exist), create the fourteen `pi-ano*` packages, link each to this repository in its settings, run **Actions → JSR** from `main`, and tick `jsr` on later releases. `scripts/jsr.ts` writes each `jsr.json` from `package.json` at publish time.
 
 ## Release from a machine
 

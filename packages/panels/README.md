@@ -1,7 +1,7 @@
 # @anorebel/pi-ano-panels
 
 Three sidebar panels for the [pi-ano UI](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#readme):
-todos from rpiv-todo, subagent runs from pi-subagents, and diagnostics from pi-lens. Each panel
+todos from rpiv-todo, subagent runs from pi-ano-subagents or pi-subagents, and diagnostics from pi-lens. Each panel
 reads its provider's public signals (session entries, event-bus RPC, events) and imports none of
 them, so a missing provider only changes what the panel says.
 
@@ -20,7 +20,7 @@ Needs `@anorebel/pi-ano-ui` installed to show anything; without it the panels re
 | Panel | Provider | Source |
 |---|---|---|
 | TODOS (`todos`) | rpiv-todo | Replays the session branch: the latest `rpiv-todo-state` custom entry, else the last `todo` tool result. Refreshes after `todo` calls, tree moves and compaction. Says "rpiv-todo not loaded" when there is no `todo` tool. |
-| SUBAGENTS (`subagents`) | pi-subagents | Calls the `subagents:rpc:v1` `status` method after `subagents:rpc:v1:ready`, the `subagent:*` change events and each `subagent` tool call. Shows running and finished runs with elapsed time. |
+| SUBAGENTS (`subagents`) | pi-ano-subagents or pi-subagents | Asks for `pi-ano:subagents:runs:v1` at `session_start` and redraws on each push from [pi-ano-subagents](https://github.com/AnoRebel/pi-ano/tree/main/packages/subagents#readme). When that does not answer, calls pi-subagents' `subagents:rpc:v1` `status` method after `subagents:rpc:v1:ready`, the `subagent:*` change events and each `subagent` tool call. Shows running and finished runs with elapsed time, or "no subagent tool loaded". |
 | DIAGNOSTICS (`diagnostics`) | pi-lens | Listens for `pilens:diagnostics` (v1, highest `seq` wins) and shows error and warning counts per file. Stays out of the sidebar until pi-lens is loaded or has sent an event. |
 
 There are no commands, settings or config files.

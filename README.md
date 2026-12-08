@@ -46,10 +46,11 @@ See [docs/installation.md](docs/installation.md); coming from other Pi extension
 | `@anorebel/pi-ano` | `pi-ano` CLI: install, doctor, settings migration, revert |
 | `@anorebel/pi-ano-shared` | config store, overflow/ANSI primitives, host probe, display model, dialog placement, settings-owner contract |
 | `@anorebel/pi-ano-settings` | settings hub UI + owner registry + native Models/Tools/MCP/Jobs owners |
-| `@anorebel/pi-ano-ui` | pane/sidebar, panels, status row (token rate, MCP activity), tool cards (diffs, grouped reads), image tokens, themes, modes, subagent view, dialog host |
+| `@anorebel/pi-ano-ui` | pane/sidebar, panels, status row (token rate, MCP activity), tool cards (diffs, grouped reads), image tokens, themes, modes, dialog host |
 | `@anorebel/pi-ano-ask` | `ask_user`, legacy `ask_user_question`, forms and queue |
 | `@anorebel/pi-ano-automode` | rule gate, protected paths, classifier, approval dialog, relay, audit |
 | `@anorebel/pi-ano-search` | `search` tool: web, code, URL reader, cache, ranking |
+| `@anorebel/pi-ano-subagents` | `subagent` tool (1–4 inspect/edit tasks per run), `/subagents`; inactive while pi-subagents is installed |
 | `@anorebel/pi-ano-panels` | todo/workers/lens panel adapters |
 | `@anorebel/pi-ano-misc` | queue status key, session defaults |
 | `@anorebel/pi-ano-clipboard` | clipboard image preview |
@@ -127,6 +128,7 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `@anorebel/pi-ano-prompt-stash` keeps its upstream MIT notice
-([packages/prompt-stash/LICENSE](packages/prompt-stash/LICENSE)). Upstream
+MIT, see [LICENSE](LICENSE). `@anorebel/pi-ano-prompt-stash` and `@anorebel/pi-ano-subagents` keep
+their upstream MIT notices ([packages/prompt-stash/LICENSE](packages/prompt-stash/LICENSE),
+[packages/subagents/LICENSE](packages/subagents/LICENSE)). Upstream
 credits are in [upstream/ledger.yaml](upstream/ledger.yaml).

@@ -1,5 +1,5 @@
 # Releases, started by hand (Actions → Release → Run workflow), on main:
-# 1. version: applies the pending changesets (the thirteen @anorebel/pi-ano* packages share one version), runs the build and
+# 1. version: applies the pending changesets (the fourteen @anorebel/pi-ano* packages share one version), runs the build and
 #    tests, packs, commits, tags `v<version>`, pushes. With no changesets it releases the current version
 #    once, if it has no tag yet (the first release). A dry run stops before pushing.
 # 2. npm: publishes the packed tarballs through trusted publishing: an OIDC token from this workflow, no

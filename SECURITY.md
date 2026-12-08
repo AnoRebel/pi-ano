@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release of the `@anorebel/pi-ano*` packages gets security fixes. All thirteen packages share one version, so upgrade them together.
+Only the latest release of the `@anorebel/pi-ano*` packages gets security fixes. All fourteen packages share one version, so upgrade them together.
 
 ## Reporting a vulnerability
 
