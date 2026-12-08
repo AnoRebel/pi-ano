@@ -124,7 +124,7 @@ export class Owner {
       let worktree, runCwd = cwd, runWorkspace = workspace;
       if (task.worktree) {
         if (profile.mode !== "edit") throw new Error("worktree applies only to edit tasks");
-        worktree = await planWorktree(path.join(this.agentDir, "minimal-subagents"), workspace, signal);
+        worktree = await planWorktree(path.join(this.agentDir, "pi-ano", "subagents"), workspace, signal);
         runCwd = path.join(worktree.path, path.relative(workspace, cwd));
         runWorkspace = worktree.path;
       }

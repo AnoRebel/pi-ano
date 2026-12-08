@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import { access, constants, mkdir } from "node:fs/promises";
+import path from "node:path";
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { git } from "./workspace.ts";
 import { loadTemplates, projectTrusted, type LoadOptions } from "./templates.ts";
@@ -11,6 +13,8 @@ export interface DoctorInput {
   mode: string;
   /** Settings parse result: the config, or the error that stopped it. */
   config: Config | Error;
+  /** The config came from the retired `minimalSubagents` key in Pi's settings. */
+  legacy?: boolean;
   artifacts: string;
   runs: RunRecord[];
   relay: string[];
@@ -25,7 +29,7 @@ export async function doctor(input: DoctorInput): Promise<string[]> {
   const lines: string[] = [];
   const check = (level: "ok" | "warn" | "fail", text: string) => lines.push(`${level.padEnd(4)} ${text}`);
   check(/^1\./.test(VERSION) ? "ok" : "fail", `Pi ${VERSION} in ${input.mode} mode${input.mode === "print" || input.mode === "json" ? " (launches wait for their results before the turn ends)" : ""}`);
-  if (input.config instanceof Error) check("fail", `minimalSubagents settings: ${errorText(input.config)}`);
+  if (input.config instanceof Error) check("fail", `subagents config: ${errorText(input.config)}`);
   else {
     const c = input.config;
     check("ok", `limits: ${c.maxConcurrent} concurrent, ${c.maxRuns} runs per session, ${Math.round(c.timeoutMs / 60000)} min timeout, depth ${c.maxDepth}`);
@@ -34,6 +38,9 @@ export async function doctor(input: DoctorInput): Promise<string[]> {
     check("ok", `run guard: idle ${Math.round(c.watchdog.idleMs / 1000)}s, repeat ${c.watchdog.loopRepeats}× warns and ${c.watchdog.loopRepeats * 2}× stops${guard ? `, budgets ${guard}` : ", no budgets"}`);
     if (Object.keys(c.agents).length) check("ok", `profiles: ${Object.keys(c.agents).join(", ")}`);
   }
+  if (input.legacy) check("warn", "legacy minimalSubagents settings; move them to pi-ano/subagents.json");
+  const old = path.join(input.agentDir, "minimal-subagents");
+  if (existsSync(old)) check("warn", `old run data in ${old} is no longer used and can be deleted`);
   try {
     const trusted = projectTrusted(input.agentDir, input.cwd);
     const { templates, skipped } = await loadTemplates(input.agentDir, input.cwd, trusted, input.templates);

@@ -9,7 +9,7 @@ import {
 import { Text } from "@earendil-works/pi-tui";
 import { loadTemplates, projectTrusted, STARTER } from "./templates.ts";
 import { FileArtifacts } from "./artifacts.ts";
-import { parseConfig } from "./config.ts";
+import { loadSubagentsConfig } from "./config.ts";
 import { attach, parseCommand, resolveRun, type InspectActions } from "./inspect.ts";
 import {
   DESCRIPTION, OutputSchema, Parameters, parseRequest, presentFinished, presentLaunch, presentRun, presentSummary, presentWake, resultPreview,
@@ -83,6 +83,7 @@ function assertHealthy(): void {
   if (cause) throw new Error("A prior sub-agent has unknown cleanup. Restart Pi before launching any more sub-agents."
     + (cause === true ? "" : ` Run: ${cause.id}; evidence: ${cause.metadataPath}`));
 }
+// Persisted session entry type: kept from the upstream name so sessions recorded before the rename still replay.
 const ADMISSIONS = "minimal-subagents-admissions";
 /** print and json modes end when the prompt resolves: launches wait for their own results there. */
 const headless = (ctx: ExtensionContext) => ctx.mode === "print" || ctx.mode === "json";
@@ -257,7 +258,7 @@ export default function subagents(pi: ExtensionAPI): void {
     const settings = SettingsManager.create(ctx.cwd, agentDir, { projectTrusted: ctx.isProjectTrusted() });
     const errors = settings.drainErrors();
     if (errors.length) throw new Error(`Invalid Pi settings: ${errors.map(error => error.error.message).join("; ")}`);
-    const config = parseConfig((settings.getSettings() as unknown as Record<string, unknown>).minimalSubagents);
+    const { config } = loadSubagentsConfig(() => (settings.getSettings() as unknown as Record<string, unknown>).minimalSubagents);
     const waiting = parked().get(owner);
     parked().delete(owner);
     let own: Owner;
@@ -267,7 +268,7 @@ export default function subagents(pi: ExtensionAPI): void {
       const ownerHash = createHash("sha256").update(owner).digest("hex").slice(0, 20);
       // Stable per-owner evidence root: reports for runs admitted before a reload or
       // /tree remint stay resolvable instead of leaking into orphaned UUID trees.
-      const store = new FileArtifacts(path.join(agentDir, "minimal-subagents", ownerHash));
+      const store = new FileArtifacts(path.join(agentDir, "pi-ano", "subagents", ownerHash));
       own = new Owner({
         owner, config, store, admitted: admittedCount(ctx, owner), agentDir,
         link: { thinking: pi.getThinkingLevel(), scoped: [], extensions: [] },
@@ -412,7 +413,7 @@ export default function subagents(pi: ExtensionAPI): void {
     host = undefined; // Hooks check host, so nothing reaches this runtime any more.
     clearTimeout(refresh); refresh = undefined;
     clearInterval(clock); clock = undefined;
-    try { previous?.closeThread?.(); previous?.ctx.ui.setWidget("minimal-subagents", undefined); } catch { /* UI may already be disposed. */ }
+    try { previous?.closeThread?.(); previous?.ctx.ui.setWidget("pi-ano-subagents", undefined); } catch { /* UI may already be disposed. */ }
     inspectors.clear();
     if (!previous) return;
     previous.own.detach();
@@ -626,15 +627,15 @@ export default function subagents(pi: ExtensionAPI): void {
       try {
         const request = parseCommand(args);
         if (request.action === "doctor") {
-          let config: ReturnType<typeof parseConfig> | Error;
+          let config: ReturnType<typeof loadSubagentsConfig>["config"] | Error, legacy = false;
           try {
             const settings = SettingsManager.create(ctx.cwd, agentDir, { projectTrusted: ctx.isProjectTrusted() });
-            config = parseConfig((settings.getSettings() as unknown as Record<string, unknown>).minimalSubagents);
+            ({ config, legacy } = loadSubagentsConfig(() => (settings.getSettings() as unknown as Record<string, unknown>).minimalSubagents));
           } catch (error) { config = error instanceof Error ? error : new Error(String(error)); }
           const owner = ctx.sessionManager.getSessionId();
           const lines = await doctor({
-            agentDir, cwd: ctx.cwd, mode: ctx.mode, config,
-            artifacts: path.join(agentDir, "minimal-subagents"),
+            agentDir, cwd: ctx.cwd, mode: ctx.mode, config, legacy,
+            artifacts: path.join(agentDir, "pi-ano", "subagents"),
             runs: host?.own.manager.list() ?? [], relay: childExtensions(pi, owner), blocked: health[HEALTH],
             ceiling: capabilityCeiling(owner), parked: [...parked().keys()].filter(key => key !== owner).length,
             templates: { builtin: true, runtime: runtimeAgents },

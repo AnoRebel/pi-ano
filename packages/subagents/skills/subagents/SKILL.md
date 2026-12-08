@@ -45,7 +45,7 @@ prints its path), then `write` a Markdown file to the global folder from `list`
 named like a built-in replaces it; project beats global. Frontmatter may set `mode`,
 `model`, `thinking`, `tools` (a subset of the mode's), and limits `timeoutMs`,
 `maxTurns`, `maxTokens`, `maxCostUsd`. The user can also set these per agent in
-settings (`minimalSubagents.agents.<name>`); settings win.
+settings (`agents.<name>` in `pi-ano/subagents.json`); settings win.
 
 ## 3. Write the brief
 

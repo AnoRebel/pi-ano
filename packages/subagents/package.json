@@ -26,6 +26,9 @@
       "./dist/index.js"
     ]
   },
+  "dependencies": {
+    "@anorebel/pi-ano-shared": "workspace:*"
+  },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",

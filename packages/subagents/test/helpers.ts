@@ -21,7 +21,7 @@ export function boot(register: (pi: ExtensionAPI) => void, api: ExtensionAPI): v
 }
 
 export async function temp(t: TestContext): Promise<string> {
-  const root = await mkdtemp(path.join(os.tmpdir(), "minimal-subagents-test-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "pi-ano-subagents-test-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   return root;
 }

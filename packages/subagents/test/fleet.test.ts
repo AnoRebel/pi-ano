@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fleetRows, mainColumn, threadOverlay } from "../src/fleet.ts";
 import { parseCommand } from "../src/inspect.ts";
@@ -62,7 +63,7 @@ test("doctor reports configuration, agents, workflows, git, artifacts and unmerg
   const root = await temp(t);
   const lines = await doctor({
     agentDir: path.join(root, "agent"), cwd: root, mode: "tui", config: { ...DEFAULT_CONFIG, agents: { worker: { model: "p/m" } } },
-    artifacts: path.join(root, "agent", "minimal-subagents"), relay: [], parked: 0, templates: { builtin: true },
+    artifacts: path.join(root, "agent", "pi-ano", "subagents"), relay: [], parked: 0, templates: { builtin: true },
     runs: [run("r1", { state: "completed", worktree: { path: "/w", branch: "pi-subagent/abc", base: "0", repo: "/r" } })],
   });
   const text = lines.join("\n");
@@ -73,8 +74,12 @@ test("doctor reports configuration, agents, workflows, git, artifacts and unmerg
   assert.match(text, /2 workflows/);
   assert.match(text, /automode relay not running/);
   assert.match(text, /worktree\(s\) not merged/);
-  const broken = await doctor({ agentDir: path.join(root, "agent"), cwd: root, mode: "print", config: new Error("bad maxDepth"),
-    artifacts: path.join(root, "agent", "minimal-subagents"), relay: ["/carrier.js"], parked: 1, templates: {}, runs: [] });
-  assert.match(broken.join("\n"), /fail minimalSubagents settings: bad maxDepth/);
+  assert.doesNotMatch(text, /legacy minimalSubagents|can be deleted/);
+  await mkdir(path.join(root, "agent", "minimal-subagents"), { recursive: true });
+  const broken = await doctor({ agentDir: path.join(root, "agent"), cwd: root, mode: "print", config: new Error("bad maxDepth"), legacy: true,
+    artifacts: path.join(root, "agent", "pi-ano", "subagents"), relay: ["/carrier.js"], parked: 1, templates: {}, runs: [] });
+  assert.match(broken.join("\n"), /fail subagents config: bad maxDepth/);
   assert.match(broken.join("\n"), /launches wait for their results/);
+  assert.match(broken.join("\n"), /warn legacy minimalSubagents settings; move them to pi-ano\/subagents\.json/);
+  assert.match(broken.join("\n"), /minimal-subagents is no longer used and can be deleted/);
 });

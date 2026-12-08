@@ -37,6 +37,11 @@ config is never overwritten, and the old file is left in place):
 | `~/.pi/agent/permissions/config.json` | `~/.pi/agent/pi-ano/automode.json` |
 | `~/.pi/agent/web-search.json` | `~/.pi/agent/pi-ano/search.json` |
 
+Subagent settings are not converted: if `settings.json` has a `minimalSubagents` object, move
+it as it is into `~/.pi/agent/pi-ano/subagents.json` (until then it is still read, and
+`/subagents doctor` reminds you). Run data under `~/.pi/agent/minimal-subagents/` is not
+migrated; delete it once you no longer need old reports.
+
 The dry run lists each conversion with the imported and dropped entries; a file it cannot read
 or recognise is reported and skipped.
 

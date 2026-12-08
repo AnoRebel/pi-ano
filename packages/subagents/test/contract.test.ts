@@ -5,7 +5,7 @@ import path from "node:path";
 import { Check } from "typebox/value";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { loadTemplates, parseTemplate, projectTrusted, resolveRole, STARTER } from "../src/templates.ts";
-import { parseConfig } from "../src/config.ts";
+import { loadSubagentsConfig, parseConfig } from "../src/config.ts";
 import { parseCommand, resolveRun } from "../src/inspect.ts";
 import { OutputSchema, presentRun } from "../src/tool.ts";
 import type { RunRecord } from "../src/types.ts";
@@ -47,6 +47,25 @@ test("config is bounded and rejects unknown or unsafe limits", () => {
 });
 
 const template = (name: string, body = "Role prompt", mode = "inspect") => `---\nname: ${name}\ndescription: A role\nmode: ${mode}\n---\n${body}\n`;
+test("config reads pi-ano/subagents.json and falls back to legacy minimalSubagents settings", async t => {
+  const root = await temp(t);
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = root;
+  t.after(() => { if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previous; });
+  assert.deepEqual(loadSubagentsConfig(() => undefined), { config: parseConfig(undefined), legacy: false });
+  const legacy = loadSubagentsConfig(() => ({ maxDepth: 3 }));
+  assert.equal(legacy.config.maxDepth, 3);
+  assert.equal(legacy.legacy, true);
+  assert.throws(() => loadSubagentsConfig(() => ({ maxDepth: 9 })), /minimalSubagents\.maxDepth/);
+  await mkdir(path.join(root, "pi-ano"), { recursive: true });
+  await writeFile(path.join(root, "pi-ano", "subagents.json"), JSON.stringify({ maxDepth: 4 }));
+  const file = loadSubagentsConfig(() => ({ maxDepth: 3 }));
+  assert.equal(file.config.maxDepth, 4, "the file wins over legacy settings");
+  assert.equal(file.legacy, false);
+  await writeFile(path.join(root, "pi-ano", "subagents.json"), JSON.stringify({ maxDepth: 9 }));
+  assert.throws(() => loadSubagentsConfig(() => undefined), /subagents\.json\.maxDepth/);
+});
+
 test("global and trusted project templates load, and project overrides global", async t => {
   const root = await temp(t);
   const user = path.join(root, "user");

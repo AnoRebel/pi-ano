@@ -1,4 +1,6 @@
 // Adapted from pi-subagents (MIT, GaganSD): https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-subagents
+import { existsSync } from "node:fs";
+import { configPath, loadConfig } from "@anorebel/pi-ano-shared";
 import type { Config, Limits } from "./types.ts";
 import { keys, modelName, object, text, thinkingLevel } from "./validation.ts";
 
@@ -38,28 +40,28 @@ export function parseTools(value: unknown, label: string): string[] {
   return [...new Set(tools)];
 }
 
-export function parseConfig(value: unknown): Config {
+export function parseConfig(value: unknown, root = "subagents.json"): Config {
   const result: Config = { ...DEFAULT_CONFIG, watchdog: { ...DEFAULT_CONFIG.watchdog }, agents: {} };
   if (value === undefined) return result;
-  const source = object(value, "minimalSubagents");
+  const source = object(value, root);
   // Accept the retired history limit without rewriting anyone's settings.
   const bounds = { maxConcurrent: [1, 4], maxRuns: [1, 256], timeoutMs: [1000, 21600000], historyLimit: [1, 200], maxDepth: [1, 4] } as const;
-  keys(source, [...Object.keys(bounds), "watchdog", "agents"], "minimalSubagents");
+  keys(source, [...Object.keys(bounds), "watchdog", "agents"], root);
   for (const key of Object.keys(bounds) as (keyof typeof bounds)[]) {
     if (source[key] === undefined) continue;
-    const parsed = bounded(source[key], `minimalSubagents.${key}`, bounds[key]);
+    const parsed = bounded(source[key], `${root}.${key}`, bounds[key]);
     if (key !== "historyLimit") result[key] = parsed;
   }
   if (source.watchdog !== undefined) {
-    const watchdog = object(source.watchdog, "minimalSubagents.watchdog");
-    keys(watchdog, ["maxTurns", "maxTokens", "maxCostUsd", "idleMs", "loopRepeats"], "minimalSubagents.watchdog");
-    Object.assign(result.watchdog, parseLimits(watchdog, "minimalSubagents.watchdog"));
-    if (watchdog.idleMs !== undefined) result.watchdog.idleMs = bounded(watchdog.idleMs, "minimalSubagents.watchdog.idleMs", [10000, 21600000]);
-    if (watchdog.loopRepeats !== undefined) result.watchdog.loopRepeats = bounded(watchdog.loopRepeats, "minimalSubagents.watchdog.loopRepeats", [2, 100]);
+    const watchdog = object(source.watchdog, `${root}.watchdog`);
+    keys(watchdog, ["maxTurns", "maxTokens", "maxCostUsd", "idleMs", "loopRepeats"], `${root}.watchdog`);
+    Object.assign(result.watchdog, parseLimits(watchdog, `${root}.watchdog`));
+    if (watchdog.idleMs !== undefined) result.watchdog.idleMs = bounded(watchdog.idleMs, `${root}.watchdog.idleMs`, [10000, 21600000]);
+    if (watchdog.loopRepeats !== undefined) result.watchdog.loopRepeats = bounded(watchdog.loopRepeats, `${root}.watchdog.loopRepeats`, [2, 100]);
   }
   if (source.agents !== undefined) {
-    for (const [name, raw] of Object.entries(object(source.agents, "minimalSubagents.agents"))) {
-      const label = `minimalSubagents.agents.${name}`;
+    for (const [name, raw] of Object.entries(object(source.agents, `${root}.agents`))) {
+      const label = `${root}.agents.${name}`;
       if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) throw new Error(`${label}: agent names are lowercase letters, digits and hyphens`);
       const entry = object(raw, label);
       keys(entry, ["model", "thinking", "tools", ...Object.keys(LIMITS)], label);
@@ -72,4 +74,14 @@ export function parseConfig(value: unknown): Config {
     }
   }
   return result;
+}
+
+/**
+ * Reads `<agent dir>/pi-ano/subagents.json`. Without that file, falls back to the
+ * retired `minimalSubagents` key in Pi's settings (`legacy` reads it) and reports so.
+ */
+export function loadSubagentsConfig(legacy: () => unknown): { config: Config; legacy: boolean } {
+  if (existsSync(configPath("subagents"))) return { config: loadConfig("subagents", parseConfig), legacy: false };
+  const value = legacy();
+  return { config: parseConfig(value, "minimalSubagents"), legacy: value !== undefined };
 }

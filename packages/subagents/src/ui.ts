@@ -68,12 +68,12 @@ export function syncWidget(ctx: ExtensionContext, runs: RunRecord[], blocked: bo
   if (!live && !blocked) {
     if (slot.instance) {
       if (slot.instance.focused) restore();
-      ctx.ui.setWidget("minimal-subagents", undefined); slot.instance = undefined;
+      ctx.ui.setWidget("pi-ano-subagents", undefined); slot.instance = undefined;
     }
     return;
   }
   if (slot.instance) { slot.instance.update(runs, blocked, onOpen); return; }
-  ctx.ui.setWidget("minimal-subagents", (tui, theme) => {
+  ctx.ui.setWidget("pi-ano-subagents", (tui, theme) => {
     slot.instance = new SubagentWidget(tui, theme, onOpen, slot.state, restore, Boolean(slot.navigation) || typeof (tui as TUI & { getFocusedComponent?: unknown }).getFocusedComponent === "function");
     slot.instance.update(runs, blocked, onOpen);
     return slot.instance;

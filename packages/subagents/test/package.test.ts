@@ -8,7 +8,7 @@ import { DefaultResourceLoader, loadSkillsFromDir, SettingsManager } from "@eare
 import { temp } from "./helpers.ts";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
-test("packed package is small, offers one skill and starter, and loads with host peers only", { skip: process.platform === "win32" }, async t => {
+test("packed package is small, offers one skill and starter, and loads with host peers and shared only", { skip: process.platform === "win32" }, async t => {
   const root = await temp(t);
   execFileSync("bun", ["pm", "pack", "--quiet", "--destination", root], { cwd: repo, encoding: "utf8" });
   const tarball = (await readdir(root)).find(file => file.endsWith(".tgz"));
@@ -22,12 +22,13 @@ test("packed package is small, offers one skill and starter, and loads with host
   const packaged = path.join(root, "package");
   const manifest = JSON.parse(await readFile(path.join(packaged, "package.json"), "utf8"));
   assert.equal(manifest.name, "@anorebel/pi-ano-subagents");
-  assert.equal(manifest.dependencies, undefined, "host peers only");
+  assert.deepEqual(Object.keys(manifest.dependencies ?? {}), ["@anorebel/pi-ano-shared"], "host peers plus the shared config helpers");
   assert.equal(manifest.pi.skills, undefined, "the skill is offered at runtime, only when the tool is ours");
   const skills = loadSkillsFromDir({ dir: path.join(packaged, "skills"), source: "package" }).skills;
   assert.deepEqual(skills.map(skill => skill.name), ["subagents"]);
-  // No SDK is placed beside it: Pi must resolve host peers itself.
-  await mkdir(path.join(packaged, "node_modules"));
+  // No SDK is placed beside it: Pi must resolve host peers itself. Only its own dependency is installed.
+  await mkdir(path.join(packaged, "node_modules", "@anorebel"), { recursive: true });
+  await symlink(path.join(repo, "node_modules", "@anorebel", "pi-ano-shared"), path.join(packaged, "node_modules", "@anorebel", "pi-ano-shared"));
   await symlink(path.join(repo, "node_modules", "@earendil-works"), path.join(packaged, "node_modules", "@earendil-works"));
   const agentDir = path.join(root, "agent"), cwd = path.join(root, "workspace");
   await mkdir(agentDir); await mkdir(cwd);

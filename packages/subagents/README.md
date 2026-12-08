@@ -130,7 +130,7 @@ and `resume` wait for their results and return them instead of receipts.
 ## Worktrees
 
 `"worktree": true` on an edit task gives it its own Git worktree and branch (`pi-subagent/<id>`,
-from `HEAD`) under `~/.pi/agent/minimal-subagents/worktrees/`, so parallel writers in one
+from `HEAD`) under `~/.pi/agent/pi-ano/subagents/worktrees/`, so parallel writers in one
 repository do not collide. When the run settles, `merge` with `op`:
 
 - `diff`: commits its pending edits on its branch and shows the diff against the base;
@@ -193,26 +193,27 @@ Each run stops with a report saying why (and its last output) when it:
 
 ## Settings
 
-`minimalSubagents` in Pi's `settings.json`:
+`~/.pi/agent/pi-ano/subagents.json`:
 
 ```json
 {
-  "minimalSubagents": {
-    "maxConcurrent": 4,
-    "maxRuns": 32,
-    "timeoutMs": 1800000,
-    "maxDepth": 2,
-    "watchdog": { "idleMs": 600000, "loopRepeats": 5, "maxTurns": 80, "maxTokens": 4000000, "maxCostUsd": 5 },
-    "agents": { "worker": { "model": "anthropic/claude-sonnet-4-5", "thinking": "medium", "maxCostUsd": 2 },
-                "scout": { "tools": ["read", "grep", "find", "ls"] } }
-  }
+  "maxConcurrent": 4,
+  "maxRuns": 32,
+  "timeoutMs": 1800000,
+  "maxDepth": 2,
+  "watchdog": { "idleMs": 600000, "loopRepeats": 5, "maxTurns": 80, "maxTokens": 4000000, "maxCostUsd": 5 },
+  "agents": { "worker": { "model": "anthropic/claude-sonnet-4-5", "thinking": "medium", "maxCostUsd": 2 },
+              "scout": { "tools": ["read", "grep", "find", "ls"] } }
 }
 ```
 
 `maxConcurrent` is 1–4 top-level runs, `maxRuns` 1–256 launches per session, `timeoutMs` up to 6
 hours, `maxDepth` 1–4. `watchdog` budgets apply to every run unless a template or profile sets
 its own. `agents.<name>` profiles override a template's model, thinking, tools and limits.
-Reports, transcripts and metadata are kept under `~/.pi/agent/minimal-subagents/`.
+Without that file, the same object under the legacy `minimalSubagents` key in Pi's `settings.json`
+is still read, and `/subagents doctor` asks you to move it. Reports, transcripts and metadata are
+kept under `~/.pi/agent/pi-ano/subagents/`; an old `~/.pi/agent/minimal-subagents/` directory is no
+longer used and can be deleted.
 
 ## Cost and tokens
 
@@ -264,7 +265,7 @@ breaks. `pi-ano migrate` removes `npm:pi-subagents` from `settings.json` (after 
 | Builtin agents | `scout`, `planner`, `worker`, `reviewer`, `oracle`, `delegate`; overridable |
 | `researcher`, `evidence-auditor` (web tools in the child) | No: children get no web tools |
 | Custom agents, overriding builtins | Templates, global or project |
-| Per-agent model, thinking, tools; profiles | Frontmatter and `minimalSubagents.agents` |
+| Per-agent model, thinking, tools; profiles | Frontmatter and `agents` in `subagents.json` |
 | Chains, parallel fan-out, saved workflows | `chain`, `workflow` (Markdown) |
 | Scripted (JS) workflows, review loops, acceptance gates | No |
 | Background runs, `bg_wait` | Yes, in-process; `wait` |

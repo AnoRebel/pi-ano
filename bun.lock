@@ -159,6 +159,9 @@
     "packages/subagents": {
       "name": "@anorebel/pi-ano-subagents",
       "version": "0.2.0",
+      "dependencies": {
+        "@anorebel/pi-ano-shared": "workspace:*",
+      },
       "peerDependencies": {
         "@earendil-works/pi-ai": "*",
         "@earendil-works/pi-coding-agent": "*",

@@ -58,9 +58,9 @@ with either.
 | Automode audit | `~/.pi/agent/pi-ano/logs/automode.jsonl` |
 | Subagent templates (override the built-in agents by name) | `~/.pi/agent/subagent-templates/*.md`, `<project>/.pi/subagent-templates/*.md` (trusted projects) |
 | Subagent workflows | `~/.pi/agent/subagent-workflows/*.md`, `<project>/.pi/subagent-workflows/*.md` (trusted projects) |
-| Subagent settings and profiles | `minimalSubagents` in `~/.pi/agent/settings.json` |
-| Subagent reports and transcripts | `~/.pi/agent/minimal-subagents/` |
-| Subagent worktrees | `~/.pi/agent/minimal-subagents/worktrees/` (removed by `merge` `apply` or `discard`) |
+| Subagent settings and profiles | `~/.pi/agent/pi-ano/subagents.json` (legacy `minimalSubagents` in `settings.json` is read when it is missing) |
+| Subagent reports and transcripts | `~/.pi/agent/pi-ano/subagents/` |
+| Subagent worktrees | `~/.pi/agent/pi-ano/subagents/worktrees/` (removed by `merge` `apply` or `discard`) |
 | Settings backups | `~/.pi/agent/pi-ano/backups/settings-*.json` |
 | Keybindings (Pi) | `~/.pi/agent/keybindings.json` |
 
