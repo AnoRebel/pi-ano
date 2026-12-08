@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { GateAction } from "./gate.js";
 
@@ -14,6 +14,8 @@ export interface AuditEntry {
 export interface AuditLog {
   append(entry: AuditEntry): void;
   read(): AuditEntry[];
+  /** Empties the log. */
+  clear?(): void;
 }
 
 const DEFAULT_MAX = 500;
@@ -54,6 +56,13 @@ export function createAuditLog(file: string, options: { maxEntries?: number } = 
 
   return {
     read,
+    clear() {
+      try {
+        rmSync(file, { force: true });
+      } catch {
+        // nothing to clear
+      }
+    },
     append(entry) {
       mkdirSync(dirname(file), { recursive: true });
       const entries = read();
