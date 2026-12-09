@@ -21,7 +21,7 @@ or `jsr:@anorebel/pi-ano-ui`.
 
 | Kind | Name | Use |
 |---|---|---|
-| Command | `/ui` | Prints the current settings. `/ui side left\|right`, `/ui width 15-40`, `/ui mode auto\|full\|focused\|wide`, `/ui palette <name>`, `/ui theme <name>`, `/ui appearance auto\|light\|dark`, `/ui pane widget\|column` change and save them. `/ui theme` opens the [theme browser](#themes). `/ui panel <name>` expands or collapses one sidebar panel for the session; TODOS, SUBAGENTS and DIAGNOSTICS start expanded. |
+| Command | `/ui` | Prints the current settings. `/ui side left\|right`, `/ui width 15-40`, `/ui mode auto\|full\|focused\|wide`, `/ui palette <name>`, `/ui theme <name>`, `/ui appearance auto\|light\|dark`, `/ui pane widget\|column` change and save them. `/ui theme` opens the [theme browser](#themes). `/ui panel <name>` expands or collapses one sidebar panel for the session; TODOS, SUBAGENTS, FILES and DIAGNOSTICS start expanded. |
 | Sidebar | `pane: "column"` (default) | Split column on the configured side, `width`% of the terminal (`wide` mode uses 40%). |
 | Sidebar | `pane: "widget"` | The same panels stacked above the composer. |
 | Shortcut | `ctrl+alt+p` (or `/ui focus`) | Focuses the sidebar; see [Using the sidebar](#using-the-sidebar). |
@@ -30,13 +30,14 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Thinking fold | folded thinking runs | A thinking run you fold (Ctrl+T, or a click on it) reads `Thought` instead of Pi's `Thinking...`; while a run streams, Pi's working row reads `Thinking · 12s`. |
 | Callouts | `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` | GitHub alert blockquotes in replies are drawn with a colored rail and a bold title. Code blocks are left alone. |
 | Turn log | a line under each agent run | `Worked for 1m 5s · 14:03 · 6 actions (3 inspected · 2 edited · 1 ran)`; with tool output expanded (Pi's expand key) it lists every call with ✓/✗. Shown again when the session is resumed. |
+| Sidebar | FILES panel (`filesPanel`, on) | The working tree's `git status`: one line per changed file with a status letter (`M` modified, `A` added, `D` deleted, `R` renamed, `C` copied, `U` conflict, `?` untracked) and `+added −removed` lines against `HEAD`; the summary reads `3 changed · +12 −4` (or `clean`). Hidden outside a git repo. See [Using the sidebar](#using-the-sidebar). |
 | Files modified | a line under each agent run | `Modified 2 files: src/a.ts, src/b.ts`: the files the run changed with `edit` or `write`. |
 | Composer | `[image-N]` tokens | A pasted or dropped image path becomes `[image-N]`; it deletes as one unit (a click never leaves the caret inside one); with the caret on it the sidebar shows the image's name, type, size and folder; on submit the image is attached. |
 | Composer | Image shelf (`imageShelf`, on) | While the caret is on an `[image-N]` token, a row above the composer shows it with `[open]` (desktop viewer) and `[copy]` (the file path), and the picture itself on Kitty/iTerm2 terminals; double-click the picture to open it. |
 | Composer | Hover preview (`imageHover`, off) | Pointing at a token peeks it in the sidebar and shelf without moving the caret; typing puts the peek back on the caret. Needs pointer-move reports (Pi fullscreen). |
 | Composer | Framed composer (`composer`, off) | `comfortable` or `compact`: a box around whichever editor is mounted, a `›` prompt mark (comfortable), the project, model and thinking level on the bottom edge, Pi's working status kept on the top edge, at least four rows, wheel scrolling for long prompts, and the caret's `[image-N]` painted as one object. |
 | Composer | Prompt selection (`composerSelection`, off) | `Ctrl+A` selects the prompt, `Ctrl+C` copies a non-empty prompt, typing or Backspace replaces the selection, a click on `[paste #N]` expands or collapses that paste. |
-| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, image shelf, token rate, MCP activity, thinking fold, callouts, turn log, files modified (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
+| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, image shelf, token rate, MCP activity, thinking fold, callouts, turn log, files modified, files panel (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
 
 Layout modes: `full` is the default; `focused` drops the sidebar and keeps only the status line;
 `wide` widens the sidebar to 40%; `auto` picks `focused` below 100 columns, `wide` from 240 columns,
@@ -71,7 +72,7 @@ present in Pi 1.7 (Pi-Bolt 1.4) and Pi 1.8; an editor without them is left alone
 
 ## Using the sidebar
 
-Each panel shows a one-line summary; list panels (TODOS, SUBAGENTS, DIAGNOSTICS) start expanded and
+Each panel shows a one-line summary; list panels (TODOS, SUBAGENTS, FILES, DIAGNOSTICS) start expanded and
 show up to six rows, with `… shown/total` when there are more.
 
 - **Mouse** (fullscreen Pi, the default `tuiMode`): click a panel's header or summary to expand or
@@ -84,6 +85,14 @@ show up to six rows, with `… shown/total` when there are more.
   panel. Esc, `ctrl+alt+p` again, or any other key gives the keys back to the editor (that key is typed).
 - **Inspector**: a centered read-only view with the item's full text, not cut to the sidebar width.
   ↑↓, PgUp/PgDn and the wheel scroll; Esc, Enter or `q` closes it.
+
+- **FILES**: git runs in the background, never while drawing: when the session starts, after an
+  `edit`, `write` or `bash` call ends, and when the agent settles (bursts collapse into one read, 250 ms
+  later). It uses `git status --porcelain=v1 -z` and `git diff --numstat -z HEAD` with a 3 s timeout;
+  a timeout keeps the last list. Changes made outside Pi show up at the next trigger. The list stops
+  at 200 files (`… N more`); paths too long for the sidebar keep their file name. Clicking a file opens
+  the inspector with its full path, staged/unstaged status and line counts (`/diff` has no per-file
+  entry point, so the inspector is the click action). Nothing here reaches the model.
 
 `/ui panel <name>` still toggles a panel by name. Hosts without a terminal-input hook skip keyboard
 focus; terminals without mouse reporting (regular, non-fullscreen mode) skip the mouse.
@@ -168,7 +177,7 @@ run `Thought`, without a per-run duration (that needs Pi's chat internals). File
   "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "pane": "column",
   "toolCards": true, "imageTokens": true, "tokenRate": true, "mcpActivity": true,
   "thinkingFold": true, "callouts": true, "turnLog": true, "filesModified": true,
-  "layout": "workbench", "composer": "off", "composerSelection": false, "imageShelf": true, "imageHover": false
+  "layout": "workbench", "composer": "off", "composerSelection": false, "imageShelf": true, "imageHover": false, "filesPanel": true
   "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "appearance": "auto", "pane": "column",
   "toolCards": true, "imageTokens": true, "tokenRate": true, "mcpActivity": true
 }

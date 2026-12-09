@@ -12,6 +12,7 @@ import type { DiffHighlighter } from "../../packages/ui/src/transcript/diff-high
 import { ReadGrouper, readCallText, readItemFromArgs } from "../../packages/ui/src/transcript/read-group";
 import { mountPane } from "../../packages/ui/src/pane/adapter";
 import { contextPanel, todosPanel, subagentsPanel } from "../../packages/ui/src/panels/data";
+import { filesPanel, type FileChange } from "../../packages/ui/src/panels/files";
 import { decorateCallouts } from "../../packages/ui/src/transcript/callouts";
 import { installTurnSummary } from "../../packages/ui/src/transcript/turn-summary";
 import { createSettingsHubView } from "../../packages/settings/src/view";
@@ -71,6 +72,12 @@ const panelData = {
   subagents: subagentsPanel([{ name: "reviewer", state: "running", elapsed: "1m12s", cost: "$0.04" }]),
 };
 
+// A dirty tree: 1000 changed files (past the 200 cap), long paths, the FILES panel expanded and scrolled.
+const dirtyTree = { files: Array.from({ length: 1000 }, (_, index): FileChange => ({ index: index % 5 ? " " : "?", worktree: index % 5 ? "M" : "?",
+  path: `packages/module-${index % 17}/src/deeply/nested/folder/file-${index}.ts`, ...(index % 5 ? { added: index, removed: index % 13 } : {}) })) };
+const filesStack = createPanelStack({ panels: ["files"], expanded: ["files"], maxBodyRows: 40 });
+filesStack.scroll("files", 120);
+
 const fakeTui = {
   terminal: { rows: 50, columns: 200 },
   requestRender() {},
@@ -129,6 +136,7 @@ const results = [
     for (let index = 0; index < SESSION_CALLS; index += 1) readCallText(reads.groupFor(`r${index}`), readItemFromArgs(`r${index}`, {}));
   }),
   measure("panels.render(40)", () => stack.render(panelData, 40)),
+  measure("FILES panel, 1000 changes, data + render(40)", () => filesStack.render({ files: filesPanel(dirtyTree, 38) }, 40)),
   measure("pane.render(200)", () => fakeTui.render(200)),
   measure("callouts, 200-line reply, uncached", () => decorateCallouts(reply, plainPalette, 120)),
   measure("turn receipt, 100 calls expanded, cold render(200)", () => receiptRenderer!({ data: receiptData }, { expanded: true }, receiptTheme).render(200)),

@@ -7,6 +7,7 @@ import { mountColumnLease } from "./pane/lease.js";
 import { createPanelStack, PANEL_ORDER, PANEL_TITLES, type PanelData, type PanelId } from "./panels/stack.js";
 import { createSidebarControls, SIDEBAR_FOCUS_KEY, type SidebarControls } from "./panels/interact.js";
 import { contextPanel, subagentsPanel, todosPanel, toolsPanel, workspacePanel } from "./panels/data.js";
+import { createGitStatusPoller, filesPanel } from "./panels/files.js";
 import { contributionData, createPanelRegistry, PANEL_REGISTER_EVENT, type PanelRegisterRequest } from "./panels/registry.js";
 import { createActivity, renderActivity } from "./status.js";
 import { visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
@@ -30,7 +31,9 @@ import { createEditorFeatures, type EditorFeatures } from "./input/editor-featur
 const USAGE = `Use /ui side left|right · /ui width 15-40 · /ui mode auto|full|focused|wide · /ui palette <name> · /ui theme [name] · /ui appearance auto|light|dark · /ui pane widget|column · /ui panel <name> · /ui focus (${SIDEBAR_FOCUS_KEY}: ↑↓ move, Enter toggle/open, i inspect, Esc back; fullscreen: click headers, wheel scrolls)`;
 
 /** Panels that list items start expanded; the rest show one summary line. `/ui panel`, clicks and Enter toggle. */
-const LIST_PANELS: readonly PanelId[] = ["todos", "subagents", "diagnostics"];
+const LIST_PANELS: readonly PanelId[] = ["todos", "subagents", "files", "diagnostics"];
+/** Tools whose runs can change the working tree; the FILES panel re-reads git status after them. */
+const TREE_TOOLS = new Set(["edit", "write", "bash"]);
 
 function apply(config: UiConfig, key: string | undefined, value: string | undefined): UiConfig {
   if (!key) return config;
@@ -110,6 +113,9 @@ export default function ui(pi: ExtensionAPI): void {
   // Listen from factory time: panel extensions register on their own session_start,
   // which may run before or after ours.
   const panels = createPanelRegistry(() => refresh?.());
+  // FILES: git status read in the background (never on the render path); a change repaints.
+  const gitFiles = createGitStatusPoller(() => refresh?.());
+  let filesOn = false;
   pi.events.on(PANEL_REGISTER_EVENT, (request) => {
     const value = request as PanelRegisterRequest;
     value.result = panels.register(value);
@@ -232,12 +238,16 @@ export default function ui(pi: ExtensionAPI): void {
       };
       const diagnostics = contributed("diagnostics");
       panelStack.setVisible("diagnostics", diagnostics !== undefined);
+      const git = gitFiles.snapshot();
+      // hidden when off or outside a git repo
+      panelStack.setVisible("files", filesOn && git !== undefined);
       return {
         activity: { summary: statusLine(model.snapshot(), width), lines: [statusLine(model.snapshot(), width)] },
         context: contextPanel(percent, used, total),
         todos: contributed("todos") ?? todosPanel([]),
         subagents: contributed("subagents") ?? subagentsPanel([]),
         ...(diagnostics ? { diagnostics } : {}),
+        ...(filesOn && git ? { files: filesPanel(git, Math.max(1, width - 2)) } : {}),
         tools: toolsPanel(pi.getActiveTools?.() ?? [], pi.getAllTools?.().length ?? 0),
         workspace: workspacePanel(ctx.cwd),
       };
@@ -267,6 +277,9 @@ export default function ui(pi: ExtensionAPI): void {
       columns,
       rows: process.stdout.rows ?? 40,
     });
+    filesOn = config.filesPanel && mode !== "focused" && ctx.hasUI !== false;
+    if (filesOn) gitFiles.start(ctx.cwd);
+    else gitFiles.stop();
     controls?.dispose();
     // Clicks, wheel and keyboard focus; scroll, toggles and cursor moves bump `version`.
     controls = mode === "focused" ? undefined : createSidebarControls({
@@ -468,6 +481,7 @@ export default function ui(pi: ExtensionAPI): void {
     const id = (event as { toolCallId?: string }).toolCallId ?? "tool";
     activity?.onToolEnd(id);
     mcp.end(id);
+    if (filesOn && TREE_TOOLS.has((event as { toolName?: string }).toolName ?? "")) gitFiles.refresh();
     refresh?.();
   });
   pi.on("agent_start", () => {
@@ -478,6 +492,7 @@ export default function ui(pi: ExtensionAPI): void {
     thinking.stop();
     activity?.onSettled();
     mcp.reset();
+    if (filesOn) gitFiles.refresh();
     refresh?.();
   });
   pi.on("message_start", (event) => {
@@ -518,6 +533,8 @@ export default function ui(pi: ExtensionAPI): void {
     host?.dispose();
     host = undefined;
     refresh = undefined;
+    gitFiles.stop();
+    filesOn = false;
     refreshStatus = undefined;
     controls?.dispose();
     controls = undefined;

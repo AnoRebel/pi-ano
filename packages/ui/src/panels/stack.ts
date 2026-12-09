@@ -5,6 +5,7 @@ export const PANEL_TITLES = {
   activity: "ACTIVITY",
   context: "CONTEXT",
   todos: "TODOS",
+  files: "FILES",
   workspace: "WORKSPACE",
   usage: "USAGE",
   subagents: "SUBAGENTS",
@@ -20,6 +21,7 @@ export const PANEL_ORDER: readonly PanelId[] = [
   "context",
   "todos",
   "subagents",
+  "files",
   "tools",
   "workspace",
   "usage",
@@ -32,6 +34,8 @@ export interface PanelData {
   lines?: readonly string[];
   available?: boolean;
   unavailableReason?: string;
+  /** Inspector text per body line, when it says more than the line itself. */
+  details?: readonly string[];
 }
 
 export interface PanelState {

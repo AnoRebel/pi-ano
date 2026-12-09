@@ -118,6 +118,15 @@ export function createUiOwner(read: () => UiConfig, write?: (next: UiConfig) => 
           help: "Opens /ui theme: every catalog theme with a live preview; Enter keeps, Escape restores.",
         },
         {
+          id: "ui:filesPanel",
+          label: "Files panel",
+          group: "Sidebar",
+          scope: "Owner",
+          kind: "toggle",
+          value: config.filesPanel,
+          help: "A FILES panel with the working tree's git status (+/- lines against HEAD); click a file for details. Hidden outside a git repo. Never sent to the model.",
+        },
+        {
           id: "ui:toolCards",
           label: "Tool cards",
           group: "Transcript",

@@ -54,7 +54,7 @@ export function createSidebarControls(options: SidebarControlsOptions): SidebarC
     const data = options.details(spot.id) ?? { summary: "-" };
     const lines = data.available === false ? [data.unavailableReason ?? "not available"] : [...(data.lines ?? [])];
     const title = PANEL_TITLES[spot.id];
-    const text = spot.item >= 0 ? (lines[spot.item] ?? "") : [data.summary, "", ...lines].join("\n");
+    const text = spot.item >= 0 ? (data.details?.[spot.item] ?? lines[spot.item] ?? "") : [data.summary, "", ...lines].join("\n");
     // the dialog takes the keys while open; give them back after
     inspecting = true;
     stopInput?.();

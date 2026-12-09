@@ -75,7 +75,7 @@ function fakeHost() {
 
 test("the owner reports side, width, mode, dialogs and palette", () => {
   const rows = createUiOwner(() => DEFAULT_UI_CONFIG).rows();
-  expect(rows.map((row) => row.id)).toEqual(["ui:side", "ui:width", "ui:mode", "ui:layout", "ui:pane", "ui:dialogs", "ui:palette", "ui:appearance", "ui:themes", "ui:toolCards", "ui:imageTokens", "ui:imageShelf", "ui:imageHover", "ui:composer", "ui:composerSelection", "ui:tokenRate", "ui:mcpActivity", "ui:thinkingFold", "ui:callouts", "ui:turnLog", "ui:filesModified"]);
+  expect(rows.map((row) => row.id)).toEqual(["ui:side", "ui:width", "ui:mode", "ui:layout", "ui:pane", "ui:dialogs", "ui:palette", "ui:appearance", "ui:themes", "ui:filesPanel", "ui:toolCards", "ui:imageTokens", "ui:imageShelf", "ui:imageHover", "ui:composer", "ui:composerSelection", "ui:tokenRate", "ui:mcpActivity", "ui:thinkingFold", "ui:callouts", "ui:turnLog", "ui:filesModified"]);
   expect(rows[0]?.value).toBe("right");
   expect(rows[0]?.kind).toBe("choice");
   expect(rows[6]?.value).toBe("catppuccin-mocha");

@@ -68,6 +68,7 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 | `src/panels/interact.ts` | sidebar mouse (fullscreen: click header toggles, click line inspects, wheel scrolls an overflowing panel) and keyboard focus (`ctrl+alt+p` or `/ui focus`: ↑↓ move, Enter toggle/open, `i` inspect, Esc back) through `onTerminalInput` |
 | `src/panels/inspector.ts` | read-only, scrollable full-text view of a sidebar line or panel (centered dialog; adapted from pi-slate) |
 | `src/panels/data.ts` | context, todos, workspace, usage, subagents, tools, alerts, diagnostics |
+| `src/panels/files.ts` | FILES panel: debounced, single-flight `git status --porcelain=v1 -z` + `diff --numstat` reads off the render path; status letters, +/- counts, 200-file cap (adapted from pi-slate) |
 | `src/panels/registry.ts` | panel contribution event bus; the UI listens from load time and uses registered `todos`/`subagents`/`diagnostics` panels (diagnostics shows only when registered) |
 | `src/status.ts` | activity state machine, activity line, permission badge |
 | `src/transcript/tools.ts` | read/edit/write cards via `registerToolRenderer` (no tool re-registered); write snapshots |

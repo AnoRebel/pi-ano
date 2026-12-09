@@ -42,13 +42,15 @@ export interface UiConfig {
   composer: ComposerStyle;
   /** Ctrl+A selects the prompt, Ctrl+C copies it, click toggles `[paste #N]`. */
   composerSelection: boolean;
+  /** FILES sidebar panel: the working tree's git status, read off the render path. */
+  filesPanel: boolean;
   /** Image shelf above the composer for the `[image-N]` under the caret: open, copy, picture. */
   imageShelf: boolean;
   /** Pointing at an `[image-N]` token peeks it too (fullscreen terminals report pointer moves). */
   imageHover: boolean;
 }
 
-export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity", "thinkingFold", "callouts", "turnLog", "filesModified", "composerSelection", "imageShelf", "imageHover"] as const;
+export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity", "thinkingFold", "callouts", "turnLog", "filesModified", "composerSelection", "imageShelf", "imageHover", "filesPanel"] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 export const MIN_SIDEBAR_WIDTH = 15;
@@ -57,7 +59,7 @@ export const MAX_SIDEBAR_WIDTH = 40;
 export const DEFAULT_UI_CONFIG: UiConfig = { version: 1, side: "right", width: 24, mode: "full", palette: "catppuccin-mocha", appearance: "auto", pane: "column",
   toolCards: true, imageTokens: true, tokenRate: true, mcpActivity: true,
   thinkingFold: true, callouts: true, turnLog: true, filesModified: true,
-  layout: "workbench", composer: "off", composerSelection: false, imageShelf: true, imageHover: false,
+  layout: "workbench", composer: "off", composerSelection: false, imageShelf: true, imageHover: false, filesPanel: true,
 };
 
 const MODES: readonly LayoutMode[] = ["auto", "full", "focused", "wide"];
