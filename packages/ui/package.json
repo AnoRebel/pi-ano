@@ -32,7 +32,8 @@
     "@earendil-works/pi-tui": "*"
   },
   "files": [
-    "dist"
+    "dist",
+    "themes"
   ],
   "scripts": {
     "build": "bunx tsc -b"
@@ -40,6 +41,9 @@
   "pi": {
     "extensions": [
       "./dist/extension.js"
+    ],
+    "themes": [
+      "./themes/*.json"
     ]
   }
 }

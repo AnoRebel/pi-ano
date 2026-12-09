@@ -21,21 +21,54 @@ or `jsr:@anorebel/pi-ano-ui`.
 
 | Kind | Name | Use |
 |---|---|---|
-| Command | `/ui` | Prints the current settings. `/ui side left\|right`, `/ui width 15-40`, `/ui mode auto\|full\|focused\|wide`, `/ui palette <name>`, `/ui pane widget\|column` change and save them. `/ui panel <name>` expands or collapses one sidebar panel for the session; TODOS, SUBAGENTS and DIAGNOSTICS start expanded. |
+| Command | `/ui` | Prints the current settings. `/ui side left\|right`, `/ui width 15-40`, `/ui mode auto\|full\|focused\|wide`, `/ui palette <name>`, `/ui theme <name>`, `/ui appearance auto\|light\|dark`, `/ui pane widget\|column` change and save them. `/ui theme` opens the [theme browser](#themes). `/ui panel <name>` expands or collapses one sidebar panel for the session; TODOS, SUBAGENTS and DIAGNOSTICS start expanded. |
 | Sidebar | `pane: "column"` (default) | Split column on the configured side, `width`% of the terminal (`wide` mode uses 40%). |
 | Sidebar | `pane: "widget"` | The same panels stacked above the composer. |
 | Status | `pi-ano` key and `pi-ano-status` widget | Activity line (running tools, agent state, tokens/sec while a reply streams, the running MCP server and tool), with `[Git diff]` (when diff-review is loaded; click opens it) and `/settings-hub · /ui` on the right. |
 | Tool cards | `read`, `edit`, `write` | Edits and writes show a syntax-highlighted diff (split view from 100 columns, unified below); consecutive reads collapse into one `read N files` card that expands to the list. |
 | Composer | `[image-N]` tokens | A pasted or dropped image path becomes `[image-N]`; it deletes as one unit; with the caret on it the sidebar shows the image's name, type, size and folder; on submit the image is attached. |
-| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, mount, theme palette; tool cards, image tokens, token rate, MCP activity (all on by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
+| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, token rate, MCP activity (all on by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
 
 Layout modes: `full` is the default; `focused` drops the sidebar and keeps only the status line;
 `wide` widens the sidebar to 40%; `auto` picks `focused` below 100 columns, `wide` from 240 columns,
 and `full` in between.
 
-Palettes: `system` (follows the Pi theme), `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`,
-`black-metal`. Palettes recolor pi-ano's own surfaces only, including the diff cards (their syntax
-colors use the matching Shiki theme; `system` uses GitHub dark or light).
+### Themes
+
+The package ships 63 Pi themes (`themes/*.json`, registered through the `pi.themes` manifest):
+Catppuccin Latte, Frappé, Macchiato and Mocha in every accent plus Default (and Mocha Quiet),
+Tokyo Night and Black Metal. Their names start with `ano-` so they never clash with Pi-Bolt's or
+pi-slate's themes of the same family. They are generated from `src/theme/catalog.ts` by
+`bun run themes`; a test fails when the committed files drift. Credits: `themes/CREDITS.md`.
+
+`/ui theme` (or Settings → Appearance → Browse themes) lists them with an accent swatch. Moving
+the cursor previews a theme live without saving it, typing filters the list, Enter keeps it,
+Escape restores what was on screen. Keeping a theme sets Pi's theme and the sidebar palette
+together. `System default` goes back to Pi's own terminal-derived colors.
+
+Light and dark (`appearance`):
+
+- `auto` (default) saves a light/dark pair in Pi's `theme` setting, e.g.
+  `ano-catppuccin-latte-blue/ano-catppuccin-mocha-blue`. Pi then picks the side itself: it asks
+  the terminal for its background color, listens for the terminal's light/dark reports, then reads
+  `COLORFGBG`, then assumes dark. During the session pi-ano swaps the theme on each report as well.
+  Mocha, Macchiato and Frappé pair with Latte; Tokyo Night and Black Metal pair with Latte Default.
+- `light` or `dark` pins one side and saves that single name.
+
+The setting is written only through Pi: `ctx.ui.setTheme(name)` for a single theme, Pi's
+`SettingsManager` for a pair. Only the `theme` key changes, so Pi's own `/settings` → Theme, or
+`System default` here, reverts it. The sidebar always takes the appearance of the theme Pi is
+showing, so the two never disagree.
+
+Palettes: `system` (follows the Pi theme), any `ano-*` theme above, or the sidebar-only
+`catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `black-metal` (these leave Pi's theme alone
+and swap Mocha/Latte with the appearance). Palettes color pi-ano's own surfaces, including the diff
+cards (their syntax colors use the matching Shiki theme; `system` uses GitHub dark or light).
+
+Pi 1.8 and Pi-Bolt 1.4 (Pi 1.7 API) both have every API used here. Each one is checked before
+use: without `getTheme` there is no live preview, without `setTheme` the theme stays as it is,
+without terminal light/dark reports Pi's pair still switches on the next start. Nothing is added
+to the model's context.
 
 ### Tool cards add no context
 
@@ -59,7 +92,7 @@ changes.
 
 ```json
 {
-  "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "pane": "column",
+  "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "appearance": "auto", "pane": "column",
   "toolCards": true, "imageTokens": true, "tokenRate": true, "mcpActivity": true
 }
 ```

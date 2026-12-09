@@ -11,13 +11,14 @@ import { createActivity, renderActivity } from "./status.js";
 import { visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, truncateWithMarker } from "@anorebel/pi-ano-shared";
 import { createUiOwner } from "./settings.js";
-import { resolveTheme } from "./theme/palettes.js";
+import { builtinPalette, resolveTheme } from "./theme/palettes.js";
+import { createThemeController } from "./theme/controller.js";
 import { installToolCards } from "./transcript/tools.js";
 import { createImageTokens, type ImageTokens } from "./input/image-tokens.js";
 import { estimateAssistantTokens, TokenRateTracker } from "./token-rate.js";
 import { McpActivity, mcpCall } from "./mcp-activity.js";
 
-const USAGE = "Use /ui side left|right · /ui width 15-40 · /ui mode auto|full|focused|wide · /ui palette <name> · /ui pane widget|column · /ui panel <name>";
+const USAGE = "Use /ui side left|right · /ui width 15-40 · /ui mode auto|full|focused|wide · /ui palette <name> · /ui theme [name] · /ui appearance auto|light|dark · /ui pane widget|column · /ui panel <name>";
 
 /** Panels that list items start expanded; the rest show one summary line. `/ui panel` toggles. */
 const LIST_PANELS: readonly PanelId[] = ["todos", "subagents", "diagnostics"];
@@ -37,9 +38,13 @@ function apply(config: UiConfig, key: string | undefined, value: string | undefi
     if (!value) throw new Error(USAGE);
     return parseUiConfig({ ...config, mode: value });
   }
-  if (key === "palette") {
+  if (key === "palette" || key === "theme") {
     if (!value) throw new Error(USAGE);
     return parseUiConfig({ ...config, palette: value });
+  }
+  if (key === "appearance") {
+    if (!value) throw new Error(USAGE);
+    return parseUiConfig({ ...config, appearance: value });
   }
   if (key === "pane") {
     if (value !== "widget" && value !== "column") throw new Error(USAGE);
@@ -66,8 +71,18 @@ export default function ui(pi: ExtensionAPI): void {
     }
   };
   let config = readConfig();
+  let lastCtx: ExtensionContext | undefined;
+  // Pi's theme and the sidebar palette move together; the palette follows light/dark live.
+  const themes = createThemeController({
+    read: () => config,
+    write: (patch) => {
+      config = parseUiConfig({ ...config, ...patch });
+      saveUiConfig(config);
+    },
+    refresh: () => refresh?.(),
+  });
   // Renderers only: Pi's tools are not re-registered. The toggle is read per new tool row.
-  if (!disabled) installToolCards(pi, () => config.palette, () => config.toolCards);
+  if (!disabled) installToolCards(pi, () => builtinPalette(themes.palette(lastCtx)), () => config.toolCards);
   let owner: RegisteredOwner | undefined;
   let host: UiHost | undefined;
   let refresh: (() => void) | undefined;
@@ -80,7 +95,6 @@ export default function ui(pi: ExtensionAPI): void {
   });
 
   let activity: ReturnType<typeof createActivity> | undefined;
-  let lastCtx: ExtensionContext | undefined;
   const expanded = new Set<PanelId>(LIST_PANELS);
   let stack: ReturnType<typeof createPanelStack> | undefined;
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -125,7 +139,7 @@ export default function ui(pi: ExtensionAPI): void {
       version++;
       host?.refresh();
     }) : undefined;
-    const panelStack = createPanelStack({ panels: PANEL_ORDER, expanded: [...expanded], theme: resolveTheme(ctx.ui.theme, config.palette) });
+    const panelStack = createPanelStack({ panels: PANEL_ORDER, expanded: [...expanded], theme: resolveTheme(ctx.ui.theme, () => themes.palette(ctx)) });
     const data = (width = terminalColumns()) => {
       const usage = typeof ctx.getContextUsage === "function" ? ctx.getContextUsage() : undefined;
       const percent = usage && typeof usage.percent === "number" ? usage.percent : 0;
@@ -152,7 +166,8 @@ export default function ui(pi: ExtensionAPI): void {
     // Render-cache: scroll and streaming frames reuse the rows until data changes (`version`).
     let cache: { key: string; lines: string[] } | undefined;
     const sidebar = (width: number): string[] => {
-      const key = `${width}:${version}`;
+      // The theme name keys the cache too: a light/dark switch repaints without a data change.
+      const key = `${width}:${version}:${(ctx.ui.theme as { name?: string } | undefined)?.name ?? ""}`;
       if (cache?.key === key) return cache.lines;
       const peek = images?.peek();
       const lines = [
@@ -200,7 +215,10 @@ export default function ui(pi: ExtensionAPI): void {
     const accent = (text: string): string => (typeof ctx.ui.theme?.fg === "function" ? ctx.ui.theme.fg("accent", text) : text);
     const drawStatus = (): void => {
       ctx.ui.setWidget?.("pi-ano-status", ((nextTui: unknown) => {
-        if (nextTui && typeof (nextTui as { requestRender?: unknown }).requestRender === "function") tui = nextTui as typeof tui;
+        if (nextTui && typeof (nextTui as { requestRender?: unknown }).requestRender === "function") {
+          tui = nextTui as typeof tui;
+          themes.attach(nextTui, ctx);
+        }
         return {
           render: (width: number) => {
             const safe = Math.max(1, width);
@@ -254,6 +272,16 @@ export default function ui(pi: ExtensionAPI): void {
     };
   };
 
+  /** Puts the saved theme on Pi; a failure is reported, never thrown. */
+  const applyTheme = async (ctx: ExtensionContext): Promise<void> => {
+    try {
+      const result = await themes.apply(ctx);
+      if (result?.error) ctx.ui.notify(`Theme: ${result.error}`, result.ok ? "warning" : "error");
+    } catch (cause) {
+      ctx.ui.notify(`Theme: ${cause instanceof Error ? cause.message : String(cause)}`, "error");
+    }
+  };
+
   pi.on("session_start", (_event, ctx) => {
     config = readConfig();
     if (configError && !warned) {
@@ -262,9 +290,11 @@ export default function ui(pi: ExtensionAPI): void {
     }
     try {
       owner = registerOwner(pi, ctx.sessionManager.getSessionId(), createUiOwner(() => config, (next) => {
+        const themeChanged = next.palette !== config.palette || next.appearance !== config.appearance;
         saveUiConfig(next);
         config = next;
         if (lastCtx) start(lastCtx);
+        if (themeChanged && lastCtx) void applyTheme(lastCtx);
       }));
     } catch {
       owner = undefined;
@@ -335,13 +365,14 @@ export default function ui(pi: ExtensionAPI): void {
     tokenRate.dispose();
     mcp.reset();
     tui = undefined;
+    themes.dispose();
     activity = undefined;
     diffButton = undefined;
     ctx.ui.setWidget?.("pi-ano-status", undefined);
   });
 
   pi.registerCommand("ui", {
-    description: "Show or change interface settings: side, width, mode, palette",
+    description: "Show or change interface settings: side, width, mode, palette, theme, appearance",
     handler: async (args, ctx) => {
       const [key, value] = args.trim().split(/\s+/);
       if (key === "panel") {
@@ -357,8 +388,13 @@ export default function ui(pi: ExtensionAPI): void {
         ctx.ui.notify(`UI: ${PANEL_TITLES[id]} ${expanded.has(id) ? "expanded" : "collapsed"}`, "info");
         return;
       }
+      if (key === "theme" && !value) {
+        if (!disabled) await themes.browse(ctx);
+        return;
+      }
       try {
         const next = apply(config, key, value);
+        const themeChanged = next.palette !== config.palette || next.appearance !== config.appearance;
         if (next !== config) {
           saveUiConfig(next);
           config = next;
@@ -370,8 +406,9 @@ export default function ui(pi: ExtensionAPI): void {
             }
           }
         }
+        if (themeChanged && !disabled) await applyTheme(ctx);
         ctx.ui.notify(
-          `UI: side ${config.side} · width ${config.width}% · mode ${config.mode} · palette ${config.palette} · pane ${config.pane}`,
+          `UI: side ${config.side} · width ${config.width}% · mode ${config.mode} · palette ${config.palette} · appearance ${config.appearance} · pane ${config.pane}`,
           "info",
         );
       } catch (cause) {

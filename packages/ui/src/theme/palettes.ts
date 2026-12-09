@@ -1,3 +1,5 @@
+import { catalogEntry, counterpart, entryPalette, THEME_CATALOG, type Appearance } from "./catalog.js";
+
 export interface Palette {
   id: string;
   name: string;
@@ -70,13 +72,52 @@ export function listPalettes(): { id: string; name: string; dark: boolean }[] {
   return [{ id: "system", name: "System default", dark: false }, ...PALETTES.map(({ id, name, dark }) => ({ id, name, dark }))];
 }
 
-/** A palette's role colors (hex), or undefined for `system` and unknown ids. */
+const catalogColors = new Map<string, Record<string, string>>();
+
+/** A palette's role colors (hex): a built-in palette or a catalog theme; undefined for `system` and unknown ids. */
 export function paletteColors(id: string): Readonly<Record<string, string>> | undefined {
-  return PALETTES.find((palette) => palette.id === id)?.colors;
+  const own = PALETTES.find((palette) => palette.id === id)?.colors;
+  if (own) return own;
+  const item = catalogEntry(id);
+  if (!item) return undefined;
+  let colors = catalogColors.get(id);
+  if (!colors) catalogColors.set(id, (colors = entryPalette(item)));
+  return colors;
 }
 
 export function paletteColor(id: string, role: string): string | undefined {
-  return PALETTES.find((palette) => palette.id === id)?.colors[role];
+  return paletteColors(id)?.[role];
+}
+
+/** `system`, a built-in palette, or a catalog theme name. */
+export function isPaletteId(id: unknown): id is string {
+  return typeof id === "string" && (id === "system" || PALETTES.some((palette) => palette.id === id) || catalogEntry(id) !== undefined);
+}
+
+/** The palette to show on a light or dark background: Mocha and Latte swap, catalog themes use their sibling. */
+export function effectivePalette(id: string, appearance: Appearance): string {
+  if (catalogEntry(id)) return counterpart(id, appearance);
+  const own = PALETTES.find((palette) => palette.id === id);
+  if (!own || own.dark === (appearance === "dark")) return id;
+  return appearance === "light" ? "catppuccin-latte" : "catppuccin-mocha";
+}
+
+/** The closest built-in palette, for surfaces keyed by built-in ids (diff cards' Shiki theme). */
+export function builtinPalette(id: string): string {
+  const item = catalogEntry(id);
+  if (!item) return id;
+  if (item.name.includes("tokyo-night")) return "tokyo-night";
+  if (item.name.includes("black-metal")) return "black-metal";
+  return item.appearance === "light" ? "catppuccin-latte" : "catppuccin-mocha";
+}
+
+/** Choices for pickers: System, the sidebar-only palettes, then every catalog theme by family. */
+export function paletteChoices(): { label: string; value: string; group: string }[] {
+  return [
+    { label: "System default", value: "system", group: "Follow Pi" },
+    ...PALETTES.map((palette) => ({ label: palette.name, value: palette.id, group: "Sidebar only" })),
+    ...THEME_CATALOG.map((item) => ({ label: `${item.family} · ${item.label}`, value: item.name, group: item.family })),
+  ];
 }
 
 const hexToAnsi = (hex: string, text: string): string => {
@@ -87,13 +128,16 @@ const hexToAnsi = (hex: string, text: string): string => {
   return `\u001b[38;2;${red};${green};${blue}m${text}\u001b[0m`;
 };
 
-/** System keeps the host theme; a palette colors known roles and falls back per role. */
-export function resolveTheme(theme: ThemeLike, paletteId: string): ThemeLike {
-  const palette = PALETTES.find((entry) => entry.id === paletteId);
-  if (!palette) return theme;
+/**
+ * System keeps the host theme; a palette colors known roles and falls back per role.
+ * A function id is read on every call, so a palette that follows light/dark needs no rebuild.
+ */
+export function resolveTheme(theme: ThemeLike, paletteId: string | (() => string)): ThemeLike {
+  if (typeof paletteId === "string" && !paletteColors(paletteId)) return theme;
+  const current = typeof paletteId === "string" ? () => paletteId : paletteId;
   return {
     fg(role, text) {
-      const color = palette.colors[role];
+      const color = paletteColors(current())?.[role];
       return color ? hexToAnsi(color, text) : theme.fg(role, text);
     },
   };

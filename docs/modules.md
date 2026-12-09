@@ -61,7 +61,7 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 |---|---|
 | `src/extension.ts` | mounts panels/status; live `/ui` changes; owner; kill switch; token rate, MCP activity and image tokens wiring |
 | `src/host.ts` | pane-or-widget strategy, opaque widget refresh, status fallback |
-| `src/config.ts` | `ui.json`: side, width, mode, palette, pane, feature toggles |
+| `src/config.ts` | `ui.json`: side, width, mode, palette, appearance, pane, feature toggles |
 | `src/pane/adapter.ts` | render composition, column reserve, restore, foreign-patch guard |
 | `src/pane/lease.ts` | persistent sidebar: fullscreen `setLayoutRoot(HStack)` split, overlay fallback |
 | `src/panels/stack.ts` | panel frames, collapse/scroll, wrapping, theme |
@@ -73,7 +73,11 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 | `src/transcript/diff-view.ts` | diff card: unified/split rows, word emphasis, render cache |
 | `src/transcript/diff-highlight.ts` | lazy shared Shiki highlighter, batched repaint |
 | `src/transcript/diff-config.ts` | diff colors from the palette, control-character escaping, size limits |
-| `src/theme/palettes.ts` | system + Catppuccin/Tokyo/Black Metal palettes, picker |
+| `src/theme/palettes.ts` | system + Catppuccin/Tokyo/Black Metal palettes, catalog themes as palettes, light/dark sibling, picker |
+| `src/theme/catalog.ts` | the theme catalog (63 Pi themes, adapted from pi-slate); `scripts/build-themes.ts` writes `themes/*.json` from it |
+| `src/theme/pi-theme.ts` | terminal light/dark detection, applying a theme to Pi, saving Pi's `theme` setting through `SettingsManager` |
+| `src/theme/browser.ts` | `/ui theme` browser: swatches, filter, live preview |
+| `src/theme/controller.ts` | keeps Pi's theme and the sidebar palette together; follows terminal light/dark reports |
 | `src/input/image-tokens.ts` | `[image-N]` editor patch (instance-only), sidebar peek, submit transform |
 | `src/input/placeholders.ts` | image path detection, token numbering, attachments |
 | `src/input/atomic-delete.ts` | token-as-one-unit delete and caret snapping |

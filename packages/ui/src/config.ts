@@ -3,14 +3,18 @@ import { loadConfig, saveConfig } from "@anorebel/pi-ano-shared";
 export type SidebarSide = "left" | "right";
 export type PaneStrategy = "widget" | "column";
 import type { ConfiguredMode as LayoutMode } from "./modes.js";
-import { listPalettes } from "./theme/palettes.js";
+import { isPaletteId } from "./theme/palettes.js";
+import { APPEARANCE_MODES, type AppearanceMode } from "./theme/catalog.js";
 
 export interface UiConfig {
   version: 1;
   side: SidebarSide;
   width: number;
   mode: LayoutMode;
+  /** `system`, a sidebar-only palette, or a catalog theme (which also sets Pi's theme). */
   palette: string;
+  /** auto follows the terminal's light/dark appearance; light and dark pin it. */
+  appearance: AppearanceMode;
   pane: PaneStrategy;
   /** Diff cards for edit/write and grouped reads; applies to new tool rows. */
   toolCards: boolean;
@@ -28,7 +32,7 @@ export type FeatureKey = (typeof FEATURE_KEYS)[number];
 export const MIN_SIDEBAR_WIDTH = 15;
 export const MAX_SIDEBAR_WIDTH = 40;
 
-export const DEFAULT_UI_CONFIG: UiConfig = { version: 1, side: "right", width: 24, mode: "full", palette: "catppuccin-mocha", pane: "column",
+export const DEFAULT_UI_CONFIG: UiConfig = { version: 1, side: "right", width: 24, mode: "full", palette: "catppuccin-mocha", appearance: "auto", pane: "column",
   toolCards: true, imageTokens: true, tokenRate: true, mcpActivity: true,
 };
 
@@ -57,8 +61,10 @@ export function parseUiConfig(raw: unknown): UiConfig {
   if (typeof mode !== "string" || !(MODES as readonly string[]).includes(mode)) fail(`mode must be one of ${MODES.join(", ")}`);
 
   const palette = value.palette ?? DEFAULT_UI_CONFIG.palette;
-  const paletteIds = listPalettes().map((entry) => entry.id);
-  if (typeof palette !== "string" || !paletteIds.includes(palette)) fail(`palette must be one of ${paletteIds.join(", ")}`);
+  if (!isPaletteId(palette)) fail("palette must be system, a palette or a theme from /ui theme");
+
+  const appearance = value.appearance ?? DEFAULT_UI_CONFIG.appearance;
+  if (!(APPEARANCE_MODES as readonly unknown[]).includes(appearance)) fail(`appearance must be one of ${APPEARANCE_MODES.join(", ")}`);
 
   const pane = value.pane ?? DEFAULT_UI_CONFIG.pane;
   if (pane !== "widget" && pane !== "column") fail("pane must be widget or column");
@@ -70,7 +76,7 @@ export function parseUiConfig(raw: unknown): UiConfig {
     features[key] = flag as boolean;
   }
 
-  return { version: 1, side: side as SidebarSide, width: width as number, mode: mode as LayoutMode, palette: palette as string, pane: pane as PaneStrategy, ...features };
+  return { version: 1, side: side as SidebarSide, width: width as number, mode: mode as LayoutMode, palette: palette as string, appearance: appearance as AppearanceMode, pane: pane as PaneStrategy, ...features };
 }
 
 export function loadUiConfig(): UiConfig {

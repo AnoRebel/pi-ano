@@ -1,7 +1,7 @@
 import type { SettingsOwner, SettingsRowValue } from "@anorebel/pi-ano-shared";
 import { dialogPlacement } from "@anorebel/pi-ano-shared";
 import { parseUiConfig, type UiConfig } from "./config.js";
-import { listPalettes } from "./theme/palettes.js";
+import { paletteChoices } from "./theme/palettes.js";
 
 const WIDTHS = [20, 24, 30, 40] as const;
 
@@ -71,13 +71,37 @@ export function createUiOwner(read: () => UiConfig, write?: (next: UiConfig) => 
         },
         {
           id: "ui:palette",
-          label: "Theme palette",
+          label: "Theme",
           group: "Theme",
           scope: "Owner",
           kind: "choice",
           value: config.palette,
-          choices: listPalettes().map((palette) => ({ label: palette.name, value: palette.id })),
-          help: "System follows the Pi theme; palettes only recolor owned surfaces.",
+          choices: paletteChoices(),
+          help: "A catalog theme sets Pi's theme and the sidebar together; System default restores Pi's own colors; sidebar-only palettes leave Pi's theme alone.",
+        },
+        {
+          id: "ui:appearance",
+          label: "Light or dark",
+          group: "Theme",
+          scope: "Owner",
+          kind: "choice",
+          value: config.appearance,
+          choices: [
+            { label: "Follow the terminal", value: "auto" },
+            { label: "Always light", value: "light" },
+            { label: "Always dark", value: "dark" },
+          ],
+          help: "Follow saves a light/dark pair in Pi's theme setting, so Pi switches with the terminal; light and dark pin one side.",
+        },
+        {
+          id: "ui:themes",
+          label: "Browse themes",
+          group: "Theme",
+          scope: "Owner",
+          kind: "handoff",
+          value: "live preview",
+          command: "/ui theme",
+          help: "Opens /ui theme: every catalog theme with a live preview; Enter keeps, Escape restores.",
         },
         {
           id: "ui:toolCards",
