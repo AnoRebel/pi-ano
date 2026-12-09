@@ -1,5 +1,16 @@
 # @anorebel/pi-ano-ask
 
+## 0.6.0
+
+### Patch Changes
+
+- Updated dependencies [2c144e6]
+- Updated dependencies [25c5687]
+- Updated dependencies [677806c]
+  - @anorebel/pi-ano-ui@0.6.0
+  - @anorebel/pi-ano-settings@0.6.0
+  - @anorebel/pi-ano-shared@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano-subagents",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Subagents for Pi Coding Agent: parallel runs, chains and saved workflows, built-in agents, worktree isolation, nesting, messaging, run guard, fleet view and pi-subagents compatibility",
   "license": "MIT",
   "author": "Ano Rebel",

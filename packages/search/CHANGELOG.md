@@ -1,5 +1,12 @@
 # @anorebel/pi-ano-search
 
+## 0.6.0
+
+### Patch Changes
+
+- @anorebel/pi-ano-settings@0.6.0
+  - @anorebel/pi-ano-shared@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes

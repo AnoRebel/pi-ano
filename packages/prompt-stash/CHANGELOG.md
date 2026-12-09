@@ -1,5 +1,11 @@
 # @anorebel/pi-ano-prompt-stash
 
+## 0.6.0
+
+### Patch Changes
+
+- @anorebel/pi-ano-shared@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes

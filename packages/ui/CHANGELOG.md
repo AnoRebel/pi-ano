@@ -1,5 +1,17 @@
 # @anorebel/pi-ano-ui
 
+## 0.6.0
+
+### Minor Changes
+
+- 2c144e6: Drag the sidebar's inner border with the mouse (fullscreen Pi) to resize it. The transcript reflows live while you drag and the new width (15–40%, keeping the transcript at least 32 columns) is saved to `ui.json` on release; a drag under `wide` mode or the `slate` preset switches to `full` / `quiet`, which honour the width. The fullscreen sidebar is no longer capped at 40 columns, so `wide` and large widths reach their full percentage on wide terminals.
+- 25c5687: FILES sidebar panel: the working tree's git status (modified, added, deleted, renamed, untracked) with +/- line counts against HEAD, refreshed in the background after edit/write/bash calls and when the agent settles. Click a file for its status in the inspector. Hidden outside a git repo; `filesPanel` in ui.json or the Appearance tab turns it off.
+- 677806c: Folded thinking runs timed live in this session now read `Thought for 12s` (and `Thinking…` while the run streams), on Pi 1.8 and Pi-Bolt 1.4. Restored sessions, and any host where the render hook can't apply, keep `Thought`.
+
+### Patch Changes
+
+- @anorebel/pi-ano-shared@0.6.0
+
 ## 0.5.0
 
 ### Minor Changes
