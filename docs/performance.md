@@ -5,18 +5,19 @@ Render budget for the UI hot paths, and what pi-ano adds to the model context ([
 <!-- perf:start -->
 | Path | p95 (ms) |
 |---|---:|
-| `settings hub render(200), 60 rows` | 1.097 |
-| `settings hub, 300-model picker render(200)` | 0.801 |
-| `diff card, cold (parse + render 200)` | 2.769 |
-| `diff card, cached render(200)` | 0.001 |
-| `read groups, 3000 labels` | 3.092 |
-| `panels.render(40)` | 1.263 |
-| `pane.render(200)` | 1.88 |
-| `callouts, 200-line reply, uncached` | 0.302 |
-| `turn receipt, 100 calls expanded, cold render(200)` | 1.804 |
-| `framed composer render(200), 40-line prompt` | 0.398 |
-| `thought rows, 200 messages render(200), cached` | 0.261 |
-| `thought rows, 200 messages render(200), after a run ends` | 1.856 |
+| `settings hub render(200), 60 rows` | 0.237 |
+| `settings hub, 300-model picker render(200)` | 0.158 |
+| `diff card, cold (parse + render 200)` | 0.618 |
+| `diff card, cached render(200)` | 0 |
+| `read groups, 3000 labels` | 0.505 |
+| `panels.render(40)` | 0.215 |
+| `FILES panel, 1000 changes, data + render(40)` | 0.383 |
+| `pane.render(200)` | 0.44 |
+| `callouts, 200-line reply, uncached` | 0.088 |
+| `turn receipt, 100 calls expanded, cold render(200)` | 0.298 |
+| `framed composer render(200), 40-line prompt` | 0.083 |
+| `thought rows, 200 messages render(200), cached` | 0.118 |
+| `thought rows, 200 messages render(200), after a run ends` | 1.421 |
 
 Fixture: a 400-line edit diff (split view at 200 columns), 3000 grouped reads, 9 panels expanded, 200×50 terminal, 200 samples.
 <!-- perf:end -->
