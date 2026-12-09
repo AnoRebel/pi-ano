@@ -64,7 +64,9 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 | `src/config.ts` | `ui.json`: side, width, mode, palette, pane, feature toggles |
 | `src/pane/adapter.ts` | render composition, column reserve, restore, foreign-patch guard |
 | `src/pane/lease.ts` | persistent sidebar: fullscreen `setLayoutRoot(HStack)` split, overlay fallback |
-| `src/panels/stack.ts` | panel frames, collapse/scroll, wrapping, theme |
+| `src/panels/stack.ts` | panel frames, collapse/scroll, wrapping, theme; row hit map, keyboard cursor, border hint |
+| `src/panels/interact.ts` | sidebar mouse (fullscreen: click header toggles, click line inspects, wheel scrolls an overflowing panel) and keyboard focus (`ctrl+alt+p` or `/ui focus`: ↑↓ move, Enter toggle/open, `i` inspect, Esc back) through `onTerminalInput` |
+| `src/panels/inspector.ts` | read-only, scrollable full-text view of a sidebar line or panel (centered dialog; adapted from pi-slate) |
 | `src/panels/data.ts` | context, todos, workspace, usage, subagents, tools, alerts, diagnostics |
 | `src/panels/registry.ts` | panel contribution event bus; the UI listens from load time and uses registered `todos`/`subagents`/`diagnostics` panels (diagnostics shows only when registered) |
 | `src/status.ts` | activity state machine, activity line, permission badge |

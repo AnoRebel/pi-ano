@@ -25,6 +25,7 @@ the only version-sensitive module; everything else is pure render over data.
 | Feature | New home | Status |
 |---|---|---|
 | Focused mode, sidebar toggle | `ui/src/modes.ts` | Wired (`/ui mode`) |
+| Sidebar inspector, clickable panels, keyboard panel focus | `ui/src/panels/inspector.ts`, `interact.ts` | Wired. Click a header to toggle, a line to inspect, wheel scrolls a panel; `ctrl+alt+p`/`/ui focus` for keys. Slate's split-owned chat slot and shortcut editor are not ported. |
 | Tool cards with zero context: renderers for Pi's `read`/`edit`/`write` through `registerToolRenderer` (Slate re-registers the tools; pi-ano registers none) | `ui/src/transcript/tools.ts` | Wired (`toolCards`, applies to new rows). Bash keeps Pi's card, as in Slate. Pi < 1.8: off. |
 | Syntax-highlighted diff cards for edit and write, split/unified, word emphasis, `+N -M` counts | `ui/src/transcript/diff-view.ts`, `diff-highlight.ts` (Shiki), `diff-config.ts` | Wired. Write diffs use a snapshot from the `tool_call` hook instead of Slate's wrapped `execute`. |
 | Grouped consecutive reads | `ui/src/transcript/read-group.ts` | Wired. Slate's general tool-group painter (durations, mixed tools) is not ported; Pi's own cards show the rest. |

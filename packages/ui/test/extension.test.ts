@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { createOwnerRegistry, OWNER_REGISTER_EVENT } from "@anorebel/pi-ano-shared";
 import { DEFAULT_UI_CONFIG, loadUiConfig, saveUiConfig } from "../src/config";
 import ui from "../src/extension";
@@ -223,4 +224,44 @@ test("list panels start expanded and /ui panel toggles one", async () => {
   expect(render()).toContain("○ write tests");
   await command("ui").handler("panel nope", ctx);
   expect(notices.at(-1)).toContain("unknown panel nope");
+});
+
+test("the sidebar takes clicks, the focus shortcut and /ui focus, and shows the key hint", async () => {
+  const { pi, handler, command, ctx, widgets, notices } = fakeHost();
+  const shortcuts = new Map<string, any>();
+  pi.registerShortcut = (key: string, options: any) => shortcuts.set(key, options);
+  let listener: ((data: string) => unknown) | undefined;
+  ctx.ui.onTerminalInput = (next: typeof listener) => {
+    listener = next;
+    return () => {
+      if (listener === next) listener = undefined;
+    };
+  };
+  ui(pi);
+  expect(shortcuts.has("ctrl+alt+p")).toBe(true);
+  registerPanel(pi, "session-1", { id: "todos", title: "TODOS", summary: "1 open", render: () => ["○ write tests"] });
+  await handler("session_start")({}, ctx);
+  const widget = () => (widgets[0] as any)({ terminal: { columns: 120, rows: 300 } }, {});
+  const lines = (): string[] => widget().render(120).map((line: string) => stripVTControlCharacters(line));
+  expect(lines().join("\n")).toContain("└─ ctrl+alt+p ─");
+
+  // click the TODOS header: it collapses, and /ui panel still agrees
+  const row = lines().findIndex((line) => line.includes("TODOS"));
+  const press = { type: "press", button: "left", x: 3, y: row, screenX: 3, screenY: row, width: 120, height: 300, shift: false, alt: false, ctrl: false };
+  expect(widget().handleMouse(press)).toEqual({ handled: true, render: true });
+  expect(lines().join("\n")).not.toContain("○ write tests");
+  await command("ui").handler("panel todos", ctx);
+  expect(lines().join("\n")).toContain("○ write tests");
+
+  shortcuts.get("ctrl+alt+p").handler(ctx);
+  expect(listener).toBeDefined();
+  expect(lines()[0]).toStartWith("┌▸ACTIVITY");
+  expect(lines().join("\n")).toContain("↑↓ Enter i Esc");
+  await command("ui").handler("focus", ctx);
+  expect(listener).toBeUndefined();
+  expect(lines()[0]).toStartWith("┌ ACTIVITY");
+
+  await command("ui").handler("", ctx);
+  expect(notices.at(-1)).toContain("ctrl+alt+p");
+  await handler("session_shutdown")({}, ctx);
 });

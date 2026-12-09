@@ -1,9 +1,11 @@
 import type { PaneTui } from "./pane/adapter.js";
 import { canMount, mountPane } from "./pane/adapter.js";
 import type { SidebarSide } from "./config.js";
+import type { TuiMouseEvent } from "@earendil-works/pi-tui";
 
 export type WidgetFactory = (tui: { terminal: { columns: number; rows: number } }, theme: unknown) => {
   render(width: number): string[];
+  handleMouse?(event: TuiMouseEvent): { handled: boolean; render?: boolean } | undefined;
   invalidate(): void;
 };
 
@@ -25,6 +27,8 @@ export interface UiHostOptions {
   status?: string | (() => string | undefined);
   /** A live TUI from a custom-component lease; without it the widget fallback is used. */
   tui?: PaneTui;
+  /** Mouse events over the widget panels (fullscreen hosts only); true when handled. */
+  mouse?(event: TuiMouseEvent): boolean;
 }
 
 export interface UiHost {
@@ -69,6 +73,7 @@ export function startUiHost(ctx: HostContext, options: UiHostOptions): UiHost {
     // A component, not string[]: Pi caps string widgets at 10 lines and renders them at a fixed width.
     ctx.ui.setWidget(WIDGET_KEY, (tui) => ({
       render: (width) => options.sidebar(Math.max(1, width)).slice(0, widgetRows(tui.terminal.rows)),
+      handleMouse: (event) => (options.mouse?.(event) ? { handled: true, render: true } : undefined),
       invalidate() {},
     }));
     if (ctx.ui.setStatus) ctx.ui.setStatus(STATUS_KEY, status());
