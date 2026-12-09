@@ -1,5 +1,14 @@
 # @anorebel/pi-ano-ask
 
+## 0.4.0
+
+### Patch Changes
+
+- Updated dependencies [9ba00cb]
+  - @anorebel/pi-ano-shared@0.4.0
+  - @anorebel/pi-ano-settings@0.4.0
+  - @anorebel/pi-ano-ui@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes
