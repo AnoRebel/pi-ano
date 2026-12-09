@@ -14,8 +14,8 @@ test("packed package is small, offers one skill and starter, and loads with host
   const tarball = (await readdir(root)).find(file => file.endsWith(".tgz"));
   assert(tarball);
   const size = (await stat(path.join(root, tarball))).size;
-  // 95 KB before detached runs, council, missions, schedules, fork, memory and web agents.
-  assert(size < 150000, `packed size ${size}`);
+  // 95 KB before detached runs, council, missions, schedules, fork, memory and web agents; ~160 KB with LSP checks, scripts and prompts (pi-subagents: ~11.6 MB).
+  assert(size < 200000, `packed size ${size}`);
   const files = execFileSync("tar", ["-tzf", path.join(root, tarball)], { encoding: "utf8" }).split("\n").map(file => file.replace(/^package\//, ""));
   assert(!files.some(file => file.startsWith("node_modules/") || file.startsWith("src/") || file.startsWith("test/")));
   assert(files.includes("skills/subagents/template.md"), "the skill can refer to its template starter");
