@@ -60,6 +60,19 @@ test("left placement anchors top-left", () => {
   lease.dispose();
 });
 
+test("mouse events over the sidebar reach the handler with sidebar rows; unhandled ones fall through", () => {
+  const fake = fakeUi(100);
+  const seen: number[] = [];
+  const lease = mountColumnLease({ ui: fake.ui as any, side: "right", percent: 25, sidebar: () => ["a", "b"], mouse: (event) => {
+    seen.push(event.y);
+    return event.y === 1;
+  } });
+  expect(fake.component.handleMouse({ type: "press", y: 1 })).toEqual({ handled: true, render: true });
+  expect(fake.component.handleMouse({ type: "press", y: 7 })).toBeUndefined();
+  expect(seen).toEqual([1, 7]);
+  lease.dispose();
+});
+
 test("fullscreen hosts get a real split instead of an overlay", () => {
   let layoutRoot: any = { render: (width: number) => [`root-${width}`] };
   let factory: any;

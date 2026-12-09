@@ -1,5 +1,5 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import { HStack, VStack, type Component, type TUI } from "@earendil-works/pi-tui";
+import { HStack, VStack, type Component, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { conditionalSlot, currentLease, editorIndex, holdsEditor, publishLease, reserveUpperColumn, type ReservedColumn } from "./adapter.js";
 
 export interface ColumnLeaseOptions {
@@ -8,6 +8,8 @@ export interface ColumnLeaseOptions {
   /** Sidebar width as a percentage of terminal columns (15–40). */
   percent: number;
   sidebar(width: number): string[];
+  /** Mouse events over the sidebar (fullscreen hosts only); true when handled. */
+  mouse?(event: TuiMouseEvent): boolean;
 }
 
 export interface ColumnLease {
@@ -56,6 +58,8 @@ export function mountColumnLease(options: ColumnLeaseOptions): ColumnLease {
           while (lines.length < rows) lines.push(" ".repeat(Math.max(0, width)));
           return lines;
         },
+        // event.y is the sidebar row: the panel is drawn from the top of its box
+        handleMouse: (event) => (options.mouse?.(event) ? { handled: true, render: true } : undefined),
         invalidate() {},
       };
 

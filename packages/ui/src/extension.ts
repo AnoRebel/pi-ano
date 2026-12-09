@@ -4,7 +4,8 @@ import { DEFAULT_UI_CONFIG, loadUiConfig, parseUiConfig, saveUiConfig, type UiCo
 import { startUiHost, type UiHost } from "./host.js";
 import { resolveMode } from "./modes.js";
 import { mountColumnLease } from "./pane/lease.js";
-import { createPanelStack, PANEL_ORDER, PANEL_TITLES, type PanelId } from "./panels/stack.js";
+import { createPanelStack, PANEL_ORDER, PANEL_TITLES, type PanelData, type PanelId } from "./panels/stack.js";
+import { createSidebarControls, SIDEBAR_FOCUS_KEY, type SidebarControls } from "./panels/interact.js";
 import { contextPanel, subagentsPanel, todosPanel, toolsPanel, workspacePanel } from "./panels/data.js";
 import { contributionData, createPanelRegistry, PANEL_REGISTER_EVENT, type PanelRegisterRequest } from "./panels/registry.js";
 import { createActivity, renderActivity } from "./status.js";
@@ -25,9 +26,9 @@ import { applyLayoutPreset } from "./layout/presets.js";
 import { createImageShelf, openExternal } from "./input/image-shelf.js";
 import { createEditorFeatures, type EditorFeatures } from "./input/editor-features.js";
 
-const USAGE = "Use /ui side left|right · /ui width 15-40 · /ui mode auto|full|focused|wide · /ui palette <name> · /ui pane widget|column · /ui panel <name>";
+const USAGE = `Use /ui side left|right · /ui width 15-40 · /ui mode auto|full|focused|wide · /ui palette <name> · /ui pane widget|column · /ui panel <name> · /ui focus (${SIDEBAR_FOCUS_KEY}: ↑↓ move, Enter toggle/open, i inspect, Esc back; fullscreen: click headers, wheel scrolls)`;
 
-/** Panels that list items start expanded; the rest show one summary line. `/ui panel` toggles. */
+/** Panels that list items start expanded; the rest show one summary line. `/ui panel`, clicks and Enter toggle. */
 const LIST_PANELS: readonly PanelId[] = ["todos", "subagents", "diagnostics"];
 
 function apply(config: UiConfig, key: string | undefined, value: string | undefined): UiConfig {
@@ -121,6 +122,23 @@ export default function ui(pi: ExtensionAPI): void {
   pi.events.on(DIFF_LAUNCHER_EVENT, (query) => {
     if (diffButton && query && typeof query === "object") (query as { claimed?: boolean }).claimed = true;
   });
+  let controls: SidebarControls | undefined;
+  /** Keeps `expanded` (which survives restarts) and the live stack in step. */
+  const togglePanel = (id: PanelId): void => {
+    if (expanded.has(id)) expanded.delete(id);
+    else expanded.add(id);
+    stack?.toggle(id);
+    refresh?.();
+  };
+  const toggleFocus = (ctx: { ui: { notify(message: string, level?: "info" | "warning" | "error"): void } }): void => {
+    if (!controls) ctx.ui.notify("UI: no sidebar to focus (focused mode or UI disabled)", "info");
+    else if (!controls.toggleFocus()) ctx.ui.notify("UI: this host has no input hook; click panel headers instead", "info");
+  };
+  // Pi 1.7 and 1.8 both have registerShortcut; feature-detect anyway.
+  const focusShortcut = !disabled && typeof pi.registerShortcut === "function";
+  if (focusShortcut) {
+    pi.registerShortcut(SIDEBAR_FOCUS_KEY, { description: "Focus the sidebar panels (Esc returns)", handler: (ctx) => toggleFocus(ctx) });
+  }
 
   /** Activity plus the optional token rate and MCP call, cut to `width`. */
   const statusLine = (snapshot: ReturnType<ReturnType<typeof createActivity>["snapshot"]>, width: number): string => {
@@ -213,14 +231,14 @@ export default function ui(pi: ExtensionAPI): void {
     stack = panelStack;
     // Render-cache: scroll and streaming frames reuse the rows until data changes (`version`).
     let cache: { key: string; lines: string[] } | undefined;
+    let peekRows = 0;
     const sidebar = (width: number): string[] => {
       const key = `${width}:${version}`;
       if (cache?.key === key) return cache.lines;
       const peek = images?.peek();
-      const lines = [
-        ...(peek ? [truncateWithMarker("IMAGE", width), ...peek.lines(width), ""] : []),
-        ...panelStack.render(data(width), width),
-      ];
+      const top = peek ? [truncateWithMarker("IMAGE", width), ...peek.lines(width), ""] : [];
+      peekRows = top.length;
+      const lines = [...top, ...panelStack.render(data(width), width, controls?.footer())];
       cache = { key, lines };
       return lines;
     };
@@ -234,6 +252,22 @@ export default function ui(pi: ExtensionAPI): void {
       columns,
       rows: process.stdout.rows ?? 40,
     });
+    controls?.dispose();
+    // Clicks, wheel and keyboard focus; scroll, toggles and cursor moves bump `version`.
+    controls = mode === "focused" ? undefined : createSidebarControls({
+      stack: panelStack,
+      ui: ctx.ui,
+      details: (id) => (data(4096) as Partial<Record<PanelId, PanelData>>)[id],
+      toggle: togglePanel,
+      changed: () => {
+        version++;
+        host?.refresh();
+      },
+      offset: () => peekRows,
+      shortcut: focusShortcut,
+      theme: resolveTheme(ctx.ui.theme, config.palette),
+    });
+    const mouse = (event: TuiMouseEvent): boolean => controls?.mouse(event) ?? false;
     if (mode === "focused") {
       ctx.ui.setStatus?.("pi-ano", statusLine(model.snapshot(), terminalColumns()));
       host = { mode: "none", refresh: () => {}, dispose: () => ctx.ui.setStatus?.("pi-ano", undefined) };
@@ -244,7 +278,7 @@ export default function ui(pi: ExtensionAPI): void {
         timers.delete(timer);
         if (lastCtx !== ctx) return;
         try {
-          const lease = mountColumnLease({ ui: ctx.ui, side: config.side, percent, sidebar });
+          const lease = mountColumnLease({ ui: ctx.ui, side: config.side, percent, sidebar, mouse });
           ctx.ui.setStatus?.("pi-ano", statusLine(model.snapshot(), terminalColumns()));
           host = { mode: "pane", refresh: lease.refresh, dispose: () => lease.dispose() };
         } catch {
@@ -260,6 +294,7 @@ export default function ui(pi: ExtensionAPI): void {
           side: config.side,
           width: percent,
           sidebar,
+          mouse,
           status: () => statusLine(model.snapshot(), terminalColumns()),
         },
       );
@@ -454,6 +489,8 @@ export default function ui(pi: ExtensionAPI): void {
     host = undefined;
     refresh = undefined;
     refreshStatus = undefined;
+    controls?.dispose();
+    controls = undefined;
     stopInput?.();
     stopInput = undefined;
     images?.dispose();
@@ -475,16 +512,17 @@ export default function ui(pi: ExtensionAPI): void {
     description: "Show or change interface settings: side, width, mode, palette",
     handler: async (args, ctx) => {
       const [key, value] = args.trim().split(/\s+/);
+      if (key === "focus") {
+        toggleFocus(ctx);
+        return;
+      }
       if (key === "panel") {
         const id = value as PanelId;
         if (!value || !Object.hasOwn(PANEL_TITLES, id)) {
           ctx.ui.notify(`unknown panel ${value ?? ""}; panels: ${Object.keys(PANEL_TITLES).join(", ")}`.replace("panel ;", "panel;"), "error");
           return;
         }
-        if (expanded.has(id)) expanded.delete(id);
-        else expanded.add(id);
-        stack?.toggle(id);
-        refresh?.();
+        togglePanel(id);
         ctx.ui.notify(`UI: ${PANEL_TITLES[id]} ${expanded.has(id) ? "expanded" : "collapsed"}`, "info");
         return;
       }
@@ -502,7 +540,7 @@ export default function ui(pi: ExtensionAPI): void {
           }
         }
         ctx.ui.notify(
-          `UI: side ${config.side} · width ${config.width}% · mode ${config.mode} · palette ${config.palette} · pane ${config.pane}`,
+          `UI: side ${config.side} · width ${config.width}% · mode ${config.mode} · palette ${config.palette} · pane ${config.pane}${key ? "" : ` · panels: ${focusShortcut ? SIDEBAR_FOCUS_KEY : "/ui focus"} or click a header, wheel scrolls`}`,
           "info",
         );
       } catch (cause) {

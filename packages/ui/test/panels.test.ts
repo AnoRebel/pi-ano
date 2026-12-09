@@ -68,3 +68,48 @@ test("panels listed in `expanded` start open and show their summary above the bo
   expect(text).toContain("42%");
   expect(text).not.toContain("detail");
 });
+
+test("hit maps every rendered row to its panel: header, summary, body line or frame", () => {
+  const stack = createPanelStack({ panels: ["context", "todos"], expanded: ["todos"], maxBodyRows: 3 });
+  const lines = stack.render({ context: { summary: "ctx" }, todos: { summary: "4 open", lines: ["a", "b", "c", "d"] } }, 30);
+  expect(lines.map((_, row) => stack.hit(row))).toEqual([
+    { id: "context", item: -1 },
+    { id: "context", item: -1 },
+    { id: "context", item: -2 },
+    { id: "todos", item: -1 },
+    { id: "todos", item: -1 },
+    { id: "todos", item: 0 },
+    { id: "todos", item: -2 },
+    { id: "todos", item: -2 },
+  ]);
+  expect(stack.hit(lines.length)).toBeUndefined();
+  expect(stack.overflowing("todos")).toBe(true);
+  expect(stack.overflowing("context")).toBe(false);
+});
+
+test("the cursor walks headers and expanded lines, marks them and keeps its line in view", () => {
+  const stack = createPanelStack({ panels: ["context", "todos"], expanded: ["todos"], maxBodyRows: 3 });
+  const data = { context: { summary: "ctx" }, todos: { summary: "4 open", lines: ["a", "b", "c", "d"] } };
+  stack.render(data, 30);
+  stack.move(0);
+  expect(stack.cursor()).toEqual({ id: "context", item: -1 });
+  expect(stack.render(data, 30)[0]).toStartWith("┌▸CONTEXT");
+  stack.move(1);
+  stack.move(4);
+  expect(stack.cursor()).toEqual({ id: "todos", item: 3 });
+  const text = stack.render(data, 30).join("\n");
+  expect(text).toContain("│›d");
+  expect(text).not.toContain("│ a");
+  stack.move(10);
+  expect(stack.cursor()).toEqual({ id: "todos", item: 3 });
+  stack.toggle("todos");
+  expect(stack.cursor()).toEqual({ id: "todos", item: -1 });
+});
+
+test("a footer hint sits in the last bottom border when it fits", () => {
+  const stack = createPanelStack({ panels: ["context"] });
+  const lines = stack.render({ context: { summary: "ctx" } }, 30, "ctrl+alt+p");
+  expect(lines.at(-1)).toBe(`└─ ctrl+alt+p ${"─".repeat(15)}┘`);
+  expect(visibleWidth(lines.at(-1)!)).toBe(30);
+  expect(stack.render({ context: { summary: "ctx" } }, 12, "ctrl+alt+p").at(-1)).toBe(`└${"─".repeat(10)}┘`);
+});
