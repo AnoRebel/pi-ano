@@ -1,5 +1,13 @@
 # @anorebel/pi-ano-ask
 
+## 0.4.1
+
+### Patch Changes
+
+- @anorebel/pi-ano-settings@0.4.1
+  - @anorebel/pi-ano-shared@0.4.1
+  - @anorebel/pi-ano-ui@0.4.1
+
 ## 0.4.0
 
 ### Patch Changes

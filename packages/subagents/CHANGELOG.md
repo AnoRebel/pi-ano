@@ -1,5 +1,12 @@
 # @anorebel/pi-ano-subagents
 
+## 0.4.1
+
+### Patch Changes
+
+- f5ccf3e: Prompt shortcuts no longer load twice when the package is listed in object form (`{"source": ...}`), and `/parallel-research` loads (its description is quoted YAML).
+- @anorebel/pi-ano-shared@0.4.1
+
 ## 0.4.0
 
 ### Minor Changes
