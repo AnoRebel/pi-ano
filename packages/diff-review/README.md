@@ -18,7 +18,7 @@ pi install npm:@anorebel/pi-ano-diff-review
 | Kind | Name | Use |
 |---|---|---|
 | Command | `/diff [directory]` | Opens the overlay for the repository at `directory` (default: the last one reviewed, else the session's working directory). Running it again closes the overlay. |
-| Widget | `[Git diff]` | Clickable launcher below the editor. |
+| Widget | `[Git diff]` | Clickable launcher below the editor; with `@anorebel/pi-ano-ui` loaded it moves beside the command hints above the editor and this row is hidden. |
 
 Overlay keys:
 

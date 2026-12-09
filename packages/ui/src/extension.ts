@@ -8,14 +8,14 @@ import { createPanelStack, PANEL_ORDER, PANEL_TITLES, type PanelId } from "./pan
 import { contextPanel, subagentsPanel, todosPanel, toolsPanel, workspacePanel } from "./panels/data.js";
 import { contributionData, createPanelRegistry, PANEL_REGISTER_EVENT, type PanelRegisterRequest } from "./panels/registry.js";
 import { createActivity, renderActivity } from "./status.js";
-import { visibleWidth } from "@earendil-works/pi-tui";
-import { truncateWithMarker } from "@anorebel/pi-ano-shared";
+import { visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, truncateWithMarker } from "@anorebel/pi-ano-shared";
 import { createUiOwner } from "./settings.js";
 import { resolveTheme } from "./theme/palettes.js";
 import { installToolCards } from "./transcript/tools.js";
 import { createImageTokens, type ImageTokens } from "./input/image-tokens.js";
 import { estimateAssistantTokens, TokenRateTracker } from "./token-rate.js";
-import { McpActivity, mcpServer } from "./mcp-activity.js";
+import { McpActivity, mcpCall } from "./mcp-activity.js";
 
 const USAGE = "Use /ui side left|right · /ui width 15-40 · /ui mode auto|full|focused|wide · /ui palette <name> · /ui pane widget|column · /ui panel <name>";
 
@@ -86,6 +86,7 @@ export default function ui(pi: ExtensionAPI): void {
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const tokenRate = new TokenRateTracker();
   const mcp = new McpActivity();
+  const DIFF_LABEL = "[Git diff]";
   let images: ImageTokens | undefined;
   /** Live TUI, captured from the status widget factory; used for the editor lookup and repaints. */
   let tui: { requestRender(): void } | undefined;
@@ -94,6 +95,11 @@ export default function ui(pi: ExtensionAPI): void {
   let lastStatus = "";
   let refreshStatus: (() => void) | undefined;
   let stopInput: (() => void) | undefined;
+  /** Columns of the status line's [Git diff] button in the last frame, or undefined when not shown. */
+  let diffButton: { start: number; end: number } | undefined;
+  pi.events.on(DIFF_LAUNCHER_EVENT, (query) => {
+    if (diffButton && query && typeof query === "object") (query as { claimed?: boolean }).claimed = true;
+  });
 
   /** Activity plus the optional token rate and MCP call, cut to `width`. */
   const statusLine = (snapshot: ReturnType<ReturnType<typeof createActivity>["snapshot"]>, width: number): string => {
@@ -189,6 +195,9 @@ export default function ui(pi: ExtensionAPI): void {
         },
       );
     }
+    // diff-review registers /diff; its own [Git diff] row steps aside while this line shows the button.
+    const hasDiff = ctx.mode === "tui" && (pi.getCommands?.() ?? []).some((command) => command.name === "diff");
+    const accent = (text: string): string => (typeof ctx.ui.theme?.fg === "function" ? ctx.ui.theme.fg("accent", text) : text);
     const drawStatus = (): void => {
       ctx.ui.setWidget?.("pi-ano-status", ((nextTui: unknown) => {
         if (nextTui && typeof (nextTui as { requestRender?: unknown }).requestRender === "function") tui = nextTui as typeof tui;
@@ -196,9 +205,23 @@ export default function ui(pi: ExtensionAPI): void {
           render: (width: number) => {
             const safe = Math.max(1, width);
             const left = statusLine(model.snapshot(), safe);
-            const right = "/settings-hub · /ui";
+            const hints = "/settings-hub · /ui";
+            const right = hasDiff ? `${DIFF_LABEL} · ${hints}` : hints;
             const gap = safe - visibleWidth(left) - visibleWidth(right);
-            return [gap >= 1 ? `${left}${" ".repeat(gap)}${right}` : truncateWithMarker(`${left} · ${right}`, safe)];
+            if (gap < 1) {
+              diffButton = undefined;
+              return [truncateWithMarker(`${left} · ${hints}`, safe)];
+            }
+            const start = safe - visibleWidth(right);
+            diffButton = hasDiff ? { start, end: start + DIFF_LABEL.length } : undefined;
+            const shown = hasDiff ? `${accent(DIFF_LABEL)} · ${hints}` : hints;
+            return [`${left}${" ".repeat(gap)}${shown}`];
+          },
+          handleMouse(event: TuiMouseEvent) {
+            if (!diffButton || event.type !== "press" || event.button !== "left" || event.y !== 0
+              || event.x < diffButton.start || event.x >= diffButton.end) return undefined;
+            pi.events.emit(DIFF_OPEN_EVENT, {});
+            return { handled: true, render: false };
           },
           invalidate() {},
         };
@@ -257,8 +280,8 @@ export default function ui(pi: ExtensionAPI): void {
     const id = (event as { toolCallId?: string }).toolCallId ?? "tool";
     activity?.onToolStart(id);
     const name = (event as { toolName?: string }).toolName ?? "";
-    const server = name ? mcpServer(name, () => pi.getAllTools?.() ?? []) : undefined;
-    if (server) mcp.start(id, name, server);
+    const call = name ? mcpCall(name, (event as { args?: unknown }).args, () => pi.getAllTools?.() ?? []) : undefined;
+    if (call) mcp.start(id, call.server, call.tool);
     refresh?.();
   });
   pi.on("tool_execution_end", (event) => {
@@ -313,6 +336,7 @@ export default function ui(pi: ExtensionAPI): void {
     mcp.reset();
     tui = undefined;
     activity = undefined;
+    diffButton = undefined;
     ctx.ui.setWidget?.("pi-ano-status", undefined);
   });
 

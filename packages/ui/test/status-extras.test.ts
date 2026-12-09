@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { estimateAssistantTokens, TokenRateTracker } from "../src/token-rate";
-import { McpActivity, mcpServer } from "../src/mcp-activity";
+import { McpActivity, mcpCall, mcpServer } from "../src/mcp-activity";
 import { createImageTokens, findEditor, patchEditor, type TokenEditor } from "../src/input/image-tokens";
 import { DEFAULT_UI_CONFIG, parseUiConfig } from "../src/config";
 import { createUiOwner } from "../src/settings";
@@ -39,12 +39,21 @@ test("MCP tools resolve to their server; the label lists running calls", () => {
   expect(mcpServer("mcp__linear__list", () => [])).toBe("linear");
   expect(mcpServer("read", tools)).toBeUndefined();
   const activity = new McpActivity();
-  activity.start("1", "mcp__gh__search_issues", "github");
-  activity.start("2", "mcp__linear__list", "linear");
+  activity.start("1", "github", "search_issues");
+  activity.start("2", "linear", "list");
   expect(activity.label()).toBe("MCP github·search_issues +1");
   activity.end("1");
   activity.end("2");
   expect(activity.label()).toBe("");
+});
+
+test("calls through pi-mcp-adapter's proxies name the server and tool; cache lookups don't count", () => {
+  expect(mcpCall("mcp", { tool: "chrome_devtools_take_screenshot", server: "chrome-devtools" }, () => [])).toEqual({ server: "chrome-devtools", tool: "chrome_devtools_take_screenshot" });
+  expect(mcpCall("mcp", { tool: "nuxt_search" }, () => [])).toEqual({ server: "mcp", tool: "nuxt_search" });
+  expect(mcpCall("mcp", { search: "screenshot" }, () => [])).toBeUndefined();
+  expect(mcpCall("mcp__nuxt", { tool: "search_docs", args: {} }, () => [])).toEqual({ server: "nuxt", tool: "search_docs" });
+  expect(mcpCall("mcp__gh__search_issues", {}, () => [])).toEqual({ server: "gh", tool: "search_issues" });
+  expect(mcpCall("read", { tool: "x" }, () => [])).toBeUndefined();
 });
 
 test("feature toggles default on and are validated", () => {

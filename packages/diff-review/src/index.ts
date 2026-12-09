@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { homedir } from 'node:os';
 import type { ExtensionAPI, ExtensionContext, Theme } from '@earendil-works/pi-coding-agent';
 import { Key, matchesKey, sliceByColumn, truncateToWidth, type TUI, type TuiMouseEvent } from '@earendil-works/pi-tui';
-import { mainColumn } from '@anorebel/pi-ano-shared';
+import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, mainColumn } from '@anorebel/pi-ano-shared';
 import { displayText, listWorkingChanges, readFileDiff, type FileChange } from './git.ts';
 
 interface AskTarget { path: string; hunk?: string }
@@ -238,24 +238,35 @@ export default function (pi: ExtensionAPI) {
     description: 'Review Git files and diffs: /diff [directory]; d or click header to change repository',
     handler: (args, ctx) => openDiff(ctx, args),
   });
+  let launcherCtx: ExtensionContext | undefined;
+  const launch = (ctx: ExtensionContext): void => {
+    void openDiff(ctx).catch(() => {
+      if (sessionAlive) ctx.ui.notify('Unable to open Git review. Try /diff.', 'error');
+    });
+  };
+  // The UI status line's [Git diff] button.
+  pi.events.on(DIFF_OPEN_EVENT, () => { if (sessionAlive && launcherCtx) launch(launcherCtx); });
   pi.on('session_start', (_event, ctx) => {
     lifetime.abort(); lifetime = new AbortController(); reviewCwd = undefined;
     sessionAlive = ctx.hasUI && ctx.mode === 'tui';
+    launcherCtx = sessionAlive ? ctx : undefined;
     if (!sessionAlive) return;
     ctx.ui.setWidget(widget, (_tui, theme) => {
       const label = '[Git diff]';
       let clickWidth = 0, mounted = true;
       return {
         render(width) {
+          // When the UI status line shows the button beside its command hints, this row is not needed.
+          const query = { claimed: false };
+          pi.events.emit(DIFF_LAUNCHER_EVENT, query);
+          if (query.claimed) { clickWidth = 0; return []; }
           clickWidth = Math.max(0, Math.min(width, label.length));
           return [theme.fg('accent', truncateToWidth(label, width, ''))];
         },
         handleMouse(event: TuiMouseEvent) {
           if (!mounted || !sessionAlive || event.type !== 'press' || event.button !== 'left'
             || event.y !== 0 || event.x < 0 || event.x >= clickWidth) return;
-          void openDiff(ctx).catch(() => {
-            if (mounted && sessionAlive) ctx.ui.notify('Unable to open Git review. Try /diff.', 'error');
-          });
+          launch(ctx);
           // The overlay owns focus; never move it back to this launcher.
           return { handled: true, render: false };
         },
@@ -266,7 +277,7 @@ export default function (pi: ExtensionAPI) {
   });
   pi.on('tool_result', event => { if (active && ['write', 'edit', 'bash'].includes(event.toolName)) void active.refresh(); });
   pi.on('session_shutdown', (_event, ctx) => {
-    sessionAlive = false; lifetime.abort();
+    sessionAlive = false; launcherCtx = undefined; lifetime.abort();
     active?.close();
     if (ctx.hasUI && ctx.mode === 'tui') ctx.ui.setWidget(widget, undefined);
   });

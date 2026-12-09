@@ -8,3 +8,11 @@ export * from "./overflow.js";
 export * from "./packaging.js";
 export * from "./abort.js";
 export * from "./settings.js";
+
+/**
+ * The Git diff launcher. diff-review asks on DIFF_LAUNCHER_EVENT (`{ claimed: false }`) before drawing
+ * its own `[Git diff]` row; the UI status line sets `claimed` when it shows the button beside its command
+ * hints, and emits DIFF_OPEN_EVENT when it is clicked.
+ */
+export const DIFF_LAUNCHER_EVENT = "pi-ano:diff-review:launcher";
+export const DIFF_OPEN_EVENT = "pi-ano:diff-review:open";

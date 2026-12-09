@@ -30,7 +30,7 @@ dialog is open.
 | General | Pi settings | Startup display, collapse changelog (saved as User defaults with Save); `/settings` handoff. |
 | Models | built in | This session's model and thinking level; the default model, default thinking and the models Ctrl+P cycles through (saved to Pi's settings); `/login`, `/logout`. |
 | Tools | built in | One toggle per tool, for this session only; permission policy points to the Automode tab. |
-| MCP | built in | Servers found in `~/.pi/agent/mcp.json`, `.pi/mcp.json`, `.mcp.json` and `~/.config/mcp/mcp.json`. With pi-mcp-adapter loaded, a server row prepares `/mcp-adapter enable\|disable <name>`; `/mcp` adds, signs in or removes. |
+| MCP | built in | With pi-mcp-adapter loaded, its live status (state and tool count per server, from its `pi-mcp-adapter/status/v1` event). Before that, servers from the files it loads, in its precedence order: its `imports` (Claude Code, Cursor, OpenCode, VS Code, Windsurf), `~/.config/mcp/mcp.json`, `~/.agents/mcp.json`, `~/.agents/mcp/mcp.json`, `~/.pi/agent/mcp.json`, `~/.pi/agent/mcp-adapter.json`, then the project's `.mcp.json`, `.pi/mcp.json` and `.pi/mcp-adapter.json`; `disabled: true` and Pi's `enabled: false` both count as disabled. With pi-mcp-adapter loaded, a server row prepares `/mcp-adapter enable\|disable <name>`; `/mcp` adds, signs in or removes. |
 | Jobs | built in | Background jobs from pi-background-tasks: refresh, stop one, stop all (both ask first). |
 | Appearance, Ask, Search, Automode, Helpers | other packages | Shown only when that package (ui, ask, search, automode, pringled) registered its owner this session. |
 

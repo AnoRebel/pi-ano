@@ -5,7 +5,7 @@ import { mountDialog } from '@anorebel/pi-ano-ui';
 import { dialogPlacement, type SettingsOwner } from '@anorebel/pi-ano-shared';
 import { createGeneralBackend, buildHubRows, resolveHubHandoff } from './providers.js';
 import { createModelsOwner, createToolsOwner } from './owners/native.js';
-import { createMcpOwner } from './owners/mcp.js';
+import { createMcpOwner, MCP_STATUS_EVENT, type McpStatusServer } from './owners/mcp.js';
 import { createJobsOwner } from './owners/jobs.js';
 import { availableHubTabs, createOwnerRegistry, registerOwner, OWNER_REGISTER_EVENT } from './owners/v2.js';
 import { createHubState } from './state.js';
@@ -28,6 +28,8 @@ export function describeValue(row: HubRow, value: RowValue): string {
 export default function settingsHub(pi: ExtensionAPI, dependencies: { createGeneral?: (ctx: ExtensionContext) => ReturnType<typeof createGeneralBackend> } = {}): void {
   let generation = 0, active: { id: string; sessionId: string; cancel(): void } | undefined, question = false;
   const leases = new Set<string>();
+  let mcpServers: McpStatusServer[] | undefined;
+  pi.events.on(MCP_STATUS_EVENT, (snapshot: any) => { mcpServers = Array.isArray(snapshot?.servers) ? snapshot.servers.filter((server: any) => typeof server?.name === 'string' && typeof server?.status === 'string') : undefined; });
   pi.events.on('local-permissions:ui-lease', (event: any) => {
     if (typeof event?.id !== 'string' || typeof event.active !== 'boolean') return;
     if (event.active) { leases.add(event.id); if (active && active.id !== event.id) active.cancel(); }
@@ -62,7 +64,7 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
     if (sessionId === undefined) { retire(true); return; }
     try {
       const jobs = createJobsOwner(pi, ctx);
-      nativeOwners.push(registerOwner(pi, sessionId, createModelsOwner(pi, ctx, () => SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted: ctx.isProjectTrusted() }) as never)), registerOwner(pi, sessionId, createToolsOwner(pi)), registerOwner(pi, sessionId, createMcpOwner(pi, ctx.cwd)), registerOwner(pi, sessionId, jobs), { dispose: () => jobs.dispose() });
+      nativeOwners.push(registerOwner(pi, sessionId, createModelsOwner(pi, ctx, () => SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted: ctx.isProjectTrusted() }) as never)), registerOwner(pi, sessionId, createToolsOwner(pi)), registerOwner(pi, sessionId, createMcpOwner(pi, ctx.cwd, () => mcpServers)), registerOwner(pi, sessionId, jobs), { dispose: () => jobs.dispose() });
       void jobs.start();
     } catch { /* owners are optional */ }
     retire(true);

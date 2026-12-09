@@ -13,6 +13,20 @@ export function mcpServer(toolName: string, tools: () => readonly Pick<ToolInfo,
   return alias ?? toolName.split("__")[1] ?? undefined;
 }
 
+/**
+ * The server and tool an MCP call reaches. pi-mcp-adapter routes most calls through its `mcp`
+ * proxy (`{ tool, server? }`) or a per-server `mcp__<server>` proxy (`{ tool }`); search, list and
+ * describe calls read its cache and are not server calls.
+ */
+export function mcpCall(toolName: string, args: unknown, tools: () => readonly Pick<ToolInfo, "name" | "namespace">[]): { server: string; tool: string } | undefined {
+  const input = (args && typeof args === "object" ? args : {}) as { tool?: unknown; server?: unknown };
+  const called = typeof input.tool === "string" ? input.tool : undefined;
+  if (toolName === "mcp") return called ? { server: typeof input.server === "string" ? input.server : "mcp", tool: called } : undefined;
+  const server = mcpServer(toolName, tools);
+  if (!server) return undefined;
+  return { server, tool: called ?? (toolName.split("__").slice(2).join("__") || toolName) };
+}
+
 /** Display-only text must never inject terminal sequences or extra rows. */
 const clean = (value: string): string => value.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim().slice(0, 64);
 
@@ -20,8 +34,7 @@ const clean = (value: string): string => value.replace(/[\x00-\x1f\x7f-\x9f]/g, 
 export class McpActivity {
   private readonly calls = new Map<string, string>();
 
-  start(id: string, toolName: string, server: string): void {
-    const tool = toolName.split("__").slice(2).join("__") || toolName;
+  start(id: string, server: string, tool: string): void {
     this.calls.set(id, `${clean(server)}·${clean(tool)}`);
   }
 
