@@ -1,5 +1,11 @@
 # @anorebel/pi-ano-misc
 
+## 0.4.3
+
+### Patch Changes
+
+- @anorebel/pi-ano-shared@0.4.3
+
 ## 0.4.2
 
 ### Patch Changes

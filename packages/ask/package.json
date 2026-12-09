@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano-ask",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "ask_user tool for Pi Coding Agent: questions, forms and a queue",
   "license": "MIT",
   "author": "Ano Rebel",
