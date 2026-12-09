@@ -1,5 +1,5 @@
 ---
-description: Parallel sub-agent research: external evidence, local code context and trade-offs
+description: "Parallel sub-agent research: external evidence, local code context and trade-offs"
 argument-hint: "[question or angles]"
 ---
 

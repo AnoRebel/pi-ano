@@ -45,7 +45,7 @@ import type { Gate, Step } from "./workflows.ts";
 /** The bundled skill folder (skills/subagents), offered through resources_discover. */
 export const SKILLS = path.dirname(path.dirname(STARTER));
 /** Prompt shortcuts (/parallel-review, /review-loop, ...), offered the same way unless `prompts: false`. */
-export const PROMPTS = path.join(path.dirname(SKILLS), "prompts");
+export const PROMPTS = path.join(path.dirname(SKILLS), "shortcuts");
 
 /** Match the stable Pi 1.x peer range; minor/patch upgrades are not host changes. Bun hosts are allowed (pi-ano runs on both). */
 export function assertSupportedPiHost(version: string): void {
