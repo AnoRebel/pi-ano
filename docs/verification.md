@@ -32,8 +32,16 @@ update:
 - Transcript extras use Pi 1.7 APIs and look the same on both hosts: a resumed session (temp
   `PI_CODING_AGENT_DIR`, `hideThinkingBlock: true`, captured with `scripts/capture_tui.py`) shows the
   folded run as `Thought`, `> [!WARNING]`/`> [!TIP]` as callouts, and the turn receipt with its
-  files line; Ctrl+O expands the receipt into the tool log. Live timing and receipt writing need a
-  model and are covered by unit tests only.
+  files line; Ctrl+O expands the receipt into the tool log. Receipt writing needs a model and is
+  covered by unit tests only.
+- Per-run `Thought for Ns`: checked live on `pi` 1.8.0 and `pi-bolt` 1.4.0 (extension loaded from
+  files) against a local fake OpenAI-compatible endpoint streaming ~2.6 s of `reasoning_content`
+  (temp `PI_CODING_AGENT_DIR` with a `models.json`, `hideThinkingBlock: true`): the folded row reads
+  `Thinking…` while the run streams and `Thought for 2s` after; resuming the session with `-c` shows
+  the restored runs as `Thought` and a new run as `Thought for 2s`. A probe showed that the
+  extension's own `@earendil-works/pi-coding-agent` import resolves to another copy when the package
+  has its own `node_modules` (a local checkout), so the hook takes the class from a live instance in
+  the host's tree. Not checked: a `pi-bolt compile`d binary.
 - `pringled` is passed over by `pi-bolt compile` because two `cose-base` copies resolve to
   different folders; it still loads at runtime.
 - Pi-Bolt reports Pi 1.7.0; the packages target the 1.7 floor and probe for anything newer.

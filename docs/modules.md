@@ -75,7 +75,7 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 | `src/transcript/diff-view.ts` | diff card: unified/split rows, word emphasis, render cache |
 | `src/transcript/diff-highlight.ts` | lazy shared Shiki highlighter, batched repaint |
 | `src/transcript/diff-config.ts` | diff colors from the palette, control-character escaping, size limits |
-| `src/transcript/thinking.ts` | thinking fold: "Thought" label for folded runs, live "Thinking · Ns" working row |
+| `src/transcript/thinking.ts` | thinking fold: "Thought" label for folded runs, per-run "Thought for Ns" through a guarded wrapper on the host's assistant-message render, live "Thinking · Ns" working row |
 | `src/transcript/callouts.ts` | `> [!NOTE]`-style alerts drawn as colored rails via `registerMarkdownTransformer` |
 | `src/transcript/turn-summary.ts` | per-run receipt (time, actions, impact, files modified, expandable tool log) as a custom entry |
 | `src/theme/palettes.ts` | system + Catppuccin/Tokyo/Black Metal palettes, catalog themes as palettes, light/dark sibling, picker |
