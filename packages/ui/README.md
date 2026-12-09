@@ -174,12 +174,10 @@ run `Thought`, without a per-run duration (that needs Pi's chat internals). File
 
 ```json
 {
-  "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "pane": "column",
-  "toolCards": true, "imageTokens": true, "tokenRate": true, "mcpActivity": true,
-  "thinkingFold": true, "callouts": true, "turnLog": true, "filesModified": true,
-  "layout": "workbench", "composer": "off", "composerSelection": false, "imageShelf": true, "imageHover": false, "filesPanel": true
   "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "appearance": "auto", "pane": "column",
-  "toolCards": true, "imageTokens": true, "tokenRate": true, "mcpActivity": true
+  "layout": "workbench", "composer": "off", "composerSelection": false,
+  "toolCards": true, "imageTokens": true, "imageShelf": true, "imageHover": false, "tokenRate": true, "mcpActivity": true,
+  "thinkingFold": true, "callouts": true, "turnLog": true, "filesModified": true, "filesPanel": true
 }
 ```
 
