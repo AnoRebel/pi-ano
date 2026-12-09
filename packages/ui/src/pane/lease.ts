@@ -1,5 +1,6 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import { HStack, VStack, type Component, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { HStack, sliceByColumn, VStack, type Component, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { createSidebarDrag } from "./drag.js";
 import { conditionalSlot, currentLease, editorIndex, holdsEditor, publishLease, reserveUpperColumn, type ReservedColumn } from "./adapter.js";
 
 export interface ColumnLeaseOptions {
@@ -10,6 +11,8 @@ export interface ColumnLeaseOptions {
   sidebar(width: number): string[];
   /** Mouse events over the sidebar (fullscreen hosts only); true when handled. */
   mouse?(event: TuiMouseEvent): boolean;
+  /** Dragging the inner border resizes the sidebar live; called once on release with the new percent. */
+  resize?(percent: number): void;
 }
 
 export interface ColumnLease {
@@ -38,28 +41,47 @@ export function mountColumnLease(options: ColumnLeaseOptions): ColumnLease {
   let restoreLayout: (() => void) | undefined;
   let finish: (() => void) | undefined;
   let upperRows: number | undefined;
+  let percent = options.percent;
   // read live: tui.terminal.columns follows resizes, and Pi re-renders on resize
-  const reservedColumns = (): number => (tui ? Math.round((tui.terminal.columns * options.percent) / 100) : 0);
+  const reservedColumns = (): number => (tui ? Math.round((tui.terminal.columns * percent) / 100) : 0);
   const geometry = { side: options.side, columns: reservedColumns };
   let disposed = false;
 
+  const resize = options.resize;
+  const drag = resize
+    ? createSidebarDrag({
+        side: options.side,
+        total: () => tui?.terminal.columns ?? 0,
+        percent: () => percent,
+        set: (next) => {
+          percent = next;
+        },
+        commit: resize,
+      })
+    : undefined;
+
   const promise = options.ui.custom<undefined>(
-    (nextTui, _theme, _keys, done) => {
+    (nextTui, theme, _keys, done) => {
       tui = nextTui;
       publishLease(geometry);
       (nextTui as unknown as Record<string, unknown>).__piAnoColumnLease = true;
       finish = () => done(undefined);
 
+      // while dragging, the border being dragged is drawn bold in the accent color
+      const fg = (theme as { fg?(color: string, text: string): string } | undefined)?.fg;
+      const handle = typeof fg === "function" ? fg.call(theme, "accent", "┃") : "┃";
+      const edge = (line: string, width: number): string =>
+        options.side === "right" ? handle + sliceByColumn(line, 1, width - 1, true) : sliceByColumn(line, 0, width - 1, true) + handle;
       const panel: Component = {
         render: (width: number) => {
           // only the rows above the editor; the editor and footer below keep the full width
           const rows = Math.min(nextTui.terminal.rows, upperRows ?? nextTui.terminal.rows);
           const lines = options.sidebar(width).slice(0, rows);
           while (lines.length < rows) lines.push(" ".repeat(Math.max(0, width)));
-          return lines;
+          return drag?.dragging() && width > 1 ? lines.map((line) => edge(line, width)) : lines;
         },
         // event.y is the sidebar row: the panel is drawn from the top of its box
-        handleMouse: (event) => (options.mouse?.(event) ? { handled: true, render: true } : undefined),
+        handleMouse: (event) => drag?.handle(event) ?? (options.mouse?.(event) ? { handled: true, render: true } : undefined),
         invalidate() {},
       };
 
@@ -76,7 +98,8 @@ export function mountColumnLease(options: ColumnLeaseOptions): ColumnLease {
 
         const beside = (component: Component) => {
           const main = { component, basis: 0, grow: 1, shrink: 1, minSize: 20 };
-          const side = { component: panel, basis: reservedColumns(), grow: 0, shrink: 1, minSize: 15, maxSize: 40 };
+          // no maxSize: the percent (15–40) bounds the column, so a drag or `wide` can pass 40 columns
+          const side = { component: panel, basis: reservedColumns(), grow: 0, shrink: 1, minSize: 15 };
           const stack = new HStack(options.side === "right" ? [main, side] : [side, main]);
           // Stack copies `basis` once; make the sidebar's entry read it live so the split follows resizes.
           const entry = (stack as unknown as { entries: { component: Component }[] }).entries.find((item) => item.component === panel);

@@ -39,7 +39,7 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, image shelf, token rate, MCP activity, thinking fold, callouts, turn log, files modified (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
 
 Layout modes: `full` is the default; `focused` drops the sidebar and keeps only the status line;
-`wide` widens the sidebar to 40%; `auto` picks `focused` below 100 columns, `wide` from 240 columns,
+`wide` widens the sidebar to 40% (beyond 40 columns on wide terminals); `auto` picks `focused` below 100 columns, `wide` from 240 columns,
 and `full` in between.
 
 Layout presets (`layout`, adapted from pi-slate) sit on top of the mode and width rather than
@@ -76,7 +76,12 @@ show up to six rows, with `… shown/total` when there are more.
 
 - **Mouse** (fullscreen Pi, the default `tuiMode`): click a panel's header or summary to expand or
   collapse it; click a line to open it in the inspector; the wheel over a panel with more lines than
-  fit scrolls that panel (elsewhere it scrolls the transcript as usual).
+  fit scrolls that panel (elsewhere it scrolls the transcript as usual). Drag the sidebar's inner
+  border (the column next to the transcript; the right edge when `side` is `left`) to resize it: the
+  border turns bold while you drag, the transcript reflows live, and on release the new width is saved
+  to `ui.json` as `width` (15–40%, never leaving the transcript under 32 columns). A drag is a manual
+  width, so it also switches `wide` mode (or `auto` while it picks `wide`) to `full` and the `slate`
+  preset to `quiet`, since those ignore `width`; the notice after the drag says so.
 - **Keyboard**: `ctrl+alt+p` or `/ui focus` focuses the sidebar (the header gets `▸`, a line gets `›`,
   and the last border shows `↑↓ Enter i Esc`). ↑↓ move through headers and the lines of expanded
   panels, PgUp/PgDn move by five, and the panel scrolls to follow. Enter or Space toggles a header or

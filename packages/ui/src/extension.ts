@@ -293,7 +293,19 @@ export default function ui(pi: ExtensionAPI): void {
         timers.delete(timer);
         if (lastCtx !== ctx) return;
         try {
-          const lease = mountColumnLease({ ui: ctx.ui, side: config.side, percent, sidebar, mouse });
+          const lease = mountColumnLease({ ui: ctx.ui, side: config.side, percent, sidebar, mouse, resize: (width) => {
+            // A drag is a manual width: `wide` and the slate rail ignore `width`, so they give way.
+            const patch: Partial<UiConfig> = { width };
+            if (mode === "wide") patch.mode = "full";
+            if (config.layout === "slate") patch.layout = "quiet";
+            try {
+              config = parseUiConfig({ ...config, ...patch });
+              saveUiConfig(config);
+              ctx.ui.notify(`UI: sidebar width ${width}%${patch.mode ? " · mode full" : ""}${patch.layout ? " · layout quiet" : ""}`, "info");
+            } catch (cause) {
+              ctx.ui.notify(`UI: could not save the sidebar width (${cause instanceof Error ? cause.message : String(cause)})`, "error");
+            }
+          } });
           ctx.ui.setStatus?.("pi-ano", statusLine(model.snapshot(), terminalColumns()));
           host = { mode: "pane", refresh: lease.refresh, dispose: () => lease.dispose() };
         } catch {
