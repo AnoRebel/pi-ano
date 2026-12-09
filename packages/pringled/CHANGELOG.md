@@ -1,5 +1,11 @@
 # @anorebel/pi-ano-pringled
 
+## 0.5.0
+
+### Patch Changes
+
+- @anorebel/pi-ano-settings@0.5.0
+
 ## 0.4.3
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "description": "pi-ano CLI: doctor, local install, settings migration and revert for the pi-ano toolkit",
   "license": "MIT",
   "author": "Ano Rebel",

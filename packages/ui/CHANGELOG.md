@@ -1,5 +1,19 @@
 # @anorebel/pi-ano-ui
 
+## 0.5.0
+
+### Minor Changes
+
+- 52f22ea: Sidebar panels respond to the mouse and keyboard. In fullscreen Pi, clicking a panel header expands or collapses it, clicking a line opens it in an inspector with its full text, and the wheel scrolls a panel whose lines don't fit. `ctrl+alt+p` (or `/ui focus`) focuses the sidebar: ↑↓ move through headers and lines, Enter toggles a header or opens a line, `i`/→ opens the inspector (on a header: the whole panel), ← collapses, Esc or any other key returns to the editor. The last panel's border shows the key.
+- 00eba7e: Ports more of pi-slate's input side. Layout presets (`layout`: workbench, quiet, slate) adjust the existing mode and sidebar width: quiet drops the sidebar below 100 columns or 30 rows, slate adds pi-slate's 20% rail of 28 to 40 columns. An image shelf above the composer shows the `[image-N]` under the caret with `[open]` and `[copy]` and the picture on Kitty/iTerm2 terminals (`imageShelf`, on); pointing at a token can peek it too (`imageHover`, off); a click never leaves the caret inside a token. A framed composer (`composer`: off, comfortable, compact) and prompt selection (`composerSelection`: Ctrl+A, Ctrl+C copy, click to expand `[paste #N]`) decorate whichever editor is mounted instead of replacing it; both are off by default. All are in the Appearance tab. Display and input only: nothing sent to the model changes.
+- 85ab7f9: Themes: the UI package now ships 63 Pi themes (Catppuccin in every flavor and accent, Tokyo Night, Black Metal; adapted from pi-slate) and a live theme browser, `/ui theme`, also reachable from Settings → Appearance. A kept theme sets Pi's theme and the sidebar palette together. The new `appearance` setting (`/ui appearance auto|light|dark`) follows the terminal's light/dark appearance by default: it saves a light/dark pair in Pi's own `theme` setting, so Pi switches with the terminal, and pi-ano switches the theme during the session too. Works on Pi 1.8 and Pi-Bolt 1.4.
+- 648feb5: Transcript extras, each with an on/off row in the UI settings (all on by default): folded thinking runs read "Thought" and the working row times a streaming run ("Thinking · 12s"); GitHub alert blockquotes (`> [!NOTE]`, `[!WARNING]`, …) in replies are drawn as colored callouts; a line under each agent run says how long it worked and what its tools did (expand tool output for the full call log); and the files the run changed with edit or write are listed under it. All rendering only: nothing is added to what the model sees.
+
+### Patch Changes
+
+- 7fa3c17: One working indicator: Pi's spinner row above the editor now shows the live activity (thinking, replying, running tools, tokens/sec, MCP call), and the status line above it no longer repeats "Working".
+- @anorebel/pi-ano-shared@0.5.0
+
 ## 0.4.3
 
 ### Patch Changes

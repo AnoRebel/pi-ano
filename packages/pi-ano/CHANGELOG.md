@@ -1,5 +1,14 @@
 # @anorebel/pi-ano
 
+## 0.5.0
+
+### Patch Changes
+
+- dd2790b: `pi-ano install`/`migrate` write clean package paths: a checkout path with a trailing slash no longer produces `//packages/...` entries (which Pi tracked as separate packages, duplicating changelog entries). Existing double-slash entries are replaced on the next run.
+- @anorebel/pi-ano-automode@0.5.0
+  - @anorebel/pi-ano-search@0.5.0
+  - @anorebel/pi-ano-shared@0.5.0
+
 ## 0.4.3
 
 ### Patch Changes
