@@ -60,8 +60,7 @@ const describe = (entry: Record<string, unknown>): string | undefined => {
 };
 
 /** The adapter's compatibility imports (config.ts IMPORT_PATHS); Codex TOML is not parsed here. */
-const importPaths = (kind: string, cwd: string): string[] => {
-  const home = homedir();
+const importPaths = (kind: string, cwd: string, home: string): string[] => {
   switch (kind) {
     case "claude-code": return [join(home, ".claude", "mcp.json"), join(home, ".claude.json"), join(home, ".claude", "claude_desktop_config.json")];
     case "claude-desktop": return [join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")];
@@ -78,15 +77,14 @@ const importPaths = (kind: string, cwd: string): string[] => {
  * imports, shared global files, Pi's mcp.json, the adapter's own files, then the project's.
  * A later file's entry merges over an earlier one, so a bare `{ "disabled": true }` override works.
  */
-export function discoverServers(cwd: string): FoundServer[] {
+export function discoverServers(cwd: string, home = homedir()): FoundServer[] {
   const agentDir = getAgentDir();
-  const home = homedir();
   const layers: Array<{ path: string; group: string }> = [];
   const adapterFiles = [join(agentDir, "mcp-adapter.json"), join(cwd, ".pi", "mcp-adapter.json")];
   for (const file of adapterFiles) {
     const imports = readJson(file)?.imports;
     if (Array.isArray(imports)) {
-      for (const kind of imports) if (typeof kind === "string") for (const path of importPaths(kind, cwd)) layers.push({ path, group: `Imported (${kind})` });
+      for (const kind of imports) if (typeof kind === "string") for (const path of importPaths(kind, cwd, home)) layers.push({ path, group: `Imported (${kind})` });
     }
   }
   layers.push(
@@ -118,7 +116,7 @@ export function discoverServers(cwd: string): FoundServer[] {
 /** Lists MCP servers; the adapter's live status wins over config files. /mcp owns edits and sign-in. */
 const CACHE_MS = 2000;
 
-export function createMcpOwner(pi: Pick<ExtensionAPI, "getCommands">, cwd: string, status: () => readonly McpStatusServer[] | undefined = () => undefined): SettingsOwner {
+export function createMcpOwner(pi: Pick<ExtensionAPI, "getCommands">, cwd: string, status: () => readonly McpStatusServer[] | undefined = () => undefined, home = homedir()): SettingsOwner {
   let cache: { at: number; servers: FoundServer[] } | undefined;
   return {
     id: "mcp",
@@ -126,7 +124,7 @@ export function createMcpOwner(pi: Pick<ExtensionAPI, "getCommands">, cwd: strin
     tabs: ["mcp"],
     rows: () => {
       // ponytail: rows() runs on every render; a short TTL makes one read per hub open. Use mtimes if edits land mid-open.
-      if (!cache || Date.now() - cache.at > CACHE_MS) cache = { at: Date.now(), servers: discoverServers(cwd) };
+      if (!cache || Date.now() - cache.at > CACHE_MS) cache = { at: Date.now(), servers: discoverServers(cwd, home) };
       const files = new Map(cache.servers.map((server) => [server.name, server]));
       const live = status();
       const servers: FoundServer[] = live?.length
