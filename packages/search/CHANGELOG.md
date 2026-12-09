@@ -1,5 +1,13 @@
 # @anorebel/pi-ano-search
 
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [dafcee9]
+  - @anorebel/pi-ano-settings@0.4.2
+  - @anorebel/pi-ano-shared@0.4.2
+
 ## 0.4.1
 
 ### Patch Changes

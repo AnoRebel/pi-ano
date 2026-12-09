@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano-shared",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Shared config store, overflow/ANSI primitives and contracts for the pi-ano toolkit",
   "license": "MIT",
   "author": "Ano Rebel",
