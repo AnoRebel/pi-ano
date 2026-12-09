@@ -5,13 +5,15 @@ Render budget for the UI hot paths, and what pi-ano adds to the model context ([
 <!-- perf:start -->
 | Path | p95 (ms) |
 |---|---:|
-| `settings hub render(200), 60 rows` | 3.343 |
-| `settings hub, 300-model picker render(200)` | 4.862 |
-| `diff card, cold (parse + render 200)` | 2.033 |
-| `diff card, cached render(200)` | 0.001 |
-| `read groups, 3000 labels` | 1.38 |
-| `panels.render(40)` | 0.365 |
-| `pane.render(200)` | 0.82 |
+| `settings hub render(200), 60 rows` | 0.281 |
+| `settings hub, 300-model picker render(200)` | 0.137 |
+| `diff card, cold (parse + render 200)` | 0.948 |
+| `diff card, cached render(200)` | 0 |
+| `read groups, 3000 labels` | 0.699 |
+| `panels.render(40)` | 0.215 |
+| `pane.render(200)` | 0.45 |
+| `callouts, 200-line reply, uncached` | 0.095 |
+| `turn receipt, 100 calls expanded, cold render(200)` | 0.355 |
 
 Fixture: a 400-line edit diff (split view at 200 columns), 3000 grouped reads, 9 panels expanded, 200×50 terminal, 200 samples.
 <!-- perf:end -->
@@ -46,6 +48,10 @@ not the parent's.
   `registerToolRenderer` and registers no tools; `packages/ui/test/context-cost.test.ts` loads a
   real Pi session with and without the UI and checks the system prompt and tool schemas are
   identical and that no extension tool replaces Pi's.
+- **Transcript extras add nothing.** Callouts are a Markdown transformer (render only), the thinking
+  fold sets Pi's folded-thinking label and working row, and the per-run receipt is a custom session
+  entry, which Pi leaves out of the model context (`context-cost.test.ts` checks it). The fold's
+  1-second ticker runs only while a thinking block streams.
 - **No system prompt changes.** No package edits the system prompt or injects hidden context
   messages. The sidebar, panels, footer, dialogs, settings hub and automode decisions run in the
   terminal only and never reach the model.

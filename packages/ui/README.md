@@ -26,8 +26,12 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Sidebar | `pane: "widget"` | The same panels stacked above the composer. |
 | Status | `pi-ano` key and `pi-ano-status` widget | Activity line (running tools, agent state, tokens/sec while a reply streams, the running MCP server and tool), with `[Git diff]` (when diff-review is loaded; click opens it) and `/settings-hub · /ui` on the right. |
 | Tool cards | `read`, `edit`, `write` | Edits and writes show a syntax-highlighted diff (split view from 100 columns, unified below); consecutive reads collapse into one `read N files` card that expands to the list. |
+| Thinking fold | folded thinking runs | A thinking run you fold (Ctrl+T, or a click on it) reads `Thought` instead of Pi's `Thinking...`; while a run streams, Pi's working row reads `Thinking · 12s`. |
+| Callouts | `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` | GitHub alert blockquotes in replies are drawn with a colored rail and a bold title. Code blocks are left alone. |
+| Turn log | a line under each agent run | `Worked for 1m 5s · 14:03 · 6 actions (3 inspected · 2 edited · 1 ran)`; with tool output expanded (Pi's expand key) it lists every call with ✓/✗. Shown again when the session is resumed. |
+| Files modified | a line under each agent run | `Modified 2 files: src/a.ts, src/b.ts`: the files the run changed with `edit` or `write`. |
 | Composer | `[image-N]` tokens | A pasted or dropped image path becomes `[image-N]`; it deletes as one unit; with the caret on it the sidebar shows the image's name, type, size and folder; on submit the image is attached. |
-| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, mount, theme palette; tool cards, image tokens, token rate, MCP activity (all on by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
+| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, mount, theme palette; tool cards, image tokens, token rate, MCP activity, thinking fold, callouts, turn log, files modified (all on by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
 
 Layout modes: `full` is the default; `focused` drops the sidebar and keeps only the status line;
 `wide` widens the sidebar to 40%; `auto` picks `focused` below 100 columns, `wide` from 240 columns,
@@ -53,6 +57,21 @@ which is the main column when the sidebar is split beside it. Syntax highlightin
 the first diff and repaints once; a card is reused until its patch, width, expansion or palette
 changes.
 
+### Transcript extras add no context
+
+The thinking fold, callouts, turn log and files modified only change what the terminal draws.
+Callouts go through Pi's `registerMarkdownTransformer` (the session keeps the reply as written);
+the fold uses `setHiddenThinkingLabel` and `setWorkingMessage`; the receipt under a run is a custom
+session entry (`appendEntry` + `registerEntryRenderer`), which Pi never puts in the model's
+context (a test checks this against a real session). Receipts are written only in the interactive
+TUI, keep tool titles but no tool output, and render nothing when both toggles are off. All four
+need Pi 1.7 APIs, so they work the same on Pi 1.8 and Pi-Bolt; each is feature-detected, and a host
+without the call keeps Pi's own rendering.
+
+Limits: the fold does not fold thinking itself (Pi's Ctrl+T and click do) and labels every folded
+run `Thought`, without a per-run duration (that needs Pi's chat internals). Files modified counts
+`edit` and `write` calls that succeeded, not files changed by `bash`.
+
 ## Configuration
 
 `~/.pi/agent/pi-ano/ui.json` (`PI_CODING_AGENT_DIR` replaces `~/.pi/agent`):
@@ -60,7 +79,8 @@ changes.
 ```json
 {
   "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "pane": "column",
-  "toolCards": true, "imageTokens": true, "tokenRate": true, "mcpActivity": true
+  "toolCards": true, "imageTokens": true, "tokenRate": true, "mcpActivity": true,
+  "thinkingFold": true, "callouts": true, "turnLog": true, "filesModified": true
 }
 ```
 

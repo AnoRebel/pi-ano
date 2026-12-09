@@ -12,6 +12,8 @@ import type { DiffHighlighter } from "../../packages/ui/src/transcript/diff-high
 import { ReadGrouper, readCallText, readItemFromArgs } from "../../packages/ui/src/transcript/read-group";
 import { mountPane } from "../../packages/ui/src/pane/adapter";
 import { contextPanel, todosPanel, subagentsPanel } from "../../packages/ui/src/panels/data";
+import { decorateCallouts } from "../../packages/ui/src/transcript/callouts";
+import { installTurnSummary } from "../../packages/ui/src/transcript/turn-summary";
 import { createSettingsHubView } from "../../packages/settings/src/view";
 import { createHubState } from "../../packages/settings/src/state";
 import { modelChoices } from "../../packages/settings/src/editors";
@@ -91,6 +93,25 @@ const hubPicker = createSettingsHubView({ state: hubState, tabs: hubTabs, getVie
 hubPicker.render(200);
 hubPicker.handleInput("\r");
 
+// A 200-line reply with five alerts, and a turn receipt for a 100-call run, expanded.
+const plainPalette = { note: (t: string) => t, tip: (t: string) => t, important: (t: string) => t, warning: (t: string) => t, caution: (t: string) => t };
+const reply = Array.from({ length: 200 }, (_, row) => (row % 40 === 0 ? "> [!WARNING]" : row % 40 < 4 ? `> careful with \`thing${row}\` and https://example.com/${row}` : `Line ${row} of **prose** with \`code\`.`)).join("\n");
+const turnHandlers = new Map<string, Function>();
+let receiptRenderer: Function | undefined;
+let receiptData: unknown;
+installTurnSummary({
+  on: (name: string, fn: Function) => turnHandlers.set(name, fn),
+  registerEntryRenderer: (_type: string, fn: Function) => { receiptRenderer = fn; },
+  appendEntry: (_type: string, data: unknown) => { receiptData = data; },
+} as never, () => ({ turnLog: true, filesModified: true }));
+turnHandlers.get("agent_start")!({});
+for (let index = 0; index < 100; index += 1) {
+  turnHandlers.get("tool_execution_start")!({ toolCallId: `t${index}`, toolName: index % 3 ? "read" : "edit", args: { path: `src/file${index}.ts` } });
+  turnHandlers.get("tool_execution_end")!({ toolCallId: `t${index}`, toolName: index % 3 ? "read" : "edit", isError: false });
+}
+turnHandlers.get("agent_end")!({}, { mode: "tui", cwd: "/work" });
+const receiptTheme = { fg: (_color: string, text: string) => text };
+
 const results = [
   measure("settings hub render(200), 60 rows", () => { hubView.invalidate(); hubView.render(200); }),
   measure("settings hub, 300-model picker render(200)", () => { hubPicker.invalidate(); hubPicker.render(200); }),
@@ -101,6 +122,8 @@ const results = [
   }),
   measure("panels.render(40)", () => stack.render(panelData, 40)),
   measure("pane.render(200)", () => fakeTui.render(200)),
+  measure("callouts, 200-line reply, uncached", () => decorateCallouts(reply, plainPalette, 120)),
+  measure("turn receipt, 100 calls expanded, cold render(200)", () => receiptRenderer!({ data: receiptData }, { expanded: true }, receiptTheme).render(200)),
 ];
 
 pane.dispose();

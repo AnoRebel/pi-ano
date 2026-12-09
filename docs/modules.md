@@ -59,7 +59,7 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 
 | File | Responsibility |
 |---|---|
-| `src/extension.ts` | mounts panels/status; live `/ui` changes; owner; kill switch; token rate, MCP activity and image tokens wiring |
+| `src/extension.ts` | mounts panels/status; live `/ui` changes; owner; kill switch; token rate, MCP activity, image tokens and transcript extras wiring |
 | `src/host.ts` | pane-or-widget strategy, opaque widget refresh, status fallback |
 | `src/config.ts` | `ui.json`: side, width, mode, palette, pane, feature toggles |
 | `src/pane/adapter.ts` | render composition, column reserve, restore, foreign-patch guard |
@@ -73,6 +73,9 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 | `src/transcript/diff-view.ts` | diff card: unified/split rows, word emphasis, render cache |
 | `src/transcript/diff-highlight.ts` | lazy shared Shiki highlighter, batched repaint |
 | `src/transcript/diff-config.ts` | diff colors from the palette, control-character escaping, size limits |
+| `src/transcript/thinking.ts` | thinking fold: "Thought" label for folded runs, live "Thinking · Ns" working row |
+| `src/transcript/callouts.ts` | `> [!NOTE]`-style alerts drawn as colored rails via `registerMarkdownTransformer` |
+| `src/transcript/turn-summary.ts` | per-run receipt (time, actions, impact, files modified, expandable tool log) as a custom entry |
 | `src/theme/palettes.ts` | system + Catppuccin/Tokyo/Black Metal palettes, picker |
 | `src/input/image-tokens.ts` | `[image-N]` editor patch (instance-only), sidebar peek, submit transform |
 | `src/input/placeholders.ts` | image path detection, token numbering, attachments |

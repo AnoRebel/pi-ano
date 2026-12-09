@@ -13,6 +13,9 @@ import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, truncateWithMarker } from "@anore
 import { createUiOwner } from "./settings.js";
 import { resolveTheme } from "./theme/palettes.js";
 import { installToolCards } from "./transcript/tools.js";
+import { installCallouts } from "./transcript/callouts.js";
+import { ThinkingFold } from "./transcript/thinking.js";
+import { installTurnSummary } from "./transcript/turn-summary.js";
 import { createImageTokens, type ImageTokens } from "./input/image-tokens.js";
 import { estimateAssistantTokens, TokenRateTracker } from "./token-rate.js";
 import { McpActivity, mcpCall } from "./mcp-activity.js";
@@ -68,6 +71,18 @@ export default function ui(pi: ExtensionAPI): void {
   let config = readConfig();
   // Renderers only: Pi's tools are not re-registered. The toggle is read per new tool row.
   if (!disabled) installToolCards(pi, () => config.palette, () => config.toolCards);
+  // Transcript extras: render-only (Markdown transformer, custom entries, working row); nothing reaches the model.
+  const thinking = new ThinkingFold();
+  if (!disabled) {
+    installCallouts(pi, () => config.callouts, () => {
+      try {
+        return lastCtx?.mode === "tui" ? lastCtx.ui.theme : undefined;
+      } catch {
+        return undefined; // stale context after a session switch
+      }
+    });
+    installTurnSummary(pi, () => config);
+  }
   let owner: RegisteredOwner | undefined;
   let host: UiHost | undefined;
   let refresh: (() => void) | undefined;
@@ -114,6 +129,7 @@ export default function ui(pi: ExtensionAPI): void {
   const start = (ctx: ExtensionContext): void => {
     lastCtx = ctx;
     if (disabled) return;
+    thinking.attach(ctx.mode === "tui" ? ctx.ui : undefined, config.thinkingFold);
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
     host?.dispose();
@@ -295,21 +311,26 @@ export default function ui(pi: ExtensionAPI): void {
     refresh?.();
   });
   pi.on("agent_settled", () => {
+    thinking.stop();
     activity?.onSettled();
     mcp.reset();
     refresh?.();
   });
   pi.on("message_start", (event) => {
-    if (event.message?.role === "assistant") tokenRate.startMessage();
+    if (event.message?.role !== "assistant") return;
+    tokenRate.startMessage();
+    thinking.stop();
   });
   pi.on("message_update", (event) => {
     if (event.message?.role !== "assistant") return;
+    thinking.observe((event as { assistantMessageEvent?: unknown }).assistantMessageEvent);
     tokenRate.observePartial(estimateAssistantTokens(event.message as Parameters<typeof estimateAssistantTokens>[0]));
     refreshStatus?.();
   });
   pi.on("message_end", (event) => {
     if (event.message?.role !== "assistant") return;
     tokenRate.endMessage();
+    thinking.stop();
     // context usage moves once a message lands
     refresh?.();
   });
@@ -333,6 +354,7 @@ export default function ui(pi: ExtensionAPI): void {
     images?.dispose();
     images = undefined;
     tokenRate.dispose();
+    thinking.detach();
     mcp.reset();
     tui = undefined;
     activity = undefined;

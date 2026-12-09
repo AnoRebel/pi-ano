@@ -29,6 +29,11 @@ update:
   `/subagents doctor` reports Pi 1.7.0 with the six built-in agents and two workflows, and the
   fleet view opens.
 - Tool cards need Pi 1.8's `registerToolRenderer`: on Pi-Bolt (Pi 1.7) the UI keeps Pi's own cards.
+- Transcript extras use Pi 1.7 APIs and look the same on both hosts: a resumed session (temp
+  `PI_CODING_AGENT_DIR`, `hideThinkingBlock: true`, captured with `scripts/capture_tui.py`) shows the
+  folded run as `Thought`, `> [!WARNING]`/`> [!TIP]` as callouts, and the turn receipt with its
+  files line; Ctrl+O expands the receipt into the tool log. Live timing and receipt writing need a
+  model and are covered by unit tests only.
 - `pringled` is passed over by `pi-bolt compile` because two `cose-base` copies resolve to
   different folders; it still loads at runtime.
 - Pi-Bolt reports Pi 1.7.0; the packages target the 1.7 floor and probe for anything newer.
