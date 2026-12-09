@@ -15,6 +15,8 @@ Render budget for the UI hot paths, and what pi-ano adds to the model context ([
 | `callouts, 200-line reply, uncached` | 0.302 |
 | `turn receipt, 100 calls expanded, cold render(200)` | 1.804 |
 | `framed composer render(200), 40-line prompt` | 0.398 |
+| `thought rows, 200 messages render(200), cached` | 0.261 |
+| `thought rows, 200 messages render(200), after a run ends` | 1.856 |
 
 Fixture: a 400-line edit diff (split view at 200 columns), 3000 grouped reads, 9 panels expanded, 200×50 terminal, 200 samples.
 <!-- perf:end -->
@@ -50,7 +52,8 @@ not the parent's.
   real Pi session with and without the UI and checks the system prompt and tool schemas are
   identical and that no extension tool replaces Pi's.
 - **Transcript extras add nothing.** Callouts are a Markdown transformer (render only), the thinking
-  fold sets Pi's folded-thinking label and working row, and the per-run receipt is a custom session
+  fold sets Pi's folded-thinking label and working row and relabels folded rows at render time
+  (cached per message, recomputed only when a run ends), and the per-run receipt is a custom session
   entry, which Pi leaves out of the model context (`context-cost.test.ts` checks it). The fold's
   1-second ticker runs only while a thinking block streams.
 - **No system prompt changes.** No package edits the system prompt or injects hidden context

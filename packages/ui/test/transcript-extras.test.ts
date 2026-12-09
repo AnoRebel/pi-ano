@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { CALLOUT_LABELS, decorateCallouts, installCallouts, type CalloutPalette } from "../src/transcript/callouts";
-import { formatLiveThinking, HIDDEN_THINKING_LABEL, ThinkingFold } from "../src/transcript/thinking";
+import { stripVTControlCharacters } from "node:util";
+import { findAssistantClass, formatLiveThinking, formatThought,HIDDEN_THINKING_LABEL, installThoughtRows, runTextAt, ThinkingDurations, ThinkingFold } from "../src/transcript/thinking";
 import { formatDuration, installTurnSummary, TURN_ENTRY, TurnTracker, turnImpact, turnRows } from "../src/transcript/turn-summary";
 import { DEFAULT_UI_CONFIG, parseUiConfig } from "../src/config";
 import ui from "../src/extension";
@@ -120,6 +121,109 @@ test("a disabled fold or a host without the hooks does nothing", () => {
   const bare = new ThinkingFold({ schedule: () => () => {} });
   bare.attach({}, true);
   expect(() => bare.observe({ type: "thinking_start", contentIndex: 0 })).not.toThrow();
+});
+
+test("a run's duration is kept by its text, once the clock ends, in a bounded store", () => {
+  let now = 0;
+  const fold = new ThinkingFold({ now: () => now, schedule: () => () => {} });
+  fold.attach(fakeThinkingUi().ui, true);
+  const message = { content: [{ type: "thinking", thinking: " plan " }, { type: "thinking", thinking: "more" }, { type: "text", text: "ok" }] };
+  fold.observe({ type: "thinking_start", contentIndex: 0 }, message);
+  now = 1500;
+  fold.observe({ type: "thinking_end", contentIndex: 0 }, message);
+  fold.observe({ type: "thinking_start", contentIndex: 1 }, message);
+  now = 12_400;
+  // OpenAI Chat Completions: the text starts before thinking_end
+  fold.observe({ type: "text_start", contentIndex: 2 }, message);
+  now = 20_000;
+  fold.observe({ type: "thinking_end", contentIndex: 1 }, message);
+  expect(fold.durations.get("plan\n\nmore")).toBe(12_400);
+  expect(formatThought(12_400)).toBe("Thought for 12s");
+  expect(formatThought(200)).toBe("Thought for 1s");
+  expect(runTextAt(message.content, 1)).toBe("plan\n\nmore");
+  const store = new ThinkingDurations(2);
+  store.record("a", 1);
+  store.record("b", 2);
+  store.get("a");
+  store.record("c", 3);
+  expect([store.size, store.get("a"), store.get("c")]).toEqual([2, undefined, 3]);
+});
+
+// ---------------------------------------------------------------- per-run "Thought for 12s"
+
+class FakeAssistant {
+  lastMessage: { content: unknown[] } | undefined;
+  hideThinkingBlock = true;
+  isStreaming = false;
+  hiddenThinkingLabel = HIDDEN_THINKING_LABEL;
+  thinkingVisibilityOverrides = new Map<number, boolean>();
+  constructor(content: unknown[]) { this.lastMessage = { content }; }
+  updateContent() {}
+  render(width: number): readonly string[] {
+    return [`\x1b]133;A\x07`, ` \x1b[3m${HIDDEN_THINKING_LABEL}\x1b[23m`.padEnd(width + 9), "", " reply".padEnd(width)];
+  }
+}
+
+test("folded runs timed this session read 'Thought for 12s' on Pi's component, and unhooking restores Pi", async () => {
+  const { AssistantMessageComponent, initTheme } = await import("@earendil-works/pi-coding-agent");
+  initTheme("dark", false);
+  const original = AssistantMessageComponent.prototype.render;
+  const content = [{ type: "thinking", thinking: "timed" }, { type: "text", text: "a" }, { type: "thinking", thinking: "restored" }, { type: "text", text: "b" }];
+  const plain = new AssistantMessageComponent({ role: "assistant", content, stopReason: "stop" } as never, true, undefined, HIDDEN_THINKING_LABEL);
+  const styled = plain.render(60)[1]!.trim();
+  const fold = new ThinkingFold({ schedule: () => () => {} });
+  fold.durations.record("timed", 12_400);
+  fold.attach({ ...fakeThinkingUi().ui, assistantComponent: () => findAssistantClass({ children: [{ render() {} }, { children: [plain] }] }), theme: () => ({ italic: (t: string) => t, fg: () => styled }) }, true);
+  const view = new AssistantMessageComponent({ role: "assistant", content, stopReason: "stop" } as never, true, undefined, HIDDEN_THINKING_LABEL);
+  const rows = view.render(60);
+  const text = rows.map((row) => stripVTControlCharacters(row).trim()).filter(Boolean);
+  expect(text).toEqual(["Thought for 12s", "a", "Thought", "b"]);
+  expect(visibleWidth(rows[1]!)).toBe(visibleWidth(plain.render(60)[1]!));
+  expect(view.render(60)).toBe(rows);
+  // a run clicked open is drawn by Pi; the next folded row still gets its own label
+  view.thinkingVisibilityOverrides.set(0, false);
+  view.updateContent(view.lastMessage!);
+  expect(view.render(60).map((row) => stripVTControlCharacters(row).trim())).toContain("timed");
+  // too narrow for the longer label: Pi's row stays
+  expect(new AssistantMessageComponent({ role: "assistant", content, stopReason: "stop" } as never, true, undefined, HIDDEN_THINKING_LABEL).render(10).map((row) => stripVTControlCharacters(row).trim())).toContain("Thought");
+  expect(findAssistantClass({ children: [{ children: [{ updateContent() {} }] }] })).toBeUndefined();
+  fold.attach(fakeThinkingUi().ui, false);
+  expect(AssistantMessageComponent.prototype.render).toBe(original);
+  fold.detach();
+});
+
+test("the row hook shows 'Thinking…' while a run streams and falls back to Pi's rows on anything odd", () => {
+  const original = FakeAssistant.prototype.render;
+  let live = false;
+  let styled: () => string | undefined = () => `\x1b[3m${HIDDEN_THINKING_LABEL}\x1b[23m`;
+  const durations = new ThinkingDurations();
+  const unhook = installThoughtRows(FakeAssistant, { durations, live: () => live, styled: () => styled() })!;
+  const second = installThoughtRows(FakeAssistant, { durations, live: () => live, styled: () => styled() })!;
+  expect(FakeAssistant.prototype.render).not.toBe(original);
+  const label = (view: FakeAssistant) => stripVTControlCharacters(view.render(20)[1]!).trim();
+  const streaming = new FakeAssistant([{ type: "thinking", thinking: "x" }]);
+  streaming.isStreaming = true;
+  expect(label(streaming)).toBe("Thought");
+  live = true;
+  expect(label(streaming)).toBe("Thinking…");
+  live = false;
+  durations.record("x", 3000);
+  expect(label(streaming)).toBe("Thought for 3s");
+  // another label, a non-Map override or a throwing theme: Pi's rows
+  const other = new FakeAssistant([{ type: "thinking", thinking: "x" }]);
+  other.hiddenThinkingLabel = "Thinking...";
+  expect(label(other)).toBe("Thought");
+  const odd = new FakeAssistant([{ type: "thinking", thinking: "x" }]);
+  (odd as { thinkingVisibilityOverrides: unknown }).thinkingVisibilityOverrides = {};
+  expect(label(odd)).toBe("Thought");
+  styled = () => { throw new Error("theme gone"); };
+  expect(label(new FakeAssistant([{ type: "thinking", thinking: "x" }]))).toBe("Thought");
+  // a class that isn't Pi's is left alone; the first uninstaller is superseded by the second
+  expect(installThoughtRows(class {}, { durations, live: () => live, styled: () => undefined })).toBeUndefined();
+  unhook();
+  expect(FakeAssistant.prototype.render).not.toBe(original);
+  second();
+  expect(FakeAssistant.prototype.render).toBe(original);
 });
 
 // ---------------------------------------------------------------- turn log, impact, files

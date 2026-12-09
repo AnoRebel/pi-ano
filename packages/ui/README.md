@@ -27,7 +27,7 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Shortcut | `ctrl+alt+p` (or `/ui focus`) | Focuses the sidebar; see [Using the sidebar](#using-the-sidebar). |
 | Status | `pi-ano` key and `pi-ano-status` widget | Activity line (running tools, agent state, tokens/sec while a reply streams, the running MCP server and tool), with `[Git diff]` (when diff-review is loaded; click opens it) and `/settings-hub · /ui` on the right. |
 | Tool cards | `read`, `edit`, `write` | Edits and writes show a syntax-highlighted diff (split view from 100 columns, unified below); consecutive reads collapse into one `read N files` card that expands to the list. |
-| Thinking fold | folded thinking runs | A thinking run you fold (Ctrl+T, or a click on it) reads `Thought` instead of Pi's `Thinking...`; while a run streams, Pi's working row reads `Thinking · 12s`. |
+| Thinking fold | folded thinking runs | A thinking run you fold (Ctrl+T, or a click on it) reads `Thought for 12s` (the time that run took) instead of Pi's `Thinking...`, and `Thinking…` while it streams; Pi's working row reads `Thinking · 12s`. Runs from a restored session read `Thought`. |
 | Callouts | `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` | GitHub alert blockquotes in replies are drawn with a colored rail and a bold title. Code blocks are left alone. |
 | Turn log | a line under each agent run | `Worked for 1m 5s · 14:03 · 6 actions (3 inspected · 2 edited · 1 ran)`; with tool output expanded (Pi's expand key) it lists every call with ✓/✗. Shown again when the session is resumed. |
 | Sidebar | FILES panel (`filesPanel`, on) | The working tree's `git status`: one line per changed file with a status letter (`M` modified, `A` added, `D` deleted, `R` renamed, `C` copied, `U` conflict, `?` untracked) and `+added −removed` lines against `HEAD`; the summary reads `3 changed · +12 −4` (or `clean`). Hidden outside a git repo. See [Using the sidebar](#using-the-sidebar). |
@@ -169,9 +169,17 @@ TUI, keep tool titles but no tool output, and render nothing when both toggles a
 need Pi 1.7 APIs, so they work the same on Pi 1.8 and Pi-Bolt; each is feature-detected, and a host
 without the call keeps Pi's own rendering.
 
-Limits: the fold does not fold thinking itself (Pi's Ctrl+T and click do) and labels every folded
-run `Thought`, without a per-run duration (that needs Pi's chat internals). Files modified counts
-`edit` and `write` calls that succeeded, not files changed by `bash`.
+The per-run duration has no public Pi API: the fold wraps the render of the class Pi draws
+assistant messages with (found from a live instance in the host's component tree, not the
+extension's own import, which can be another copy) and rewrites only rows that read exactly the
+styled `Thought` label. It reads Pi's private fields only after checking them, returns Pi's rows on
+any error, and unwraps when the fold is turned off or the session ends. Checked live on Pi 1.8 and
+Pi-Bolt 1.4 (extension loaded from files); a host where the hook can't apply keeps `Thought`.
+
+Limits: the fold does not fold thinking itself (Pi's Ctrl+T and click do). Durations are kept only
+for runs observed streaming in this session (the last 256, matched by the run's text), so a
+restored session reads `Thought`. Files modified counts `edit` and `write` calls that succeeded,
+not files changed by `bash`.
 
 ## Configuration
 

@@ -20,6 +20,8 @@ import { createHubState } from "../../packages/settings/src/state";
 import { modelChoices } from "../../packages/settings/src/editors";
 import { Editor } from "@earendil-works/pi-tui";
 import { decorateComposer } from "../../packages/ui/src/input/composer";
+import { AssistantMessageComponent, initTheme } from "@earendil-works/pi-coding-agent";
+import { HIDDEN_THINKING_LABEL, installThoughtRows, ThinkingDurations } from "../../packages/ui/src/transcript/thinking";
 
 const BUDGET_MS = 12;
 const SAMPLE_ITERATIONS = 200;
@@ -127,6 +129,17 @@ composer.focused = true;
 composer.setText(Array.from({ length: 40 }, (_, row) => `line ${row} of a long prompt with [image-${row}] in it`).join("\n"));
 decorateComposer(composer as never, () => ({ project: "pi-ano", model: "model-0", thinking: "high", density: "comfortable" }));
 
+// 200 assistant messages, each with two folded thinking runs (half timed this session), through the "Thought for 12s" hook.
+initTheme("dark", false);
+const thoughtDurations = new ThinkingDurations();
+const thoughtMessages = Array.from({ length: 200 }, (_, index) => {
+  const content = [{ type: "thinking", thinking: `plan ${index}` }, { type: "text", text: `Reply ${index}.` }, { type: "thinking", thinking: `check ${index}` }, { type: "text", text: "Done." }];
+  thoughtDurations.record(`plan ${index}`, 1000 + index * 100);
+  return new AssistantMessageComponent({ role: "assistant", content, stopReason: "stop" } as never, true, undefined, HIDDEN_THINKING_LABEL);
+});
+const thoughtStyled = thoughtMessages[0]!.render(200)[1]!.trim();
+const unhookThought = installThoughtRows(AssistantMessageComponent, { durations: thoughtDurations, live: () => false, styled: () => thoughtStyled })!;
+
 const results = [
   measure("settings hub render(200), 60 rows", () => { hubView.invalidate(); hubView.render(200); }),
   measure("settings hub, 300-model picker render(200)", () => { hubPicker.invalidate(); hubPicker.render(200); }),
@@ -141,7 +154,14 @@ const results = [
   measure("callouts, 200-line reply, uncached", () => decorateCallouts(reply, plainPalette, 120)),
   measure("turn receipt, 100 calls expanded, cold render(200)", () => receiptRenderer!({ data: receiptData }, { expanded: true }, receiptTheme).render(200)),
   measure("framed composer render(200), 40-line prompt", () => composer.render(200)),
+  measure("thought rows, 200 messages render(200), cached", () => { for (const view of thoughtMessages) view.render(200); }),
+  // a run ending bumps the store's revision, so every message relabels once
+  measure("thought rows, 200 messages render(200), after a run ends", () => {
+    thoughtDurations.record("bump", 1);
+    for (const view of thoughtMessages) view.render(200);
+  }),
 ];
+unhookThought();
 
 pane.dispose();
 

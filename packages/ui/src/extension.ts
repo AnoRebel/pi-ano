@@ -17,7 +17,7 @@ import { builtinPalette, resolveTheme } from "./theme/palettes.js";
 import { createThemeController } from "./theme/controller.js";
 import { installToolCards } from "./transcript/tools.js";
 import { installCallouts } from "./transcript/callouts.js";
-import { formatLiveThinking, ThinkingFold } from "./transcript/thinking.js";
+import { findAssistantClass, formatLiveThinking, ThinkingFold } from "./transcript/thinking.js";
 import { installTurnSummary } from "./transcript/turn-summary.js";
 import { createImageTokens, type ImageTokens } from "./input/image-tokens.js";
 import { estimateAssistantTokens, TokenRateTracker } from "./token-rate.js";
@@ -172,7 +172,7 @@ export default function ui(pi: ExtensionAPI): void {
 
   /** Repaints Pi's working row; set while a session is started. */
   let syncWorkingRow: (() => void) | undefined;
-  const thinkingUiCache = new WeakMap<object, { setHiddenThinkingLabel?: (label?: string) => void; setWorkingMessage?: () => void }>();
+  const thinkingUiCache = new WeakMap<object, NonNullable<Parameters<ThinkingFold["attach"]>[0]>>();
   // one wrapper per host UI, so ThinkingFold.attach sees the same object across restarts
   const thinkingUi = (ctx: ExtensionContext) => {
     let wrapped = thinkingUiCache.get(ctx.ui);
@@ -180,6 +180,9 @@ export default function ui(pi: ExtensionAPI): void {
       wrapped = {
         ...(typeof ctx.ui.setHiddenThinkingLabel === "function" ? { setHiddenThinkingLabel: (label?: string) => ctx.ui.setHiddenThinkingLabel(label) } : {}),
         ...(typeof ctx.ui.setWorkingMessage === "function" ? { setWorkingMessage: () => syncWorkingRow?.() } : {}),
+        // per-run "Thought for 12s" hooks the class found in the host's tree; none found keeps "Thought"
+        assistantComponent: () => findAssistantClass(tui),
+        theme: () => ctx.ui.theme,
       };
       thinkingUiCache.set(ctx.ui, wrapped);
     }
@@ -515,7 +518,7 @@ export default function ui(pi: ExtensionAPI): void {
   pi.on("message_update", (event) => {
     if (event.message?.role !== "assistant") return;
     const streamed = (event as { assistantMessageEvent?: { type?: unknown } }).assistantMessageEvent;
-    thinking.observe(streamed);
+    thinking.observe(streamed, event.message as { content?: unknown });
     // the activity names what the model is doing right now
     if (typeof streamed?.type === "string") {
       if (streamed.type.startsWith("thinking_")) activity?.onThinking();
