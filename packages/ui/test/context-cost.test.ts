@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import ui from "../src/extension";
+import { TURN_ENTRY } from "../src/transcript/turn-summary";
 
 const dirs: string[] = [];
 const temp = (prefix: string) => {
@@ -50,4 +51,13 @@ test("the UI's tool cards add nothing to the model context", async () => {
   expect(JSON.parse(withUi.tools).map((tool: { name: string }) => tool.name)).toContain("edit");
   expect(withUi.tools).toBe(native.tools);
   expect(withUi.prompt).toBe(native.prompt);
+});
+
+test("turn receipts are custom entries, which Pi leaves out of the model context", () => {
+  const manager = SessionManager.inMemory(temp("pi-ano-ui-cwd-"));
+  manager.appendMessage({ role: "user", content: "hi", timestamp: 1 } as never);
+  const before = JSON.stringify(manager.buildSessionContext().messages);
+  manager.appendCustomEntry(TURN_ENTRY, { v: 1, elapsedMs: 1000, finishedAt: 2, actions: 1, breakdown: "1 edited", files: ["a.ts"], log: [{ tool: "edit", title: "edit a.ts" }] });
+  expect(manager.getEntries().some((entry) => entry.type === "custom")).toBe(true);
+  expect(JSON.stringify(manager.buildSessionContext().messages)).toBe(before);
 });

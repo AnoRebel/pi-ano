@@ -20,9 +20,17 @@ export interface UiConfig {
   tokenRate: boolean;
   /** The running MCP server and tool in the status line. */
   mcpActivity: boolean;
+  /** Folded thinking runs read "Thought"; the working row times a streaming run. */
+  thinkingFold: boolean;
+  /** GitHub alert blockquotes in replies drawn as colored callouts. */
+  callouts: boolean;
+  /** A receipt under each agent run: time, actions, and the tool log when expanded. */
+  turnLog: boolean;
+  /** The files an agent run changed through edit/write, under the run. */
+  filesModified: boolean;
 }
 
-export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity"] as const;
+export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity", "thinkingFold", "callouts", "turnLog", "filesModified"] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 export const MIN_SIDEBAR_WIDTH = 15;
@@ -30,6 +38,7 @@ export const MAX_SIDEBAR_WIDTH = 40;
 
 export const DEFAULT_UI_CONFIG: UiConfig = { version: 1, side: "right", width: 24, mode: "full", palette: "catppuccin-mocha", pane: "column",
   toolCards: true, imageTokens: true, tokenRate: true, mcpActivity: true,
+  thinkingFold: true, callouts: true, turnLog: true, filesModified: true,
 };
 
 const MODES: readonly LayoutMode[] = ["auto", "full", "focused", "wide"];
