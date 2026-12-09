@@ -61,7 +61,7 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 |---|---|
 | `src/extension.ts` | mounts panels/status; live `/ui` changes; owner; kill switch; token rate, MCP activity and image tokens wiring |
 | `src/host.ts` | pane-or-widget strategy, opaque widget refresh, status fallback |
-| `src/config.ts` | `ui.json`: side, width, mode, palette, pane, feature toggles |
+| `src/config.ts` | `ui.json`: side, width, mode, palette, pane, layout preset, composer style, feature toggles |
 | `src/pane/adapter.ts` | render composition, column reserve, restore, foreign-patch guard |
 | `src/pane/lease.ts` | persistent sidebar: fullscreen `setLayoutRoot(HStack)` split, overlay fallback |
 | `src/panels/stack.ts` | panel frames, collapse/scroll, wrapping, theme |
@@ -74,7 +74,12 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 | `src/transcript/diff-highlight.ts` | lazy shared Shiki highlighter, batched repaint |
 | `src/transcript/diff-config.ts` | diff colors from the palette, control-character escaping, size limits |
 | `src/theme/palettes.ts` | system + Catppuccin/Tokyo/Black Metal palettes, picker |
-| `src/input/image-tokens.ts` | `[image-N]` editor patch (instance-only), sidebar peek, submit transform |
+| `src/input/image-tokens.ts` | `[image-N]` editor patch (instance-only), sidebar peek, hover peek, click caret snap, submit transform |
+| `src/input/image-shelf.ts` | image shelf widget above the composer (`[open]` `[copy]`, picture on Kitty/iTerm2), pointer-to-text mapping, open with the desktop viewer |
+| `src/input/composer.ts` | framed composer: border, prompt mark, labels, wheel scroll, caret token paint; decorates the mounted editor instance |
+| `src/input/composer-selection.ts` | prompt select-all/copy/replace and `[paste #N]` click toggle (instance patches) |
+| `src/input/editor-features.ts` | attaches frame and selection to the mounted editor, re-attaches on swap |
+| `src/layout/presets.ts` | layout presets (workbench, quiet, slate) applied to the resolved mode and sidebar width; shelf height |
 | `src/input/placeholders.ts` | image path detection, token numbering, attachments |
 | `src/input/atomic-delete.ts` | token-as-one-unit delete and caret snapping |
 | `src/token-rate.ts` | streaming tokens/sec estimate |

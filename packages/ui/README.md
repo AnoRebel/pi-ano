@@ -26,12 +26,43 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Sidebar | `pane: "widget"` | The same panels stacked above the composer. |
 | Status | `pi-ano` key and `pi-ano-status` widget | Activity line (running tools, agent state, tokens/sec while a reply streams, the running MCP server and tool), with `[Git diff]` (when diff-review is loaded; click opens it) and `/settings-hub · /ui` on the right. |
 | Tool cards | `read`, `edit`, `write` | Edits and writes show a syntax-highlighted diff (split view from 100 columns, unified below); consecutive reads collapse into one `read N files` card that expands to the list. |
-| Composer | `[image-N]` tokens | A pasted or dropped image path becomes `[image-N]`; it deletes as one unit; with the caret on it the sidebar shows the image's name, type, size and folder; on submit the image is attached. |
-| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, mount, theme palette; tool cards, image tokens, token rate, MCP activity (all on by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
+| Composer | `[image-N]` tokens | A pasted or dropped image path becomes `[image-N]`; it deletes as one unit (a click never leaves the caret inside one); with the caret on it the sidebar shows the image's name, type, size and folder; on submit the image is attached. |
+| Composer | Image shelf (`imageShelf`, on) | While the caret is on an `[image-N]` token, a row above the composer shows it with `[open]` (desktop viewer) and `[copy]` (the file path), and the picture itself on Kitty/iTerm2 terminals; double-click the picture to open it. |
+| Composer | Hover preview (`imageHover`, off) | Pointing at a token peeks it in the sidebar and shelf without moving the caret; typing puts the peek back on the caret. Needs pointer-move reports (Pi fullscreen). |
+| Composer | Framed composer (`composer`, off) | `comfortable` or `compact`: a box around whichever editor is mounted, a `›` prompt mark (comfortable), the project, model and thinking level on the bottom edge, Pi's working status kept on the top edge, at least four rows, wheel scrolling for long prompts, and the caret's `[image-N]` painted as one object. |
+| Composer | Prompt selection (`composerSelection`, off) | `Ctrl+A` selects the prompt, `Ctrl+C` copies a non-empty prompt, typing or Backspace replaces the selection, a click on `[paste #N]` expands or collapses that paste. |
+| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, mount, theme palette; tool cards, image tokens, image shelf, token rate, MCP activity (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
 
 Layout modes: `full` is the default; `focused` drops the sidebar and keeps only the status line;
 `wide` widens the sidebar to 40%; `auto` picks `focused` below 100 columns, `wide` from 240 columns,
 and `full` in between.
+
+Layout presets (`layout`, adapted from pi-slate) sit on top of the mode and width rather than
+being a second layout system:
+
+| Preset | Effect |
+|---|---|
+| `workbench` (default) | The mode and width above, unchanged. |
+| `quiet` | pi-slate's quiet workbench: below 100 columns or 30 rows the sidebar is dropped (focused mode) so the composer keeps the room. |
+| `slate` | `quiet`, plus pi-slate's rail in `full` mode: 20% of the terminal, at least 28 and at most 40 columns, never leaving the main column under 32. The `width` setting is not used. |
+
+Like the modes, presets are resolved when the UI starts or a setting changes, not on every resize.
+
+### The composer features compose with other editors
+
+None of them replaces the editor. pi-slate installs its own `CustomEditor` subclass through
+`setEditorComponent`; pi-ano instead patches whichever editor is mounted (Pi's own, the
+subagents package's `BoundaryEditor`, or another extension's) on that instance only, and restores
+it when turned off or when the editor is swapped. Text, history, keys, paste markers and submit
+stay the editor's, so prompt-stash and pringled (`getEditorText`/`setEditorText`), the clipboard
+preview and the subagents Down-to-roster navigation keep working. Selection is attached after image
+tokens, so select-all then Backspace clears the whole prompt before atomic token delete runs.
+
+The framed composer and prompt selection are off by default: the frame overrides the host's
+`editorPaddingX` while on (restored when off), and selection takes `Ctrl+A` (line start) and
+`Ctrl+C` on a non-empty prompt (Pi clears it) from their usual meanings. With selection on, an
+empty prompt still passes `Ctrl+C` to Pi. Both need the editor's border hooks and mouse handler,
+present in Pi 1.7 (Pi-Bolt 1.4) and Pi 1.8; an editor without them is left alone.
 
 Palettes: `system` (follows the Pi theme), `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`,
 `black-metal`. Palettes recolor pi-ano's own surfaces only, including the diff cards (their syntax
@@ -60,7 +91,8 @@ changes.
 ```json
 {
   "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "pane": "column",
-  "toolCards": true, "imageTokens": true, "tokenRate": true, "mcpActivity": true
+  "toolCards": true, "imageTokens": true, "tokenRate": true, "mcpActivity": true,
+  "layout": "workbench", "composer": "off", "composerSelection": false, "imageShelf": true, "imageHover": false
 }
 ```
 
@@ -87,7 +119,10 @@ The library also exports the card renderers (`DiffView`, `ReadGrouper`, `createD
 image-token helpers, a narrow-screen drawer and a subagent RPC client. The drawer and subagent
 client are not mounted by the extension.
 
-Limits: the image peek is text (name, type, pixel size, folder), not an inline picture; the token
+Limits: the sidebar image peek is text (name, type, pixel size, folder); the picture is drawn by
+the shelf above the composer, not in the sidebar column (the column only takes text rows), and
+only on terminals with an image protocol. None of the image features change what is sent: tokens
+become attachments on submit exactly as before. The token
 rate is estimated from streamed text length (4 characters per token); MCP activity names the
 server and tool of a call through pi-mcp-adapter's `mcp` proxy (its `server` and `tool`
 arguments) or a per-server `mcp__<server>` proxy, from Pi's MCP tool namespace, or from an

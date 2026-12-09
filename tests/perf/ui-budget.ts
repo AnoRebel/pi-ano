@@ -15,6 +15,8 @@ import { contextPanel, todosPanel, subagentsPanel } from "../../packages/ui/src/
 import { createSettingsHubView } from "../../packages/settings/src/view";
 import { createHubState } from "../../packages/settings/src/state";
 import { modelChoices } from "../../packages/settings/src/editors";
+import { Editor } from "@earendil-works/pi-tui";
+import { decorateComposer } from "../../packages/ui/src/input/composer";
 
 const BUDGET_MS = 12;
 const SAMPLE_ITERATIONS = 200;
@@ -91,6 +93,13 @@ const hubPicker = createSettingsHubView({ state: hubState, tabs: hubTabs, getVie
 hubPicker.render(200);
 hubPicker.handleInput("\r");
 
+// The framed composer: a 40-line prompt with image tokens, decorated over Pi's editor.
+const identity = (text: string) => text;
+const composer = new Editor(fakeTui as never, { borderColor: identity, selectList: { selectedPrefix: identity, selectedText: identity, description: identity, scrollInfo: identity, noMatch: identity } } as never);
+composer.focused = true;
+composer.setText(Array.from({ length: 40 }, (_, row) => `line ${row} of a long prompt with [image-${row}] in it`).join("\n"));
+decorateComposer(composer as never, () => ({ project: "pi-ano", model: "model-0", thinking: "high", density: "comfortable" }));
+
 const results = [
   measure("settings hub render(200), 60 rows", () => { hubView.invalidate(); hubView.render(200); }),
   measure("settings hub, 300-model picker render(200)", () => { hubPicker.invalidate(); hubPicker.render(200); }),
@@ -101,6 +110,7 @@ const results = [
   }),
   measure("panels.render(40)", () => stack.render(panelData, 40)),
   measure("pane.render(200)", () => fakeTui.render(200)),
+  measure("framed composer render(200), 40-line prompt", () => composer.render(200)),
 ];
 
 pane.dispose();

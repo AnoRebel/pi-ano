@@ -74,10 +74,10 @@ function fakeHost() {
 
 test("the owner reports side, width, mode, dialogs and palette", () => {
   const rows = createUiOwner(() => DEFAULT_UI_CONFIG).rows();
-  expect(rows.map((row) => row.id)).toEqual(["ui:side", "ui:width", "ui:mode", "ui:pane", "ui:dialogs", "ui:palette", "ui:toolCards", "ui:imageTokens", "ui:tokenRate", "ui:mcpActivity"]);
+  expect(rows.map((row) => row.id)).toEqual(["ui:side", "ui:width", "ui:mode", "ui:layout", "ui:pane", "ui:dialogs", "ui:palette", "ui:toolCards", "ui:imageTokens", "ui:imageShelf", "ui:imageHover", "ui:composer", "ui:composerSelection", "ui:tokenRate", "ui:mcpActivity"]);
   expect(rows[0]?.value).toBe("right");
   expect(rows[0]?.kind).toBe("choice");
-  expect(rows[5]?.value).toBe("catppuccin-mocha");
+  expect(rows[6]?.value).toBe("catppuccin-mocha");
 });
 
 test("/ui changes side, width, mode and palette and persists them", async () => {

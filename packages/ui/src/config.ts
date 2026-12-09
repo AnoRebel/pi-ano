@@ -4,6 +4,10 @@ export type SidebarSide = "left" | "right";
 export type PaneStrategy = "widget" | "column";
 import type { ConfiguredMode as LayoutMode } from "./modes.js";
 import { listPalettes } from "./theme/palettes.js";
+import { LAYOUT_PRESETS, type LayoutPreset } from "./layout/presets.js";
+
+export const COMPOSER_STYLES = ["off", "comfortable", "compact"] as const;
+export type ComposerStyle = (typeof COMPOSER_STYLES)[number];
 
 export interface UiConfig {
   version: 1;
@@ -20,9 +24,19 @@ export interface UiConfig {
   tokenRate: boolean;
   /** The running MCP server and tool in the status line. */
   mcpActivity: boolean;
+  /** Shell layout preset applied on top of the mode and width (see layout/presets.ts). */
+  layout: LayoutPreset;
+  /** Framed composer around the mounted editor; off leaves the editor untouched. */
+  composer: ComposerStyle;
+  /** Ctrl+A selects the prompt, Ctrl+C copies it, click toggles `[paste #N]`. */
+  composerSelection: boolean;
+  /** Image shelf above the composer for the `[image-N]` under the caret: open, copy, picture. */
+  imageShelf: boolean;
+  /** Pointing at an `[image-N]` token peeks it too (fullscreen terminals report pointer moves). */
+  imageHover: boolean;
 }
 
-export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity"] as const;
+export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity", "composerSelection", "imageShelf", "imageHover"] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 export const MIN_SIDEBAR_WIDTH = 15;
@@ -30,6 +44,7 @@ export const MAX_SIDEBAR_WIDTH = 40;
 
 export const DEFAULT_UI_CONFIG: UiConfig = { version: 1, side: "right", width: 24, mode: "full", palette: "catppuccin-mocha", pane: "column",
   toolCards: true, imageTokens: true, tokenRate: true, mcpActivity: true,
+  layout: "workbench", composer: "off", composerSelection: false, imageShelf: true, imageHover: false,
 };
 
 const MODES: readonly LayoutMode[] = ["auto", "full", "focused", "wide"];
@@ -63,6 +78,12 @@ export function parseUiConfig(raw: unknown): UiConfig {
   const pane = value.pane ?? DEFAULT_UI_CONFIG.pane;
   if (pane !== "widget" && pane !== "column") fail("pane must be widget or column");
 
+  const layout = value.layout ?? DEFAULT_UI_CONFIG.layout;
+  if (typeof layout !== "string" || !(LAYOUT_PRESETS as readonly string[]).includes(layout)) fail(`layout must be one of ${LAYOUT_PRESETS.join(", ")}`);
+
+  const composer = value.composer ?? DEFAULT_UI_CONFIG.composer;
+  if (typeof composer !== "string" || !(COMPOSER_STYLES as readonly string[]).includes(composer)) fail(`composer must be one of ${COMPOSER_STYLES.join(", ")}`);
+
   const features = {} as Record<FeatureKey, boolean>;
   for (const key of FEATURE_KEYS) {
     const flag = value[key] ?? DEFAULT_UI_CONFIG[key];
@@ -70,7 +91,8 @@ export function parseUiConfig(raw: unknown): UiConfig {
     features[key] = flag as boolean;
   }
 
-  return { version: 1, side: side as SidebarSide, width: width as number, mode: mode as LayoutMode, palette: palette as string, pane: pane as PaneStrategy, ...features };
+  return { version: 1, side: side as SidebarSide, width: width as number, mode: mode as LayoutMode, palette: palette as string, pane: pane as PaneStrategy,
+    layout: layout as LayoutPreset, composer: composer as ComposerStyle, ...features };
 }
 
 export function loadUiConfig(): UiConfig {

@@ -1,0 +1,452 @@
+// Adapted from pi-slate (MIT, Gagan Devagiri)
+/**
+ * Prompt selection on the mounted editor: Ctrl+A selects the prompt, Ctrl+C copies it (instead
+ * of clearing a non-empty prompt), typing or Backspace replaces the selection, and a click on
+ * `[paste #N]` expands or collapses that paste. Instance patches only, restored on dispose.
+ */
+import {
+  decodeKittyPrintable,
+  isKeyRelease,
+  matchesKey,
+  type KeyId,
+  type TuiMouseEvent,
+  type TuiMouseEventResult,
+} from "@earendil-works/pi-tui";
+import { paintSelectedContent } from "./composer.js";
+
+export type ComposerSelectionEditor = {
+  getText(): string;
+  setText(text: string): void;
+  getExpandedText?(): string;
+  getCursor(): { line: number; col: number };
+  handleInput(data: string): void;
+  handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined;
+  render(width: number): string[];
+  isShowingAutocomplete(): boolean;
+  focused?: boolean;
+  selectionActive?: boolean;
+};
+
+export type ComposerSelectionKeys = {
+  clear: readonly string[];
+  copy: readonly string[];
+  selectAll: readonly string[];
+};
+
+export type ComposerSelectionOptions = {
+  keys?: ComposerSelectionKeys;
+  copy?(text: string): void | Promise<void>;
+  requestRender?(): void;
+  onCopyError?(error: unknown): void;
+  onPasteUnavailable?(): void;
+};
+
+type PasteableEditor = ComposerSelectionEditor & {
+  handlePaste?: (text: string) => void;
+  insertTextAtCursor?: (text: string) => void;
+};
+
+type InstalledEditor = {
+  editor: PasteableEditor;
+  originalHandleInput: ComposerSelectionEditor["handleInput"];
+  originalHandleMouse: ComposerSelectionEditor["handleMouse"];
+  originalHandlePaste?: PasteableEditor["handlePaste"];
+  originalInsertTextAtCursor?: PasteableEditor["insertTextAtCursor"];
+  originalSetText: ComposerSelectionEditor["setText"];
+  originalRender: ComposerSelectionEditor["render"];
+  handleInput: ComposerSelectionEditor["handleInput"];
+  handleMouse: ComposerSelectionEditor["handleMouse"];
+  handlePaste?: PasteableEditor["handlePaste"];
+  insertTextAtCursor?: PasteableEditor["insertTextAtCursor"];
+  setText: ComposerSelectionEditor["setText"];
+  render: ComposerSelectionEditor["render"];
+  originalFocus?: PropertyDescriptor;
+  focusGetter?: () => boolean;
+  deactivate(): void;
+};
+
+export const COMPOSER_DEFAULT_KEYS = {
+  clear: [],
+  copy: ["ctrl+c", "super+c", "ctrl+shift+c"],
+  selectAll: ["ctrl+a", "super+a", "ctrl+shift+a"],
+} as const;
+const DELETE_SELECTION = ["backspace", "delete", "shift+backspace", "shift+delete"] as const;
+const NEWLINE_REPLACES_SELECTION = ["shift+enter", "ctrl+j"] as const;
+export const COMPOSER_SELECTION_KEYS = [...DELETE_SELECTION, ...NEWLINE_REPLACES_SELECTION];
+
+function isPrintable(data: string): boolean {
+  return data.length > 0 && !/[\x00-\x1f\x7f]/.test(data);
+}
+
+function isReplace(data: string): boolean {
+  // Normalize xterm modifyOtherKeys to CSI-u so only the public Pi TUI API is needed.
+  const printableInput = data.replace(/^\x1b\[27;(\d+);(\d+)~$/, "\x1b[$2;$1u");
+  return decodeKittyPrintable(printableInput) !== undefined
+    || isPrintable(data)
+    || data.includes("\x1b[200~")
+    || NEWLINE_REPLACES_SELECTION.some(key => matchesKey(data, key));
+}
+
+const PASTE_TOKEN = /\[paste #(\d+)(?: \+\d+ lines| \d+ chars)?\]/g;
+
+/** Same threshold Pi uses before collapsing a paste to `[paste #N]`. */
+export function isCollapsedPaste(text: string): boolean {
+  return text.split("\n").length > 10 || text.length > 1000;
+}
+
+export function pasteTokenAtCursor(
+  text: string,
+  cursor: { line: number; col: number },
+): { start: number; end: number; number: string; token: string } | undefined {
+  const line = text.split("\n")[cursor.line];
+  if (line === undefined) return undefined;
+  for (const match of line.matchAll(PASTE_TOKEN)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (cursor.col >= start && cursor.col <= end) {
+      return { start, end, number: match[1]!, token: match[0] };
+    }
+  }
+  return undefined;
+}
+
+function isPasteClick(event: TuiMouseEvent): boolean {
+  return event.button === "left" && event.type === "click";
+}
+
+type EditorPasteState = {
+  state: { lines: string[]; cursorLine: number; cursorCol: number };
+  pastes: Map<number, string>;
+  cancelAutocomplete?: () => void;
+  exitHistoryBrowsing?: () => void;
+  onChange?: (text: string) => void;
+  invalidate?: () => void;
+  pushUndoSnapshot?: () => void;
+  lastAction?: unknown;
+};
+
+type RevealedPaste = {
+  id: number;
+  token: string;
+  body: string;
+  startLine: number;
+  startCol: number;
+};
+
+function replaceRange(
+  editor: ComposerSelectionEditor,
+  startLine: number,
+  startCol: number,
+  endLine: number,
+  endCol: number,
+  replacement: string,
+): boolean {
+  const internals = editor as unknown as Partial<EditorPasteState>;
+  const state = internals.state;
+  if (!state || !Array.isArray(state.lines) || startLine < 0 || endLine >= state.lines.length
+    || typeof internals.pushUndoSnapshot !== "function") return false;
+  const startLineText = state.lines[startLine];
+  const endLineText = state.lines[endLine];
+  if (typeof startLineText !== "string" || typeof endLineText !== "string" || startCol < 0 || endCol > endLineText.length) return false;
+
+  // The private range adapter is optional: do not rewrite without native undo support.
+  internals.pushUndoSnapshot.call(editor);
+  internals.lastAction = null;
+  internals.cancelAutocomplete?.call(editor);
+  internals.exitHistoryBrowsing?.call(editor);
+
+  const inserted = replacement.split("\n");
+  const before = startLineText.slice(0, startCol);
+  const after = endLineText.slice(endCol);
+  const nextLines = [...state.lines];
+  if (inserted.length === 1) nextLines.splice(startLine, endLine - startLine + 1, `${before}${inserted[0] ?? ""}${after}`);
+  else nextLines.splice(startLine, endLine - startLine + 1, `${before}${inserted[0] ?? ""}`, ...inserted.slice(1, -1), `${inserted.at(-1) ?? ""}${after}`);
+
+  internals.state = {
+    lines: nextLines,
+    cursorLine: startLine + inserted.length - 1,
+    cursorCol: inserted.length === 1 ? before.length + (inserted[0] ?? "").length : (inserted.at(-1) ?? "").length,
+  };
+  internals.onChange?.(nextLines.join("\n"));
+  internals.invalidate?.call(editor);
+  return true;
+}
+
+function revealedRange(item: RevealedPaste): { endLine: number; endCol: number } {
+  const lines = item.body.split("\n");
+  if (lines.length === 1) return { endLine: item.startLine, endCol: item.startCol + (lines[0] ?? "").length };
+  return { endLine: item.startLine + lines.length - 1, endCol: (lines.at(-1) ?? "").length };
+}
+
+function cursorInRevealed(item: RevealedPaste, cursor: { line: number; col: number }): boolean {
+  const { endLine, endCol } = revealedRange(item);
+  if (cursor.line < item.startLine || cursor.line > endLine) return false;
+  if (cursor.line === item.startLine && cursor.col < item.startCol) return false;
+  if (cursor.line === endLine && cursor.col > endCol) return false;
+  return true;
+}
+
+/** Adds prompt selection and click-to-toggle paste expansion to one composer editor. */
+export class ComposerSelectionController {
+  private installed?: InstalledEditor;
+  private selected = false;
+  private revision = 0;
+  private revealed: RevealedPaste[] = [];
+  private revealedText?: string;
+
+  attach(editor: ComposerSelectionEditor, options: ComposerSelectionOptions = {}): void {
+    this.dispose();
+
+    const keys = {
+      clear: options.keys?.clear ?? COMPOSER_DEFAULT_KEYS.clear,
+      copy: options.keys?.copy ?? COMPOSER_DEFAULT_KEYS.copy,
+      selectAll: options.keys?.selectAll ?? COMPOSER_DEFAULT_KEYS.selectAll,
+    };
+    const pasteable = editor as unknown as PasteableEditor;
+    const originalHandleInput = editor.handleInput;
+    const originalHandleMouse = editor.handleMouse;
+    const originalHandlePaste = pasteable.handlePaste;
+    const originalInsertTextAtCursor = pasteable.insertTextAtCursor;
+    const originalSetText = editor.setText;
+    const originalRender = editor.render;
+    let pasteUnavailable = false, disposed = false;
+
+    const setSelected = (on: boolean): void => {
+      this.selected = on;
+      if (editor.selectionActive !== undefined) editor.selectionActive = on;
+    };
+    const collapse = (): void => {
+      setSelected(false);
+    };
+    const clearRevealed = (): void => {
+      this.revealed = [];
+      this.revealedText = undefined;
+    };
+    const clearInteraction = (): void => {
+      collapse();
+      this.revision += 1;
+    };
+    const copyPrompt = (): void => {
+      if (!options.copy) return;
+      try {
+        void Promise.resolve(options.copy(editor.getExpandedText?.() ?? editor.getText())).then(
+          undefined,
+          (error: unknown) => options.onCopyError?.(error),
+        );
+      } catch (error) {
+        options.onCopyError?.(error);
+      }
+    };
+    const togglePasteAtCursor = (): boolean => {
+      // Ranges are only valid for the exact buffer that produced them. Never collapse edited text.
+      if (this.revealedText !== editor.getText()) clearRevealed();
+      const cursor = editor.getCursor();
+      const open = [...this.revealed].reverse().find((item) => cursorInRevealed(item, cursor));
+      if (open) {
+        const { endLine, endCol } = revealedRange(open);
+        if (!replaceRange(editor, open.startLine, open.startCol, endLine, endCol, open.token)) throw new Error("Paste range adapter unavailable");
+        clearRevealed();
+        return true;
+      }
+
+      const token = pasteTokenAtCursor(editor.getText(), cursor);
+      if (!token) return false;
+      const internals = editor as unknown as Partial<EditorPasteState>;
+      const id = Number(token.number);
+      const body = internals.pastes instanceof Map ? internals.pastes.get(id) : undefined;
+      if (typeof body !== "string") return false;
+      if (!replaceRange(editor, cursor.line, token.start, cursor.line, token.end, body)) throw new Error("Paste range adapter unavailable");
+      // A second reveal leaves the previous body expanded rather than retaining stale offsets.
+      this.revealed = [{ id, token: token.token, body, startLine: cursor.line, startCol: token.start }];
+      this.revealedText = editor.getText();
+      return true;
+    };
+
+    const setText = (text: string): void => {
+      if (disposed) { originalSetText.call(editor, text); return; }
+      clearInteraction();
+      clearRevealed();
+      originalSetText.call(editor, text);
+    };
+
+    const handleInput = (data: string): void => {
+      if (disposed) { originalHandleInput.call(editor, data); return; }
+      if (keys.clear.some(key => matchesKey(data, key as KeyId))) {
+        if (isKeyRelease(data)) return;
+        if (editor.getText().length > 0) {
+          editor.setText("");
+          collapse();
+          return;
+        }
+      }
+
+      this.revision += 1;
+      if (keys.selectAll.some(key => matchesKey(data, key as KeyId))) {
+        setSelected(editor.getText().length > 0);
+        return;
+      }
+
+      // Ctrl+C is Pi's app.clear. Never let it wipe a non-empty prompt.
+      if (keys.copy.some(key => matchesKey(data, key as KeyId)) && editor.getText().length > 0) {
+        copyPrompt();
+        return;
+      }
+
+      if (this.selected) {
+        if (DELETE_SELECTION.some(key => matchesKey(data, key))) {
+          editor.setText("");
+          return;
+        }
+        if (isReplace(data)) {
+          editor.setText("");
+          originalHandleInput.call(editor, data);
+          return;
+        }
+        // Keep selectionActive through native handling so configured Down cannot
+        // also leave the editor on the keystroke that consumes the selection.
+        originalHandleInput.call(editor, data);
+        collapse();
+        return;
+      }
+
+      originalHandleInput.call(editor, data);
+    };
+
+    const handleMouse = (event: TuiMouseEvent): TuiMouseEventResult | undefined => {
+      if (disposed) return originalHandleMouse.call(editor, event);
+      // Leave press/drag/release unhandled so Pi's screen-level selection can run.
+      if (event.type !== "wheel" && event.type !== "move" && event.type !== "release") {
+        clearInteraction();
+      }
+      const result = originalHandleMouse.call(editor, event);
+      if (!pasteUnavailable && isPasteClick(event)) {
+        try { if (togglePasteAtCursor()) options.requestRender?.(); }
+        catch {
+          pasteUnavailable = true;
+          clearRevealed();
+          options.onPasteUnavailable?.();
+        }
+      }
+      return result;
+    };
+
+    const render = (width: number): string[] => {
+      if (disposed) return originalRender.call(editor, width);
+      if (editor.focused === false) collapse();
+      const lines = originalRender.call(editor, width);
+      if (editor.selectionActive !== undefined || !this.selected || lines.length < 3 || editor.isShowingAutocomplete()) {
+        return lines;
+      }
+      return lines.map((line, index) => {
+        if (index === 0 || index === lines.length - 1) return line;
+        return paintSelectedContent(line);
+      });
+    };
+
+    const handlePaste = originalHandlePaste
+      ? (text: string): void => {
+        if (disposed) { originalHandlePaste.call(editor, text); return; }
+        this.revision += 1;
+        clearRevealed();
+        if (this.selected) {
+          editor.setText("");
+          collapse();
+        }
+        originalHandlePaste.call(editor, text);
+      }
+      : undefined;
+
+    const insertTextAtCursor = originalInsertTextAtCursor
+      ? (text: string): void => {
+        if (disposed) { originalInsertTextAtCursor.call(editor, text); return; }
+        this.revision += 1;
+        if (this.selected) {
+          editor.setText("");
+          collapse();
+        }
+        if (isCollapsedPaste(text) && pasteable.handlePaste) {
+          clearRevealed();
+          pasteable.handlePaste(text);
+          return;
+        }
+        originalInsertTextAtCursor.call(editor, text);
+      }
+      : undefined;
+
+    editor.handleInput = handleInput;
+    editor.handleMouse = handleMouse;
+    editor.render = render;
+    editor.setText = setText;
+    if (handlePaste) pasteable.handlePaste = handlePaste;
+    if (insertTextAtCursor) pasteable.insertTextAtCursor = insertTextAtCursor;
+    if (editor.selectionActive !== undefined) editor.selectionActive = false;
+
+    let focusGetter: (() => boolean) | undefined;
+    const originalFocus = Object.getOwnPropertyDescriptor(editor, "focused");
+    if (originalFocus?.configurable && "value" in originalFocus && typeof originalFocus.value === "boolean") {
+      let focused = originalFocus.value;
+      focusGetter = () => focused;
+      Object.defineProperty(editor, "focused", {
+        configurable: true,
+        enumerable: originalFocus.enumerable,
+        get: focusGetter,
+        set: (value: boolean) => {
+          if (focused === value) return;
+          focused = value;
+          if (!disposed && !value) clearInteraction();
+        },
+      });
+    }
+
+    this.installed = {
+      editor: pasteable,
+      originalHandleInput,
+      originalHandleMouse,
+      originalHandlePaste,
+      originalInsertTextAtCursor,
+      originalSetText,
+      originalRender,
+      handleInput,
+      handleMouse,
+      handlePaste,
+      insertTextAtCursor,
+      setText,
+      render,
+      originalFocus,
+      focusGetter,
+      deactivate: () => { disposed = true; },
+    };
+  }
+
+  dispose(): void {
+    const installed = this.installed;
+    if (installed) {
+      installed.deactivate();
+      if (installed.editor.handleInput === installed.handleInput) installed.editor.handleInput = installed.originalHandleInput;
+      if (installed.editor.handleMouse === installed.handleMouse) installed.editor.handleMouse = installed.originalHandleMouse;
+      if (installed.editor.render === installed.render) installed.editor.render = installed.originalRender;
+      if (installed.editor.setText === installed.setText) installed.editor.setText = installed.originalSetText;
+      if (installed.handlePaste && installed.editor.handlePaste === installed.handlePaste) {
+        installed.editor.handlePaste = installed.originalHandlePaste;
+      }
+      if (installed.insertTextAtCursor && installed.editor.insertTextAtCursor === installed.insertTextAtCursor) {
+        installed.editor.insertTextAtCursor = installed.originalInsertTextAtCursor;
+      }
+      if (installed.editor.selectionActive !== undefined) installed.editor.selectionActive = false;
+      if (installed.originalFocus && installed.focusGetter) {
+        const descriptor = Object.getOwnPropertyDescriptor(installed.editor, "focused");
+        if (descriptor?.get === installed.focusGetter) {
+          Object.defineProperty(installed.editor, "focused", {
+            ...installed.originalFocus,
+            value: installed.focusGetter(),
+          });
+        }
+      }
+    }
+    this.installed = undefined;
+    this.selected = false;
+    this.revealed = [];
+    this.revealedText = undefined;
+    this.revision += 1;
+  }
+}
