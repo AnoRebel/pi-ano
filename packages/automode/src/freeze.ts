@@ -33,6 +33,8 @@ export function freezeCopy(value: unknown, seen: Set<unknown> = new Set()): unkn
     else {
       const out: Record<string, unknown> = {};
       for (const key of Object.keys(value)) {
+        // assigning "__proto__" sets the copy's prototype: hidden values the dialog never shows
+        if (key === "__proto__") throw new TypeError("__proto__ key in tool arguments");
         const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
         if (!("value" in descriptor)) throw new TypeError(`accessor property ${key} in tool arguments`);
         out[key] = freezeCopy(descriptor.value, seen);

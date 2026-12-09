@@ -43,6 +43,8 @@ export const KNOWN_TOOLS: ReadonlySet<string> = new Set(["bash", "powershell", "
 export interface HostDecision {
   action: "allow" | "deny";
   reason: string;
+  /** A person allowed this call in automode's dialog just now. */
+  human?: boolean;
 }
 
 function inWorkspace(path: string, cwd: string): boolean {
@@ -210,11 +212,11 @@ export async function decide(call: ToolCall, request: Request, deps: HostDeps): 
   }
   if (reply.remember) {
     state.grants.add(key);
-    return finish("allow", "remembered (session)");
+    return { ...finish("allow", "remembered (session)"), human: true };
   }
   if (reply.allowAll) {
     state.allowAll = true;
-    return finish("allow", "allow all (session)");
+    return { ...finish("allow", "allow all (session)"), human: true };
   }
-  return finish("allow", "human allowed once");
+  return { ...finish("allow", "human allowed once"), human: true };
 }

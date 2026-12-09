@@ -120,6 +120,7 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 | `src/audit.ts` | bounded JSONL log with rotation |
 | `src/status.ts` | `permissions` badge labels |
 | `src/config.ts` | `automode.json` validation |
+| `src/mcp-broker.ts` | answers pi-mcp-adapter's approval broker with "allow once" only for the exact MCP call a person just approved in automode's dialog |
 | `src/migrate.ts` | legacy permissions conversion |
 | `src/host.ts` | resolve one call: rules → grants → allow-all → classifier → dialog → non-interactive deny |
 | `src/settings.ts` | Automode owner rows: gate, mode, classifier model, threshold editable with confirmations; rules and log hand off |

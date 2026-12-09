@@ -56,6 +56,20 @@ by automode"), and only **Allow all** or a remembered identical call runs it wit
 pi-automode blocks these tools outright; pi-ano asks instead so they stay usable. Calls a tool
 makes to other tools (codemode scripts) go through the gate like any other call.
 
+pi-mcp-adapter has its own approval step (`approveTools`), so an MCP call could be asked about
+twice: once here and once by the adapter. Automode answers the adapter's approval broker
+(`pi-mcp-adapter:tool-approval-request`) with "allow once" only when a person approved that exact
+call in automode's dialog moments before. The match is the kind of call and its arguments,
+normalized the way the adapter does (a missing or empty value becomes `{}`, a JSON string its
+object; key order is ignored). A direct MCP tool must have exactly the approved Pi tool name. A call
+through the `mcp` proxy must name the server-prefixed tool, or the tool together with its server;
+a bare tool name without a server never matches. Any other tool, including `mcp__…` names, is only
+ever matched as a direct tool, so its arguments are never read as a call to a different tool. Each
+approval answers one request, within two minutes, and is dropped when the call ends. Automode
+never claims anything else: a call it allowed without asking (a rule, a remembered call, Allow
+all), an MCP UI window or another extension's script, or a request that doesn't match goes to the
+adapter's own approvals unchanged. A declined call is blocked before it reaches the adapter.
+
 ## Shell commands
 
 Commands are parsed the way bash runs them: `;`, `&&`, `||`, pipes, `&`, newlines, subshells,

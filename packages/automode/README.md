@@ -95,6 +95,11 @@ While the file is invalid the gate runs strict with no rules, never overwrites i
 - Takes part in the shared dialog coordination: answers `local-permissions:prompt-state` and emits
   `local-permissions:human-wait:v1` while an approval or question waits on you, and holds an approval
   back until another dialog's `local-permissions:ui-lease` is released.
+- Answers pi-mcp-adapter's approval broker (`pi-mcp-adapter:tool-approval-request`) so an MCP call
+  you just approved in automode's dialog is not asked again by the adapter. It answers "allow once"
+  only for that exact call (tool and arguments), once, within two minutes. Calls automode allowed
+  without asking you (rules, remembered calls, Allow all), MCP UI windows, other extensions' scripts
+  and anything that doesn't match are left to the adapter's own approvals and `approveTools`.
 - Registers the Automode tab with [`@anorebel/pi-ano-settings`](https://github.com/AnoRebel/pi-ano/tree/main/packages/settings#readme).
 - pi-powerline-footer can show the `permissions` status key.
 - [`@anorebel/pi-ano`](https://github.com/AnoRebel/pi-ano/tree/main/packages/pi-ano#readme)'s `migrate` uses

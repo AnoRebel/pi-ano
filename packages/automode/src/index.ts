@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createMcpApprovals, MCP_TOOL_APPROVAL_REQUEST_EVENT, type McpApprovalRequest } from "./mcp-broker.js";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -151,6 +152,7 @@ function setup(pi: ExtensionAPI, options: AutomodeOptions): void {
   let config = loaded.config;
   let owner: RegisteredOwner | undefined;
   let state: HostState = { grants: new Set(), allowAll: false };
+  const mcpApprovals = createMcpApprovals();
   let sessionCtx: ExtensionContext | undefined;
   let budget = createReviewBudget();
   const audit = createAuditLog(join(getAgentDir(), "pi-ano", "logs", "automode.jsonl"));
@@ -335,6 +337,7 @@ function setup(pi: ExtensionAPI, options: AutomodeOptions): void {
   pi.on("session_shutdown", (_event, ctx) => {
     // a prompt still waiting for another dialog is denied, not left hanging
     lifetime.abort();
+    mcpApprovals.clear();
     leases.clear();
     owner?.dispose();
     owner = undefined;
@@ -371,8 +374,21 @@ function setup(pi: ExtensionAPI, options: AutomodeOptions): void {
     }
     const decision = await decideCall(call, request, ctx);
     if (decision.action === "deny") return { block: true, reason: decision.reason };
-    return pin();
+    const pinned = pin();
+    // pi-mcp-adapter asks again for MCP calls; a call a person just approved here is not asked twice
+    const toolCallId = (event as { toolCallId?: unknown }).toolCallId;
+    if (!pinned && decision.human && typeof toolCallId === "string" && !KNOWN_TOOLS.has(toolName)) mcpApprovals.approve(toolCallId, toolName, frozen.args);
+    return pinned;
   });
+  pi.events.on(MCP_TOOL_APPROVAL_REQUEST_EVENT, (request) => {
+    if (config.enabled) mcpApprovals.handle(request as McpApprovalRequest);
+  });
+  const finishMcp = (event: unknown): void => {
+    const toolCallId = (event as { toolCallId?: unknown }).toolCallId;
+    if (typeof toolCallId === "string") mcpApprovals.finish(toolCallId);
+  };
+  pi.on("tool_result", finishMcp);
+  pi.on("tool_execution_end", finishMcp);
 
   // Pi hands every shortcut and event a fresh context object: compare sessions, not objects
   const sameSession = (ctx: ExtensionContext): boolean =>
