@@ -61,7 +61,7 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 |---|---|
 | `src/extension.ts` | mounts panels/status; live `/ui` changes; owner; kill switch; token rate, MCP activity, image tokens and transcript extras wiring |
 | `src/host.ts` | pane-or-widget strategy, opaque widget refresh, status fallback |
-| `src/config.ts` | `ui.json`: side, width, mode, palette, pane, layout preset, composer style, feature toggles |
+| `src/config.ts` | `ui.json`: side, width, mode, palette, appearance, pane, layout preset, composer style, feature toggles |
 | `src/pane/adapter.ts` | render composition, column reserve, restore, foreign-patch guard |
 | `src/pane/lease.ts` | persistent sidebar: fullscreen `setLayoutRoot(HStack)` split, overlay fallback |
 | `src/panels/stack.ts` | panel frames, collapse/scroll, wrapping, theme; row hit map, keyboard cursor, border hint |
@@ -78,7 +78,11 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 | `src/transcript/thinking.ts` | thinking fold: "Thought" label for folded runs, live "Thinking · Ns" working row |
 | `src/transcript/callouts.ts` | `> [!NOTE]`-style alerts drawn as colored rails via `registerMarkdownTransformer` |
 | `src/transcript/turn-summary.ts` | per-run receipt (time, actions, impact, files modified, expandable tool log) as a custom entry |
-| `src/theme/palettes.ts` | system + Catppuccin/Tokyo/Black Metal palettes, picker |
+| `src/theme/palettes.ts` | system + Catppuccin/Tokyo/Black Metal palettes, catalog themes as palettes, light/dark sibling, picker |
+| `src/theme/catalog.ts` | the theme catalog (63 Pi themes, adapted from pi-slate); `scripts/build-themes.ts` writes `themes/*.json` from it |
+| `src/theme/pi-theme.ts` | terminal light/dark detection, applying a theme to Pi, saving Pi's `theme` setting through `SettingsManager` |
+| `src/theme/browser.ts` | `/ui theme` browser: swatches, filter, live preview |
+| `src/theme/controller.ts` | keeps Pi's theme and the sidebar palette together; follows terminal light/dark reports |
 | `src/input/image-tokens.ts` | `[image-N]` editor patch (instance-only), sidebar peek, hover peek, click caret snap, submit transform |
 | `src/input/image-shelf.ts` | image shelf widget above the composer (`[open]` `[copy]`, picture on Kitty/iTerm2), pointer-to-text mapping, open with the desktop viewer |
 | `src/input/composer.ts` | framed composer: border, prompt mark, labels, wheel scroll, caret token paint; decorates the mounted editor instance |
