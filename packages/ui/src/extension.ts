@@ -198,13 +198,26 @@ export default function ui(pi: ExtensionAPI): void {
     // diff-review registers /diff; its own [Git diff] row steps aside while this line shows the button.
     const hasDiff = ctx.mode === "tui" && (pi.getCommands?.() ?? []).some((command) => command.name === "diff");
     const accent = (text: string): string => (typeof ctx.ui.theme?.fg === "function" ? ctx.ui.theme.fg("accent", text) : text);
+    // Pi's own working row (spinner, inline above the editor) carries the live activity text while the
+    // agent runs, so there is one working indicator; the status line above it keeps the hints.
+    const working = typeof ctx.ui.setWorkingMessage === "function" && ctx.mode === "tui";
+    let workingText: string | undefined;
+    const syncWorking = (): void => {
+      if (!working) return;
+      const snapshot = model.snapshot();
+      const next = snapshot.state === "ready" ? undefined : statusLine(snapshot, Number.MAX_SAFE_INTEGER);
+      if (next === workingText) return;
+      workingText = next;
+      ctx.ui.setWorkingMessage(next);
+    };
     const drawStatus = (): void => {
       ctx.ui.setWidget?.("pi-ano-status", ((nextTui: unknown) => {
         if (nextTui && typeof (nextTui as { requestRender?: unknown }).requestRender === "function") tui = nextTui as typeof tui;
         return {
           render: (width: number) => {
             const safe = Math.max(1, width);
-            const left = statusLine(model.snapshot(), safe);
+            const snapshot = model.snapshot();
+            const left = working && snapshot.state !== "ready" ? "" : statusLine(snapshot, safe);
             const hints = "/settings-hub · /ui";
             const right = hasDiff ? `${DIFF_LABEL} · ${hints}` : hints;
             const gap = safe - visibleWidth(left) - visibleWidth(right);
@@ -240,6 +253,7 @@ export default function ui(pi: ExtensionAPI): void {
       version++;
       host?.refresh();
       drawStatus();
+      syncWorking();
       lastStatus = statusLine(model.snapshot(), terminalColumns());
       ctx.ui.setStatus?.("pi-ano", lastStatus);
     };
@@ -249,6 +263,7 @@ export default function ui(pi: ExtensionAPI): void {
       if (next === lastStatus) return;
       lastStatus = next;
       version++;
+      syncWorking();
       ctx.ui.setStatus?.("pi-ano", next);
       tui?.requestRender();
     };

@@ -224,3 +224,18 @@ test("list panels start expanded and /ui panel toggles one", async () => {
   await command("ui").handler("panel nope", ctx);
   expect(notices.at(-1)).toContain("unknown panel nope");
 });
+
+test("Pi's working row carries the live activity, so there is one working indicator", () => {
+  const { pi, handler, ctx } = fakeHost();
+  const messages: (string | undefined)[] = [];
+  ctx.ui.setWorkingMessage = (message?: string) => messages.push(message);
+  ui(pi);
+  handler("session_start")({}, ctx);
+  handler("agent_start")({}, ctx);
+  handler("tool_execution_start")({ toolCallId: "t1", toolName: "read" }, ctx);
+  expect(messages.at(-1)).toBe("Running tools · 1 tool");
+  handler("tool_execution_end")({ toolCallId: "t1" }, ctx);
+  handler("agent_settled")({}, ctx);
+  // back to Pi's default message once the agent is done
+  expect(messages.at(-1)).toBeUndefined();
+});
