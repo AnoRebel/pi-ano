@@ -71,7 +71,7 @@ export function planMigration(options: MigrationOptions): MigrationPlan {
   const packages = Array.isArray(options.settings.packages) ? (options.settings.packages as unknown[]) : [];
   const removed: string[] = [];
   const kept: string[] = [];
-  const added = PIANO_PACKAGES.filter((name) => !(options.skipAsk && name === "ask")).map((name) => `${options.root}/packages/${name}`);
+  const added = PIANO_PACKAGES.filter((name) => !(options.skipAsk && name === "ask")).map((name) => join(options.root, "packages", name));
 
   const keptPackages = packages.filter((entry) => {
     const source = sourceOf(entry);

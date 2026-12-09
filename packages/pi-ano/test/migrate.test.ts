@@ -198,3 +198,10 @@ test("enabling the legacy ask tool keeps other keys and never overrides a choice
   writeFileSync(path, "{ broken");
   expect(enableLegacyAskTool(agentDir)).toBe(false);
 });
+
+test("a checkout path with a trailing slash gives clean package paths, and repairs double-slash entries", () => {
+  const plan = planMigration({ root: "/home/user/pi-ano/", settings: { packages: [{ source: "/home/user/pi-ano//packages/ui" }] } });
+  expect(plan.added).toContain("/home/user/pi-ano/packages/ui");
+  expect(plan.added.some((source) => source.includes("//"))).toBe(false);
+  expect(JSON.stringify(plan.next)).not.toContain("//packages");
+});
