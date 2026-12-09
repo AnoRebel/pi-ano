@@ -72,6 +72,9 @@ test("doctor reports configuration, agents, workflows, git, artifacts and unmerg
   assert.match(text, /profiles: worker/);
   assert.match(text, /8 agents \(/);
   assert.match(text, /2 workflows/);
+  assert.match(text, /not trusted: .*workflow scripts there are code from the repository/);
+  assert.match(text, /workflow scripts: \.js and \.mjs, \.ts (too|not on this runtime)/);
+  assert.match(text, /prompt shortcuts: on/);
   assert.match(text, /automode relay not running/);
   assert.match(text, /worktree\(s\) not merged/);
   assert.doesNotMatch(text, /legacy minimalSubagents|can be deleted/);

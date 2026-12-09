@@ -147,6 +147,65 @@ review after its last step. The reviewer ends with `VERDICT: PASS` or `VERDICT: 
 missing) verdict reruns the step with the review attached, up to `loops` times (0–3), then the
 chain fails. `resume` on such a chain asks the reviewer again and allows one more retry.
 
+### Workflow scripts
+
+A workflow can also be a `.js` or `.mjs` file in the same folders (`.ts` too where the runtime
+loads TypeScript: Pi-Bolt and Pi on Bun, and Pi on Node 22.18+ or 23.6+, which strip types; on an
+older Node a `.ts` file is skipped and `/subagents doctor` says why). Its name is the file name; it
+starts with the `workflow` action like a Markdown one (also detached and on a schedule). Its default
+export gets `wf` and drives sub-agents:
+
+```js
+// ~/.pi/agent/subagent-workflows/triage.mjs
+export const description = "Map a bug, get two opinions, fix it behind a review";
+export const timeoutMs = 3_600_000; // optional; default timeoutMs from subagents.json, at most 6 hours
+
+export default async function (wf) {
+  const scan = await wf.run({ template: "scout", task: `Find the code paths involved in ${wf.input}` });
+  const [a, b] = await wf.parallel([
+    { template: "oracle", task: `Root cause of ${wf.input}?\n${scan.report}` },
+    { template: "reviewer", task: `What could break if we change this?\n${scan.report}` },
+  ]);
+  const go = await wf.ask("Fix it now?", ["yes", "no"]);
+  if (go === "no") return { cause: a.report, risks: b.report };
+  const fix = await wf.gate({ template: "worker", task: `Fix ${wf.input}. Findings:\n${a.report}` }, { loops: 1 });
+  return fix.report;
+}
+```
+
+| Call | Does |
+|---|---|
+| `wf.run(task)` | one sub-agent; resolves when it settles |
+| `wf.parallel([task, ...])` | 1–4 in parallel |
+| `wf.chain([task, ...])` | 1–16 in order, `{previous}` = the prior report; stops at a failed one |
+| `wf.gate(task, { template?, loops? })` | runs the task, then a reviewer (`reviewer` by default) for `VERDICT: PASS`; a fail reruns it with the review, up to `loops` (0–3, default 1), then throws |
+| `wf.ask(question, options?)` | asks you in this session (a choice, or free text); throws in detached, print and JSON runs |
+| `wf.input`, `wf.cwd`, `wf.name` | the workflow's `input`, folder and name |
+
+Each result is `{ id, agent, state, ok, report, error? }`; `ok` means the run completed, not that
+the work is right. Tasks take the same fields as `chain` tasks and are checked the same way, so a
+script cannot give a child more tools or permissions than a Markdown workflow could; children go
+through the same approvals (automode relay), run guard, budgets, depth and launch limits. `{input}`
+in a task is filled too. The script's return value (text, or JSON) is the chain's `output` in its
+wake-up.
+
+The script runs in a worker thread with your permissions (it is code, like an extension), so
+project scripts in `.pi/subagent-workflows/` load only when Pi trusts the project. A script that
+does not load, has no default export, throws, or passes its deadline (even in a busy loop) fails
+the workflow with the error and stops its live runs; Pi keeps running. `resume` runs a script again
+from the start. `list` and `doctor` read a script's `description` without running it.
+
+## Prompt shortcuts
+
+Pi prompt templates that make common patterns repeatable, as in pi-subagents: `/parallel-review`
+(fresh reviewers with distinct angles, then one list of what to fix), `/review-loop` (worker,
+reviewers, fix worker, until clean or capped), `/parallel-research` (`researcher` and `scout` on
+external evidence, local code and trade-offs), `/gather-context-and-clarify` (scout first, then the
+questions that matter) and `/parallel-cleanup` (slop and verbosity passes). Add `autofix` to
+`/parallel-review` or `/parallel-cleanup` to apply the fixes worth doing now without asking. They
+are offered with the skill, only while this package's tool is active; `"prompts": false` in
+`subagents.json` turns them off. pi-subagents' `/council` prompt is the `/council` command here.
+
 ## Council
 
 `/council <question>` (or the `council` action, `input` = the question) asks two to four members
@@ -289,7 +348,7 @@ Each run stops with a report saying why (and its last output) when it:
 - `/subagents <id>`, `stop|resume <id>`, `steer|followUp|reply <id> <text>`,
   `merge <id> diff|apply|discard`, `cost` (tokens and cost per run), `doctor` (settings, agents,
   workflows, git, artifacts, relay, capability ceiling, unmerged worktrees, resumable runs,
-  detached runners, scheduler, web search), `missions`, `schedules`,
+  detached runners, scheduler, web search, workflow scripts and project trust, prompt shortcuts), `missions`, `schedules`,
   `mission|schedule pause|resume|remove <id>`, `cleanup` (stuck runners, old runner folders).
 - `/council <question>` asks the council.
 - Detached runs and chains appear in the fleet and thread like in-process ones (the thread shows
@@ -312,7 +371,8 @@ Each run stops with a report saying why (and its last output) when it:
               "scout": { "tools": ["read", "grep", "find", "ls"] } },
   "council": { "members": ["anthropic/claude-sonnet-4-5", "openai/gpt-5", "oracle"], "synthesizer": "anthropic/claude-opus-4-1" },
   "forkMaxChars": 120000,
-  "runner": { "command": ["pi"] }
+  "runner": { "command": ["pi"] },
+  "prompts": true
 }
 ```
 
@@ -321,7 +381,7 @@ hours, `maxDepth` 1–4. `watchdog` budgets apply to every run unless a template
 its own. `agents.<name>` profiles override a template's model, thinking, tools, limits, `skills`,
 `extensions` and `memory`. `council.members` is 2–4 `provider/model` ids or agent names;
 `forkMaxChars` 1,000–2,000,000; `runner.command` 1–8 strings (the program and arguments that start
-Pi for detached runs; by default the running Pi's own).
+Pi for detached runs; by default the running Pi's own); `prompts: false` drops the prompt shortcuts.
 Without that file, the same object under the legacy `minimalSubagents` key in Pi's `settings.json`
 is still read, and `/subagents doctor` asks you to move it. Reports, transcripts and metadata are
 kept under `~/.pi/agent/pi-ano/subagents/`; an old `~/.pi/agent/minimal-subagents/` directory is no
@@ -386,7 +446,7 @@ breaks. `pi-ano migrate` removes `npm:pi-subagents` from `settings.json` (after 
 | Per-agent model, thinking, tools; profiles | Frontmatter and `agents` in `subagents.json` |
 | Chains, parallel fan-out, saved workflows | `chain`, `workflow` (Markdown) |
 | Review loops, acceptance gates | Workflow `gate` (verdict, retries with the review); missions review every step |
-| Scripted (JS) workflows | No: workflows are declarative Markdown |
+| Scripted (JS) workflows | Yes: `.js`/`.mjs` (and `.ts` where it loads) in the workflow folders, run in a worker; saved files, not inline reply blocks ([Workflow scripts](#workflow-scripts)) |
 | Background runs, `bg_wait` | Yes; `wait` |
 | Runs surviving `/reload` | Yes |
 | Runs surviving Pi exit (detached runner) | Yes: `detach`, picked up by the next session in the project |
@@ -403,7 +463,7 @@ breaks. `pi-ano migrate` removes `npm:pi-subagents` from `settings.json` (after 
 | `/subagents-doctor` | `/subagents doctor` (also runners and schedules) |
 | Per-run cost and tokens | Yes; `/subagents cost` |
 | `/council` | Yes, with a cost estimate first |
-| Prompt shortcuts | No: ask in plain language, or save a workflow |
+| Prompt shortcuts | Yes: `/parallel-review`, `/review-loop`, `/parallel-research`, `/gather-context-and-clarify`, `/parallel-cleanup` ([Prompt shortcuts](#prompt-shortcuts)) |
 | Approvals in children (automode relay) | Yes, same registry; detached children follow automode without a dialog (ask → denied) |
 | `subagents:rpc:v1` (with `manage` for schedules), delegation API, runtime agents, capability ceilings | Yes |
 | Child skills/extensions selection, per-agent memory | Yes: `skills`, `extensions`, `memory` in frontmatter or profiles |

@@ -51,6 +51,8 @@ export interface Config {
   council: { members: string[]; synthesizer?: string };
   /** Characters of the agent's conversation a forked child may start with. */
   forkMaxChars: number;
+  /** Offer the prompt shortcuts (/parallel-review, /review-loop, ...). */
+  prompts: boolean;
   /** How to start the detached runner: the Pi command (defaults to the running Pi). */
   runner: { command?: string[] };
 }

@@ -51,6 +51,8 @@ export interface Job {
   name?: string;
   input?: string;
   gate?: Gate;
+  /** A workflow script's file: the runner loads and runs it (trust was checked when it was chosen). */
+  script?: string;
   goal?: string;
   mission?: string;
   /** The chain's ID, chosen by the launcher so a mission can name it. */

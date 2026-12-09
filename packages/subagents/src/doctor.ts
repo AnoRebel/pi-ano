@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
 import { access, constants, mkdir } from "node:fs/promises";
 import path from "node:path";
+import * as pi from "@earendil-works/pi-coding-agent";
 import { VERSION } from "@earendil-works/pi-coding-agent";
+import { typescriptLoads } from "./scripts.ts";
 import { git } from "./workspace.ts";
 import { loadTemplates, projectTrusted, type LoadOptions } from "./templates.ts";
 import { loadWorkflows } from "./workflows.ts";
@@ -45,6 +47,7 @@ export async function doctor(input: DoctorInput): Promise<string[]> {
       c.watchdog.maxCostUsd && `$${c.watchdog.maxCostUsd}`].filter(Boolean).join(", ");
     check("ok", `run guard: idle ${Math.round(c.watchdog.idleMs / 1000)}s, repeat ${c.watchdog.loopRepeats}× warns and ${c.watchdog.loopRepeats * 2}× stops${guard ? `, budgets ${guard}` : ", no budgets"}`);
     if (Object.keys(c.agents).length) check("ok", `profiles: ${Object.keys(c.agents).join(", ")}`);
+    check("ok", `prompt shortcuts: ${c.prompts ? "on (/parallel-review, /review-loop, /parallel-research, /parallel-cleanup, /gather-context-and-clarify)" : "off (prompts: false)"}`);
   }
   if (input.legacy) check("warn", "legacy minimalSubagents settings; move them to pi-ano/subagents.json");
   const old = path.join(input.agentDir, "minimal-subagents");
@@ -53,9 +56,14 @@ export async function doctor(input: DoctorInput): Promise<string[]> {
     const trusted = projectTrusted(input.agentDir, input.cwd);
     const { templates, skipped } = await loadTemplates(input.agentDir, input.cwd, trusted, input.templates);
     check(skipped.length ? "warn" : "ok", `${templates.size} agents (${[...templates.keys()].join(", ")})${skipped.length ? `; skipped ${skipped.map(item => `${item.source}: ${item.error}`).join("; ")}` : ""}`);
-    if (!trusted) check("warn", "this project is not trusted: its .pi/subagent-templates and .pi/subagent-workflows are not read");
+    if (!trusted) {
+      const api = typeof (pi as { ProjectTrustStore?: unknown }).ProjectTrustStore === "function";
+      check("warn", `this project is not trusted${api ? "" : " (this Pi has no project trust, so none is)"}: its .pi/subagent-templates and .pi/subagent-workflows are not read; workflow scripts there are code from the repository and run only once Pi trusts the project`);
+    }
     const workflows = await loadWorkflows(input.agentDir, input.cwd, trusted);
     check(workflows.skipped.length ? "warn" : "ok", `${workflows.workflows.size} workflows (${[...workflows.workflows.keys()].join(", ")})${workflows.skipped.length ? `; skipped ${workflows.skipped.map(item => `${item.source}: ${item.error}`).join("; ")}` : ""}`);
+    const scripts = [...workflows.workflows.values()].filter(workflow => workflow.script).length;
+    check("ok", `workflow scripts: .js and .mjs, .ts ${typescriptLoads() ? "too" : "not on this runtime (needs Bun, or Node 22.18+)"}; ${scripts} loaded; they run in a worker with your permissions, their sub-agents under the same rules as any other`);
   } catch (error) { check("fail", `templates: ${errorText(error)}`); }
   try { check("ok", (await git(input.cwd, ["--version"])).trim()); }
   catch (error) { check("warn", `git unavailable (worktree isolation and the diff tool need it): ${errorText(error)}`); }

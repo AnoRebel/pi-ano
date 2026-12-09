@@ -339,6 +339,7 @@ export const ChainSchema = Type.Object({
   reportPaths: Type.Optional(Type.Array(Type.String())), error: Type.Optional(Type.String()), usage: Type.Optional(UsageSchema),
   startedAt: Type.Optional(Type.String()), endedAt: Type.Optional(Type.String()),
   verdict: Type.Optional(Type.String({ enum: ["pass", "fail", "unclear"] })), mission: Type.Optional(Type.String()), runner: Type.Optional(Type.String()),
+  output: Type.Optional(Type.String()),
 }, closed);
 const MissionSchema = Type.Object({
   id: Type.String(), title: Type.String(), state: Type.String(), step: Type.Number(), steps: Type.Number(), chain: Type.String(),
@@ -398,6 +399,6 @@ export function presentWake(record: RunRecord, kind: "question" | "finished", fi
 
 export const DESCRIPTION = `Delegate only when the user or applicable instructions ask. Read the subagents skill first.
 run: 1–4 tasks, each a fresh Pi session (context:"fork" gives it this conversation). Per task: mode inspect (read-only) or edit (shell/write; not a sandbox), and/or template (scout, planner, worker, reviewer, oracle, delegate, researcher; list shows all) and inline role. Edit tasks in one Git repo need worktree:true.
-chain: steps in order, same step in parallel; {previous} = prior reports. workflow: saved chain by name, with input. council: input to several models, then a synthesis. mission: input goal, planned and reviewed step by step. detach:true outlives Pi. schedule: every (interval or cron) with tasks or workflow name. mission/schedule op: list|pause|resume|remove.
+chain: steps in order, same step in parallel; {previous} = prior reports. workflow: saved chain or script by name, with input. council: input to several models, then a synthesis. mission: input goal, planned and reviewed step by step. detach:true outlives Pi. schedule: every (interval or cron) with tasks or workflow name. mission/schedule op: list|pause|resume|remove.
 Results, questions and messages wake you: yield, don't poll; wait blocks on ids.
 status, stop, resume, steer, followUp, reply(requestId), merge(op diff|apply|discard) take exact IDs. Completed means saved, not verified: check reports.`;

@@ -38,7 +38,7 @@ at about 3.5–4 characters per token; each package has a footprint test that fa
 The subagents tool is about 710 tokens and its skill entry about 72 (~620 before `council`,
 `mission`, `schedule`, `detach` and `context: "fork"`; ~950 + ~80 before chains, workflows,
 `wait`, `merge` and worktrees: one flat parameter object costs less than the old union of
-per-action branches). The skill body (~2,300 tokens, ~1,600 before) loads only when the agent
+per-action branches). The skill body (~2,400 tokens, ~1,600 before) loads only when the agent
 opens the skill, and carries the guidance for the new actions. Sub-agent sessions get `message` and `board` tools (~120 tokens) in their own context,
 not the parent's.
 
