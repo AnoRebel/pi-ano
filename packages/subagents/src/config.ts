@@ -14,6 +14,7 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   agents: Object.freeze({}),
   council: Object.freeze({ members: [] as string[] }),
   forkMaxChars: 120000,
+  prompts: true,
   runner: Object.freeze({}),
   lsp: Object.freeze({ enabled: true, timeoutMs: 5000, maxFiles: 20, maxDiagnostics: 50, servers: Object.freeze({}) }),
 });
@@ -53,8 +54,12 @@ export function parseConfig(value: unknown, root = "subagents.json"): Config {
   const source = object(value, root);
   // Accept the retired history limit without rewriting anyone's settings.
   const bounds = { maxConcurrent: [1, 4], maxRuns: [1, 256], timeoutMs: [1000, 21600000], historyLimit: [1, 200], maxDepth: [1, 4] } as const;
-  keys(source, [...Object.keys(bounds), "watchdog", "agents", "council", "forkMaxChars", "runner", "lsp"], root);
+  keys(source, [...Object.keys(bounds), "watchdog", "agents", "council", "forkMaxChars", "runner", "lsp", "prompts"], root);
   if (source.lsp !== undefined) result.lsp = parseLsp(source.lsp, `${root}.lsp`);
+  if (source.prompts !== undefined) {
+    if (typeof source.prompts !== "boolean") throw new Error(`${root}.prompts must be true or false`);
+    result.prompts = source.prompts;
+  }
   if (source.forkMaxChars !== undefined) result.forkMaxChars = bounded(source.forkMaxChars, `${root}.forkMaxChars`, [1000, 2_000_000]);
   if (source.council !== undefined) {
     const council = object(source.council, `${root}.council`);

@@ -74,7 +74,8 @@ test("npm:pi-subagents is replaced by the subagents package, with a warning nami
   const plan = planMigration({ root, settings: { packages: ["npm:pi-subagents@0.90.0", "npm:pi-lens"] } });
   expect(plan.removed).toEqual(["npm:pi-subagents@0.90.0"]);
   expect(plan.added).toContain(`${root}/packages/subagents`);
-  expect(plan.warnings.join(" ")).toContain("Not carried over: scripted (JS) workflows");
+  expect(plan.warnings.join(" ")).toContain("Not carried over: external CLI runners");
+  expect(plan.warnings.join(" ")).toContain("workflow scripts, prompt shortcuts");
   expect(planMigration({ root, settings: { packages: ["npm:pi-lens"] } }).warnings.join(" ")).not.toContain("pi-subagents");
 });
 

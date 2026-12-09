@@ -129,7 +129,7 @@ async function handle(host: CompatHost, method: string, params: Record<string, u
       return host.manage(action as ManageAction, id);
     }
     case "spawn": {
-      if (params.script !== undefined || params.workflow === true) throw new RpcError("unsupported", "Workflow scripts are not supported; pass agent and task, or workflow with a saved workflow name");
+      if (params.script !== undefined || params.workflow === true) throw new RpcError("unsupported", "Inline workflow scripts are not supported; pass agent and task, or workflow with a saved workflow name (Markdown or a script file in a workflows folder)");
       if (params.async === false) throw new RpcError("invalid_params", "RPC spawn is async-only");
       const cwd = params.cwd === undefined ? undefined : string(params.cwd, "cwd");
       if (typeof params.workflow === "string") {

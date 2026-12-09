@@ -70,7 +70,7 @@ export async function runJob(dir: string, ctx: Pick<ExtensionCommandContext, "mo
     try {
       if (job.kind === "run") await own.start(job.tasks as Task[], job.cwd);
       else if (job.kind === "chain") await own.chain(job.name ?? "chain", job.tasks as Task[] | Step[], job.cwd, job.input, false,
-        { ...(job.chainId ? { id: job.chainId } : {}), ...(job.gate ? { gate: job.gate } : {}), ...(job.goal ? { goal: job.goal } : {}), ...(job.mission ? { mission: job.mission } : {}) }).started;
+        { ...(job.chainId ? { id: job.chainId } : {}), ...(job.gate ? { gate: job.gate } : {}), ...(job.goal ? { goal: job.goal } : {}), ...(job.mission ? { mission: job.mission } : {}), ...(job.script ? { script: job.script } : {}) }).started;
       else if (job.kind === "resume") {
         own.manager.restore(job.records ?? [], true);
         for (const record of job.records ?? []) await own.manager.resume(record.id);

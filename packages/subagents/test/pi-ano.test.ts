@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import register, { RUNS_EVENT, RUNS_REQUEST } from "../src/index.ts";
+import register, { PROMPTS, RUNS_EVENT, RUNS_REQUEST } from "../src/index.ts";
 import { DESCRIPTION, Parameters } from "../src/tool.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
@@ -33,11 +35,35 @@ test("nothing is registered at load; at session_start the tool, command and skil
   h.start();
   assert.deepEqual(h.tools.map(tool => tool.name), ["subagent"]);
   assert.deepEqual(h.commands, ["council", "subagents"]);
-  const { skillPaths } = h.hooks.get("resources_discover")!({}, {}) as { skillPaths: string[] };
+  const { skillPaths, promptPaths } = h.hooks.get("resources_discover")!({}, {}) as { skillPaths: string[]; promptPaths: string[] };
   assert.equal(skillPaths.length, 1);
   assert(existsSync(path.join(skillPaths[0]!, "subagents", "SKILL.md")));
+  assert.deepEqual(promptPaths, [PROMPTS], "prompt shortcuts come with the tool");
   h.start("s2");
   assert.equal(h.tools.length, 1, "a later session does not register twice");
+});
+
+test("prompt shortcuts: upstream's names (no /council: that is a command here), each with a description; prompts:false turns them off", async t => {
+  const names = readdirSync(PROMPTS).filter(file => file.endsWith(".md")).map(file => file.slice(0, -3)).sort();
+  assert.deepEqual(names, ["gather-context-and-clarify", "parallel-cleanup", "parallel-research", "parallel-review", "review-loop"]);
+  for (const name of names) {
+    const text = readFileSync(path.join(PROMPTS, `${name}.md`), "utf8");
+    assert.match(text, /^---\ndescription: .+\n(argument-hint: .+\n)?---\n/, name);
+    assert.match(text, /`subagent`/, `${name} drives this package's tool`);
+    assert.match(text, /\$@/, `${name} takes the invocation's arguments`);
+  }
+  const dir = await mkdtemp(path.join(os.tmpdir(), "pi-ano-subagents-prompts-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const before = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = dir;
+  t.after(() => { if (before === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = before; });
+  mkdirSync(path.join(dir, "pi-ano"));
+  writeFileSync(path.join(dir, "pi-ano", "subagents.json"), JSON.stringify({ prompts: false }));
+  const h = host({ getCommands: () => [], getAllTools: () => [] });
+  h.start();
+  const offered = h.hooks.get("resources_discover")!({}, {}) as { skillPaths: string[]; promptPaths?: string[] };
+  assert.equal(offered.skillPaths.length, 1);
+  assert.equal(offered.promptPaths, undefined);
 });
 
 test("with pi-subagents loaded this package registers no tool, command or skill", () => {

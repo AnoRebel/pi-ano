@@ -62,6 +62,7 @@ export function checkManifest(pkgDir: string, manifest: Manifest, files: Manifes
 
 const DYNAMIC_CALL = /(?:^|[^\w$.])(import|require)\s*\(\s*([^)]*?)\s*\)/g;
 const LITERAL = /^["'][^"']+["']$/;
+const USER_CODE = "// packaging: user code, loaded at runtime";
 
 /**
  * Finds dynamic import or require calls that an ahead-of-time bundler cannot follow.
@@ -73,6 +74,9 @@ export function scanImports(source: string): string[] {
   for (const match of source.matchAll(DYNAMIC_CALL)) {
     const kind = match[1];
     const argument = match[2] ?? "";
+    // A file the user supplies (a workflow script) can only be imported by a computed specifier; the line says so.
+    const end = source.indexOf("\n", match.index);
+    if (source.slice(source.lastIndexOf("\n", match.index) + 1, end < 0 ? undefined : end).includes(USER_CODE)) continue;
     if (!LITERAL.test(argument)) issues.push(`${kind}(${argument}) must use a literal specifier`);
   }
   return issues;

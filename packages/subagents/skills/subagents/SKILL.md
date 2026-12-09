@@ -88,6 +88,8 @@ whole conversation in tokens. The brief still decides what it does.
   `~/.pi/agent/subagent-workflows/` or `.pi/subagent-workflows/`. A workflow may add
   `gate: { template: reviewer, loops: 1 }`: its last step is then reviewed, and a
   rejected step reruns with the review (up to `loops` times) before the chain fails.
+  A workflow whose `list` source ends in `.js`, `.mjs` or `.ts` is a script the user
+  wrote: start it the same way; its result arrives as the chain's `output`.
 - **`council`**: `input` (a question) goes to several models in parallel, read-only,
   then one synthesis. Members come from `council.members` in
   `pi-ano/subagents.json`, else the user's scoped models. It costs one call per

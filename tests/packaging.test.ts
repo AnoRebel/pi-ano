@@ -75,6 +75,14 @@ describe("scanImports", () => {
     ].join("\n");
     expect(scanImports(source)).toHaveLength(2);
   });
+
+  test("a computed import marked as loading user code at runtime is allowed, on that line only", () => {
+    const source = [
+      "const a = await import(url); // packaging: user code, loaded at runtime",
+      "const b = await import(other);",
+    ].join("\n");
+    expect(scanImports(source)).toEqual(["import(other) must use a literal specifier"]);
+  });
 });
 
 describe("repo and publish plan", () => {

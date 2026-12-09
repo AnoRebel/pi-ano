@@ -56,6 +56,8 @@ export interface Hooks {
   admissions(count: number): void;
   deliver(wake: Wake): void;
   runtimeAgents: ReadonlyMap<string, Profile>;
+  /** Asks the person in the owning session, for workflow scripts; absent where no one can answer. */
+  ask?(question: string, options?: string[], signal?: AbortSignal): Promise<string>;
 }
 const HANDOFF_CHARS = 16000;
 
@@ -217,10 +219,12 @@ export class Owner {
   }
 
   /** Starts a chain; its steps are collected here and it wakes the agent once, when it settles. */
-  chain(name: string, tasks: Task[] | Step[], base: string, input?: string, quiet = false, options: { gate?: Gate; goal?: string; mission?: string; id?: string } = {}): Chain {
+  chain(name: string, tasks: Task[] | Step[], base: string, input?: string, quiet = false, options: { gate?: Gate; goal?: string; mission?: string; id?: string; script?: string } = {}): Chain {
     this.prune();
     let chain!: Chain;
-    chain = new Chain(name, tasks, this.chainDeps(base, () => chain), input, { ...options, base, ...(this.runner ? { runner: this.runner } : {}) });
+    const { script, ...rest } = options;
+    chain = new Chain(name, tasks, this.chainDeps(base, () => chain), input, { ...rest, base, ...(this.runner ? { runner: this.runner } : {}),
+      ...(script ? { script: { file: script, timeoutMs: this.config.timeoutMs } } : {}) });
     chain.quiet = quiet;
     this.chains.set(chain.record.id, chain);
     return chain;
@@ -239,6 +243,10 @@ export class Owner {
       save: (state: ChainState) => this.saveChain(state),
       status: (id: string) => this.manager.has(id) ? this.manager.status(id) : undefined,
       resume: (id: string) => this.manager.resume(id),
+      ...(this.runner ? {} : { ask: (question: string, options?: string[], signal?: AbortSignal) => {
+        if (!this.hooks?.ask) throw new Error("No one can answer here (a print or JSON run, or the session ended); ask needs an interactive session");
+        return this.hooks.ask(question, options, signal);
+      } }),
     };
   }
   /** Where a chain's state is kept; undefined when this owner does not persist chains. */

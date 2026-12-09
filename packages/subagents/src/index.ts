@@ -44,6 +44,8 @@ import type { Gate, Step } from "./workflows.ts";
 
 /** The bundled skill folder (skills/subagents), offered through resources_discover. */
 export const SKILLS = path.dirname(path.dirname(STARTER));
+/** Prompt shortcuts (/parallel-review, /review-loop, ...), offered the same way unless `prompts: false`. */
+export const PROMPTS = path.join(path.dirname(SKILLS), "prompts");
 
 /** Match the stable Pi 1.x peer range; minor/patch upgrades are not host changes. Bun hosts are allowed (pi-ano runs on both). */
 export function assertSupportedPiHost(version: string): void {
@@ -123,7 +125,9 @@ function assertHealthy(): void {
 }
 // Persisted session entry type: kept from the upstream name so sessions recorded before the rename still replay.
 const ADMISSIONS = "minimal-subagents-admissions";
-const DETACHED_NOTE = "Receipt only. It runs in a detached process that keeps going if Pi quits; results wake you here, or the next session in this project.";
+/** A workflow script's detached runner deadline, in run timeouts (it may run many children in turn). */
+const SCRIPT_STEPS = 12;
+const DETACHED_NOTE ="Receipt only. It runs in a detached process that keeps going if Pi quits; results wake you here, or the next session in this project.";
 /** print and json modes end when the prompt resolves: launches wait for their own results there. */
 const headless = (ctx: ExtensionContext) => ctx.mode === "print" || ctx.mode === "json";
 
@@ -284,7 +288,12 @@ export default function subagents(pi: ExtensionAPI): void {
     ready?.();
   });
   // The skill teaches this package's `subagent` contract, so it is offered only when that tool is ours.
-  pi.on("resources_discover", () => (installed ? { skillPaths: [SKILLS] } : {}));
+  pi.on("resources_discover", () => {
+    if (!installed) return {};
+    let prompts = true;
+    try { prompts = loadSubagentsConfig(() => undefined).config.prompts; } catch { /* doctor reports a broken config; the shortcuts stay */ }
+    return { skillPaths: [SKILLS], ...(prompts ? { promptPaths: [PROMPTS] } : {}) };
+  });
 
   pi.registerMessageRenderer?.("minimal-subagent", (message, { expanded }, theme) => {
     const details = message.details as { title?: string; state?: string; kind?: string; summary?: string } | undefined;
@@ -392,6 +401,14 @@ export default function subagents(pi: ExtensionAPI): void {
         deliver(state, wake);
       },
       runtimeAgents,
+      // Workflow scripts ask the person here, in the owning session's dialog (where the relay brings children's questions).
+      async ask(question, options, signal) {
+        const ctx = state.ctx;
+        if (host !== state || !ctx.hasUI || headless(ctx)) throw new Error("No one can answer here (a print or JSON run, or the session ended); ask needs an interactive session");
+        const answer = options ? await ctx.ui.select(question, options, { signal }) : await ctx.ui.input(question, undefined, { signal });
+        if (answer === undefined) throw new Error("The person did not answer");
+        return answer;
+      },
     });
     publishDashboard(true);
     bindKeys(ctx);
@@ -604,7 +621,7 @@ export default function subagents(pi: ExtensionAPI): void {
         const base = await canonicalDirectory(path.resolve(state.ctx.cwd, cwd ?? "."));
         const workflow = (await loadWorkflows(agentDir, base, projectTrusted(agentDir, base))).workflows.get(name);
         if (!workflow) throw new Error(`Unknown workflow '${name}'`);
-        const chain = own.chain(name, workflow.tasks, base, input);
+        const chain = own.chain(name, workflow.tasks, base, input, false, workflow.script ? { script: workflow.script } : {});
         await chain.started;
         return chain.snapshot();
       },
@@ -727,9 +744,10 @@ export default function subagents(pi: ExtensionAPI): void {
     } else {
       const workflow = (await loadWorkflows(agentDir, ctx.cwd, projectTrusted(agentDir, ctx.cwd))).workflows.get(request.name!);
       if (!workflow) throw new Error(`Unknown workflow '${request.name}'`);
-      fields = { kind: "chain", tasks: workflow.tasks, name: workflow.name, ...(request.input ? { input: request.input } : {}), ...(workflow.gate ? { gate: workflow.gate } : {}) };
+      fields = { kind: "chain", tasks: workflow.tasks, name: workflow.name, ...(request.input ? { input: request.input } : {}), ...(workflow.gate ? { gate: workflow.gate } : {}),
+        ...(workflow.script ? { script: workflow.script } : {}) };
       label = `workflow ${workflow.name}${request.input ? `: ${request.input.slice(0, 40)}` : ""}`;
-      steps = workflow.tasks.length;
+      steps = workflow.script ? SCRIPT_STEPS : workflow.tasks.length;
     }
     const { version: _v, id: _i, createdAt: _c, deadline: _d, ...job } = detachedJob(state, fields, steps);
     const schedule = createSchedule(agentDir, { label, project: state.project, every: request.every, job });
@@ -929,21 +947,22 @@ export default function subagents(pi: ExtensionAPI): void {
         case "chain":
         case "workflow": {
           trusted();
-          let tasks = request.action === "chain" ? request.tasks : undefined, name = "chain", base = ctx.cwd, input: string | undefined, gate: Gate | undefined;
+          let tasks = request.action === "chain" ? request.tasks : undefined, name = "chain", base = ctx.cwd, input: string | undefined, gate: Gate | undefined, script: string | undefined;
           if (request.action === "workflow") {
             base = await canonicalDirectory(path.resolve(ctx.cwd, request.cwd ?? "."));
             const loaded = await loadWorkflows(agentDir, base, projectTrusted(agentDir, base));
             const workflow = loaded.workflows.get(request.name);
             if (!workflow) throw new Error(`Unknown workflow '${request.name}'; list shows saved workflows${loaded.skipped.length ? ` (skipped: ${loaded.skipped.map(item => item.source).join(", ")})` : ""}`);
-            tasks = workflow.tasks; name = workflow.name; input = request.input; gate = workflow.gate;
+            tasks = workflow.tasks; name = workflow.name; input = request.input; gate = workflow.gate; script = workflow.script;
           }
           if (request.detach) {
-            const job = detachedJob(state, { kind: "chain", cwd: base, tasks: tasks!, name, ...(input ? { input } : {}), ...(gate ? { gate } : {}), ...forkFor(tasks!) }, tasks!.length + (gate ? 2 * gate.loops + 1 : 0));
+            const job = detachedJob(state, { kind: "chain", cwd: base, tasks: tasks!, name, ...(input ? { input } : {}), ...(gate ? { gate } : {}), ...(script ? { script } : {}), ...forkFor(tasks!) },
+              script ? SCRIPT_STEPS : tasks!.length + (gate ? 2 * gate.loops + 1 : 0));
             bg.launch(job);
-            result = { runner: job.id, runs: tasks!.map(task => ({ task: task.task.slice(0, 80) })), note: DETACHED_NOTE };
+            result = { runner: job.id, runs: script ? [{ task: `script ${name}` }] : tasks!.map(task => ({ task: task.task.slice(0, 80) })), note: DETACHED_NOTE };
             break;
           }
-          const chain = own.chain(name, tasks!, base, input, headless(ctx), gate ? { gate } : {});
+          const chain = own.chain(name, tasks!, base, input, headless(ctx), { ...(gate ? { gate } : {}), ...(script ? { script } : {}) });
           await chain.started;
           result = headless(ctx)
             ? { chain: await chain.done }
