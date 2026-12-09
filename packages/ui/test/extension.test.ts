@@ -239,3 +239,26 @@ test("Pi's working row carries the live activity, so there is one working indica
   // back to Pi's default message once the agent is done
   expect(messages.at(-1)).toBeUndefined();
 });
+
+test("after thinking ends the working row goes back to the live activity, never Pi's plain default", () => {
+  const { pi, handler, ctx } = fakeHost();
+  const messages: (string | undefined)[] = [];
+  ctx.ui.setWorkingMessage = (message?: string) => messages.push(message);
+  ctx.ui.setHiddenThinkingLabel = () => {};
+  ui(pi);
+  handler("session_start")({}, ctx);
+  handler("agent_start")({}, ctx);
+  const assistant = { role: "assistant", content: [] };
+  handler("message_start")({ message: assistant }, ctx);
+  handler("message_update")({ message: assistant, assistantMessageEvent: { type: "thinking_start", contentIndex: 0 } }, ctx);
+  expect(messages.at(-1)).toStartWith("Thinking");
+  handler("message_update")({ message: assistant, assistantMessageEvent: { type: "thinking_end", contentIndex: 0 } }, ctx);
+  expect(messages.at(-1)).toBe("Thinking");
+  handler("message_update")({ message: assistant, assistantMessageEvent: { type: "text_start", contentIndex: 1 } }, ctx);
+  expect(messages.at(-1)).toBe("Replying");
+  handler("tool_execution_start")({ toolCallId: "t1", toolName: "read" }, ctx);
+  expect(messages.at(-1)).toBe("Running tools · 1 tool");
+  handler("tool_execution_end")({ toolCallId: "t1" }, ctx);
+  handler("agent_settled")({}, ctx);
+  expect(messages.at(-1)).toBeUndefined();
+});

@@ -14,7 +14,7 @@ import { createUiOwner } from "./settings.js";
 import { resolveTheme } from "./theme/palettes.js";
 import { installToolCards } from "./transcript/tools.js";
 import { installCallouts } from "./transcript/callouts.js";
-import { ThinkingFold } from "./transcript/thinking.js";
+import { formatLiveThinking, ThinkingFold } from "./transcript/thinking.js";
 import { installTurnSummary } from "./transcript/turn-summary.js";
 import { createImageTokens, type ImageTokens } from "./input/image-tokens.js";
 import { estimateAssistantTokens, TokenRateTracker } from "./token-rate.js";
@@ -126,10 +126,27 @@ export default function ui(pi: ExtensionAPI): void {
     return truncateWithMarker(parts.join(" · "), Math.max(0, width));
   };
 
+  /** Repaints Pi's working row; set while a session is started. */
+  let syncWorkingRow: (() => void) | undefined;
+  const thinkingUiCache = new WeakMap<object, { setHiddenThinkingLabel?: (label?: string) => void; setWorkingMessage?: () => void }>();
+  // one wrapper per host UI, so ThinkingFold.attach sees the same object across restarts
+  const thinkingUi = (ctx: ExtensionContext) => {
+    let wrapped = thinkingUiCache.get(ctx.ui);
+    if (!wrapped) {
+      wrapped = {
+        ...(typeof ctx.ui.setHiddenThinkingLabel === "function" ? { setHiddenThinkingLabel: (label?: string) => ctx.ui.setHiddenThinkingLabel(label) } : {}),
+        ...(typeof ctx.ui.setWorkingMessage === "function" ? { setWorkingMessage: () => syncWorkingRow?.() } : {}),
+      };
+      thinkingUiCache.set(ctx.ui, wrapped);
+    }
+    return wrapped;
+  };
+
   const start = (ctx: ExtensionContext): void => {
     lastCtx = ctx;
     if (disabled) return;
-    thinking.attach(ctx.mode === "tui" ? ctx.ui : undefined, config.thinkingFold);
+    // The thinking timer paints through syncWorking, the only writer of Pi's working row.
+    thinking.attach(ctx.mode === "tui" ? thinkingUi(ctx) : undefined, config.thinkingFold);
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
     host?.dispose();
@@ -221,11 +238,18 @@ export default function ui(pi: ExtensionAPI): void {
     const syncWorking = (): void => {
       if (!working) return;
       const snapshot = model.snapshot();
-      const next = snapshot.state === "ready" ? undefined : statusLine(snapshot, Number.MAX_SAFE_INTEGER);
+      const thought = thinking.elapsedMs();
+      // while thinking streams: "Thinking · 12s" plus the rate and MCP call; otherwise the activity line
+      const next = snapshot.state === "ready" && thought === null
+        ? undefined
+        : thought !== null
+          ? [formatLiveThinking(thought), ...statusLine(snapshot, Number.MAX_SAFE_INTEGER).split(" · ").slice(1).filter((part) => !/^\d+ tools?$/.test(part))].join(" · ")
+          : statusLine(snapshot, Number.MAX_SAFE_INTEGER);
       if (next === workingText) return;
       workingText = next;
       ctx.ui.setWorkingMessage(next);
     };
+    syncWorkingRow = syncWorking;
     const drawStatus = (): void => {
       ctx.ui.setWidget?.("pi-ano-status", ((nextTui: unknown) => {
         if (nextTui && typeof (nextTui as { requestRender?: unknown }).requestRender === "function") tui = nextTui as typeof tui;
@@ -338,7 +362,13 @@ export default function ui(pi: ExtensionAPI): void {
   });
   pi.on("message_update", (event) => {
     if (event.message?.role !== "assistant") return;
-    thinking.observe((event as { assistantMessageEvent?: unknown }).assistantMessageEvent);
+    const streamed = (event as { assistantMessageEvent?: { type?: unknown } }).assistantMessageEvent;
+    thinking.observe(streamed);
+    // the activity names what the model is doing right now
+    if (typeof streamed?.type === "string") {
+      if (streamed.type.startsWith("thinking_")) activity?.onThinking();
+      else if (streamed.type.startsWith("text_")) activity?.onReply();
+    }
     tokenRate.observePartial(estimateAssistantTokens(event.message as Parameters<typeof estimateAssistantTokens>[0]));
     refreshStatus?.();
   });
@@ -374,6 +404,7 @@ export default function ui(pi: ExtensionAPI): void {
     tui = undefined;
     activity = undefined;
     diffButton = undefined;
+    syncWorkingRow = undefined;
     ctx.ui.setWidget?.("pi-ano-status", undefined);
   });
 
