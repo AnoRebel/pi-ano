@@ -19,6 +19,11 @@ import { installTurnSummary } from "./transcript/turn-summary.js";
 import { createImageTokens, type ImageTokens } from "./input/image-tokens.js";
 import { estimateAssistantTokens, TokenRateTracker } from "./token-rate.js";
 import { McpActivity, mcpCall } from "./mcp-activity.js";
+import * as agent from "@earendil-works/pi-coding-agent";
+import { basename } from "node:path";
+import { applyLayoutPreset } from "./layout/presets.js";
+import { createImageShelf, openExternal } from "./input/image-shelf.js";
+import { createEditorFeatures, type EditorFeatures } from "./input/editor-features.js";
 
 const USAGE = "Use /ui side left|right · /ui width 15-40 · /ui mode auto|full|focused|wide · /ui palette <name> · /ui pane widget|column · /ui panel <name>";
 
@@ -103,6 +108,7 @@ export default function ui(pi: ExtensionAPI): void {
   const mcp = new McpActivity();
   const DIFF_LABEL = "[Git diff]";
   let images: ImageTokens | undefined;
+  let editorFeatures: EditorFeatures | undefined;
   /** Live TUI, captured from the status widget factory; used for the editor lookup and repaints. */
   let tui: { requestRender(): void } | undefined;
   // Bumped whenever sidebar data may have changed; the sidebar reuses its rows until then.
@@ -157,6 +163,29 @@ export default function ui(pi: ExtensionAPI): void {
     images = config.imageTokens && ctx.mode === "tui" ? createImageTokens(() => {
       version++;
       host?.refresh();
+      tui?.requestRender();
+    }, { hover: config.imageHover }) : undefined;
+    // Composer frame and selection: instance patches on whichever editor is mounted, off by default.
+    editorFeatures?.dispose();
+    const copy = typeof (agent as { copyToClipboard?: unknown }).copyToClipboard === "function"
+      ? (text: string) => (agent as unknown as { copyToClipboard(text: string): Promise<void> }).copyToClipboard(text)
+      : undefined;
+    editorFeatures = ctx.mode === "tui" && (config.composer !== "off" || config.composerSelection) ? createEditorFeatures({
+      composer: config.composer === "off" ? undefined : () => ({
+        project: basename(ctx.cwd) || ctx.cwd,
+        model: ctx.model?.id,
+        thinking: typeof pi.getThinkingLevel === "function" ? pi.getThinkingLevel() : undefined,
+        density: config.composer === "compact" ? "compact" : "comfortable",
+        fg: typeof ctx.ui.theme?.fg === "function" ? (color, text) => ctx.ui.theme.fg(color as never, text) : undefined,
+      }),
+      selection: config.composerSelection ? {
+        copy: copy ? async (text) => {
+          await copy(text);
+          ctx.ui.notify("Prompt copied", "info");
+        } : undefined,
+        onCopyError: () => ctx.ui.notify("Could not copy the prompt", "error"),
+        requestRender: () => tui?.requestRender(),
+      } : undefined,
     }) : undefined;
     const panelStack = createPanelStack({ panels: PANEL_ORDER, expanded: [...expanded], theme: resolveTheme(ctx.ui.theme, config.palette) });
     const data = (width = terminalColumns()) => {
@@ -196,8 +225,15 @@ export default function ui(pi: ExtensionAPI): void {
       return lines;
     };
     const columns = process.stdout.columns ?? 120;
-    const mode = resolveMode({ columns, configured: config.mode });
-    const percent = mode === "wide" ? 40 : config.width;
+    const resolved = resolveMode({ columns, configured: config.mode });
+    // Layout presets only adjust the mode and width the pane column already uses.
+    const { mode, percent } = applyLayoutPreset({
+      preset: config.layout,
+      mode: resolved,
+      percent: resolved === "wide" ? 40 : config.width,
+      columns,
+      rows: process.stdout.rows ?? 40,
+    });
     if (mode === "focused") {
       ctx.ui.setStatus?.("pi-ano", statusLine(model.snapshot(), terminalColumns()));
       host = { mode: "none", refresh: () => {}, dispose: () => ctx.ui.setStatus?.("pi-ano", undefined) };
@@ -281,14 +317,38 @@ export default function ui(pi: ExtensionAPI): void {
       }) as never);
     };
     drawStatus();
+    // The shelf above the composer: the peeked image with [open] [copy] (and the picture where shown).
+    ctx.ui.setWidget?.("pi-ano-image-shelf", images && config.imageShelf ? (((shelfTui: { terminal?: { rows?: number } }, theme: { fg?(color: string, text: string): string }) =>
+      createImageShelf(() => images?.peek(), {
+        open: (path) => void openExternal(path).then((opened) => { if (!opened) ctx.ui.notify("Could not open the image", "error"); }),
+        copy: (path) => {
+          if (!copy) return ctx.ui.notify("Copy is not available in this Pi", "warning");
+          copy(path).then(() => ctx.ui.notify("Image path copied", "info"), () => ctx.ui.notify("Could not copy", "error"));
+        },
+      }, theme ?? {}, () => shelfTui?.terminal?.rows ?? process.stdout.rows ?? 40)) as never) : undefined);
     // The editor can be swapped at any time (dialogs, other extensions): re-find it on input.
+    // Image tokens first, so the composer selection is the outermost patch.
+    const syncEditor = (): void => {
+      images?.sync(tui);
+      editorFeatures?.sync(tui);
+    };
     stopInput?.();
-    stopInput = images && typeof ctx.ui.onTerminalInput === "function"
+    stopInput = (images || editorFeatures) && typeof ctx.ui.onTerminalInput === "function"
       ? ctx.ui.onTerminalInput(() => {
-          images?.sync(tui);
+          syncEditor();
           return undefined;
         })
       : undefined;
+    // Frame the composer before the first keystroke, once the status widget has handed over the TUI.
+    if (editorFeatures) {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        if (lastCtx !== ctx) return;
+        syncEditor();
+        tui?.requestRender();
+      }, 0);
+      timers.add(timer);
+    }
     refresh = () => {
       version++;
       host?.refresh();
@@ -398,6 +458,9 @@ export default function ui(pi: ExtensionAPI): void {
     stopInput = undefined;
     images?.dispose();
     images = undefined;
+    editorFeatures?.dispose();
+    editorFeatures = undefined;
+    ctx.ui.setWidget?.("pi-ano-image-shelf", undefined);
     tokenRate.dispose();
     thinking.detach();
     mcp.reset();
