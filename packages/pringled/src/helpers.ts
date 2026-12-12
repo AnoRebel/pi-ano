@@ -1,6 +1,6 @@
 import { normalizeContext } from '@earendil-works/pi-ai';
 import { convertToLlm, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
-import { stripTerminalSequences, truncateToWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui';
+import { Key, matchesKey, stripTerminalSequences, truncateToWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui';
 import { registerOwner, type RegisteredOwner } from '@anorebel/pi-ano-settings/owners';
 
 // Prompts follow Pringled's MIT-licensed helpers; policy/UI are local to this setup.
@@ -12,6 +12,12 @@ const PROMPTS = {
 type Helper = keyof typeof PROMPTS;
 const names = Object.keys(PROMPTS) as Helper[];
 const isHelper = (s: string): s is Helper => names.some(n => n === s);
+const HEADS_UP = '✦ heads-up: ';
+/** `"headsUp": { "send": true }` in Pi's settings.json (pi-heads-up's key) hands automatic notes to Pi instead of showing them. */
+const sendHeadsUp = (pi: ExtensionAPI): boolean => {
+  try { return (pi.getSettings?.() as { headsUp?: { send?: unknown } } | undefined)?.headsUp?.send === true; } catch { return false; }
+};
+type FocusTui = { focusedComponent?: { getText?: () => unknown }; hasOverlay?: () => boolean; requestRender?: () => void };
 
 export default function helpers(pi: ExtensionAPI): void {
   const enabled = new Set<Helper>(), leases = new Set<string>();
@@ -20,6 +26,7 @@ export default function helpers(pi: ExtensionAPI): void {
   let lastRequest: Parameters<typeof convertToLlm>[0] = [], reply: any, toolCount = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let current: ExtensionContext | undefined;
+  let tui: FocusTui | undefined, stopInput: (() => void) | undefined, fromHeadsUp = false;
   let settingsOwner: RegisteredOwner | undefined;
   const setAutomatic = (name: Helper, value: boolean): void => {
     if (value) enabled.add(name);
@@ -39,16 +46,18 @@ export default function helpers(pi: ExtensionAPI): void {
     if (typeof event?.id !== 'string' || typeof event.active !== 'boolean') return;
     if (event.active) { leases.add(event.id); clear(current); } else leases.delete(event.id);
   });
-  const show = (ctx: ExtensionContext, name: Helper, text?: string) => ctx.ui.setWidget(key(name), text ? (_tui, theme) => ({
+  const show = (ctx: ExtensionContext, name: Helper, text?: string) => ctx.ui.setWidget(key(name), text ? (host, theme) => ({
     invalidate() {},
     render(width: number) {
-      if (width < 1) return [];
-      const label = name === 'next' ? 'Next · /next accept: ' : `${name}: `;
+      tui = host as FocusTui;
+      // Like pi-next-prompt: typing hides the suggestion and clearing the draft brings it back.
+      if (width < 1 || (name === 'next' && (suggestion !== text || ctx.ui.getEditorText() !== ''))) return [];
+      const label = name === 'next' ? 'Next · Tab: ' : name === 'heads-up' ? HEADS_UP : `${name}: `;
       return wrapTextWithAnsi(label + text, width).slice(0, 4).map(row => truncateToWidth(theme.fg(name === 'heads-up' ? 'warning' : 'dim', row), width, ''));
     },
   }) : undefined);
 
-  async function request(name: Helper, ctx: ExtensionContext): Promise<void> {
+  async function request(name: Helper, ctx: ExtensionContext, automatic = false): Promise<void> {
     if (!alive || ctx.mode !== 'tui' || !ctx.model || !ctx.isIdle() || ctx.hasPendingMessages() || blocked()) {
       ctx.ui.notify('Helpers need an idle local terminal with no active approval or dialog.', 'info'); return;
     }
@@ -73,6 +82,7 @@ export default function helpers(pi: ExtensionAPI): void {
       if (/^none\.?$/i.test(text)) text = '';
       if (name === 'next' && text.length > 100) text = '';
       if (name === 'next') suggestion = text;
+      if (name === 'heads-up' && text && automatic && sendHeadsUp(pi)) { pi.sendUserMessage(HEADS_UP + text.slice(0, 1000)); return; }
       show(ctx, name, text.slice(0, 1000) || undefined);
     } catch {
       if (!controller.signal.aborted && alive && generation === version) ctx.ui.notify(`${name}: no helper result (provider unavailable or request failed).`, 'warning');
@@ -81,7 +91,7 @@ export default function helpers(pi: ExtensionAPI): void {
     }
   }
   for (const name of names) pi.registerCommand(name, {
-    description: name === 'next' ? 'Suggest a next prompt; /next accept fills an empty draft without submitting' : `Request a ${name} (one extra current-model call)`,
+    description: name === 'next' ? 'Suggest a next prompt; Tab or → (or /next accept) fills an empty draft without submitting' : `Request a ${name} (one extra current-model call)`,
     handler: async (args, ctx) => {
       if (name === 'next' && args.trim() === 'accept') {
         if (ctx.mode !== 'tui' || !alive || !ctx.isIdle() || ctx.hasPendingMessages() || blocked() || ctx.ui.getEditorText() !== '') {
@@ -109,11 +119,16 @@ export default function helpers(pi: ExtensionAPI): void {
   pi.on('context_with_system', async event => { lastRequest = event.messages; });
   pi.on('before_agent_start', async event => { userWork = event.messageType === 'user'; });
   pi.on('agent_start', async (_event, ctx) => { clear(ctx); reply = undefined; toolCount = 0; });
-  pi.on('agent_end', async event => { reply = event.messages.at(-1); toolCount = event.messages.filter(m => m.role === 'toolResult').length; });
+  pi.on('agent_end', async event => {
+    reply = event.messages.at(-1); toolCount = event.messages.filter(m => m.role === 'toolResult').length;
+    const first = event.messages.find(m => m.role === 'user');
+    fromHeadsUp = JSON.stringify(first?.content ?? '').includes(HEADS_UP);
+  });
   pi.on('agent_settled', async (_event, ctx) => {
     if (!alive || !userWork || ctx.mode !== 'tui' || reply?.role !== 'assistant' || reply.stopReason !== 'stop' || blocked()) return;
-    if (enabled.has('next')) void request('next', ctx);
-    if (enabled.has('heads-up') && toolCount >= 3) void request('heads-up', ctx);
+    if (enabled.has('next')) void request('next', ctx, true);
+    // A run that answers a sent heads-up gets no second look, so notes can't loop.
+    if (enabled.has('heads-up') && toolCount >= 3 && !fromHeadsUp) void request('heads-up', ctx, true);
     if (enabled.has('recap') && ctx.sessionManager.getBranch().filter(e => e.type === 'message' && e.message.role === 'user').length >= 3) {
       clearTimeout(timer); const version = generation;
       timer = setTimeout(() => { if (alive && generation === version && enabled.has('recap')) void request('recap', ctx); }, 180_000);
@@ -123,6 +138,17 @@ export default function helpers(pi: ExtensionAPI): void {
   pi.on('session_tree', async (_event, ctx) => { clear(ctx); lastRequest = []; reply = undefined; userWork = false; });
   pi.on('session_start', async (_event, ctx) => {
     clear(ctx); current = ctx; alive = true; enabled.clear(); leases.clear(); lastRequest = []; reply = undefined; userWork = false;
+    stopInput?.(); stopInput = undefined;
+    if (ctx.mode === 'tui' && typeof ctx.ui.onTerminalInput === 'function') stopInput = ctx.ui.onTerminalInput(data => {
+      if (!suggestion || !alive) return undefined;
+      // Only when the empty prompt editor itself has focus: dialogs, overlays and the settings hub keep Tab.
+      const focused = tui?.focusedComponent;
+      if (typeof focused?.getText !== 'function' || focused.getText() !== '' || tui?.hasOverlay?.() || blocked()) return undefined;
+      if (matchesKey(data, Key.escape)) { suggestion = ''; show(ctx, 'next'); return undefined; }
+      if (!matchesKey(data, Key.tab) && !matchesKey(data, Key.right)) return undefined;
+      ctx.ui.setEditorText(suggestion); suggestion = ''; show(ctx, 'next');
+      return { consume: true };
+    });
     settingsOwner?.dispose();
     try {
       // The hub's Helpers tab; flags stay session-only and shared with /helpers.
@@ -138,5 +164,5 @@ export default function helpers(pi: ExtensionAPI): void {
       });
     } catch { settingsOwner = undefined; /* the settings hub is optional */ }
   });
-  pi.on('session_shutdown', async (_event, ctx) => { alive = false; settingsOwner?.dispose(); settingsOwner = undefined; clear(ctx); current = undefined; leases.clear(); });
+  pi.on('session_shutdown', async (_event, ctx) => { alive = false; stopInput?.(); stopInput = undefined; tui = undefined; settingsOwner?.dispose(); settingsOwner = undefined; clear(ctx); current = undefined; leases.clear(); });
 }

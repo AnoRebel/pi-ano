@@ -19,7 +19,7 @@ pi install npm:@anorebel/pi-ano-pringled
 | `/feedback [base]` | Reviews the working tree in the browser, against `base` or, by default, the remote's default branch (else `main`/`master`). Uses a temporary Git index, so your real index is untouched. Asks for a repository directory when the session is not in one. Click **Send to Pi** in the page, or run `/feedback` again, to send the comments as a follow-up message. Local sessions only. |
 | `/recap` | At most 40 words: what was done and what is next. |
 | `/heads-up` | One important tradeoff, assumption or unchecked result from the last task, or nothing. |
-| `/next` | Suggests your next message. `/next accept` puts it in an empty composer without sending it. |
+| `/next` | Suggests your next message. While the composer is empty, `Tab` or `→` (or `/next accept`) puts it there without sending it; typing hides it, `Esc` dismisses it. |
 | `/helpers` | Shows each helper's mode. `/helpers <recap\|heads-up\|next> <on\|off>` makes it automatic for this session; the choice resets on reload. |
 
 Automatic helpers run after the agent finishes a turn you started: `next` every time, `heads-up`
@@ -27,7 +27,13 @@ after 3 or more tool calls, `recap` 3 minutes after a reply once the branch has 
 Results appear as widgets above the composer and clear on your next input. Helpers need an idle
 terminal with no open approval or dialog.
 
-No config file.
+No config file of its own. To have Pi act on automatic heads-up notes itself, for example during a
+long run you're not watching, set pi-heads-up's key in Pi's `settings.json`; Pi's answer to a note
+gets no second look:
+
+```json
+{ "headsUp": { "send": true } }
+```
 
 ## How it connects
 
