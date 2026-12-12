@@ -38,6 +38,8 @@ export interface SettingsRow {
   command?: string;
   unavailable?: string;
   source?: string;
+  /** A change applies only after Pi reloads: the hub marks the row ↻ and offers Ctrl+R to reload now. */
+  reload?: boolean;
   /** readonly rows: where and how to change the value, shown when Enter is pressed. */
   changeHint?: string;
   /** list rows: the order is saved and can be changed. */

@@ -154,6 +154,8 @@ test("the hub edits placement (dialogs.json), legacyTool and notify (ask.json)",
   const owner = registry.list("session-1")[0]!;
   const kinds = Object.fromEntries(owner.rows().map((row) => [row.id, row.kind]));
   expect(kinds).toMatchObject({ "ask:placement": "choice", "ask:legacy": "toggle", "ask:notify": "choice", "ask:background": "readonly" });
+  // legacyTool decides the tools registered at load, so only it needs a reload (↻)
+  expect(owner.rows().filter((row) => row.reload).map((row) => row.id)).toEqual(["ask:legacy"]);
 
   owner.set!("ask:placement", "centered");
   expect(JSON.parse(readFileSync(join(agentDir, "pi-ano", "dialogs.json"), "utf8")).perDialog.ask).toBe("centered");

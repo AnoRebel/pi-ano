@@ -23,6 +23,8 @@ test('session hoarder rows: toggle and interval write its config; prune keeps re
     await new Promise(r => setTimeout(r, 50));
     const rows = Object.fromEntries(owner.rows().map(r => [r.id, r]));
     expect(rows['hoarder:location'].value).toBe(root);
+    // hoarder reads its config once per session start: on/off and the interval need a reload (↻), prune is live
+    expect(Object.values(rows).filter(r => r.reload).map(r => r.id)).toEqual(['hoarder:enabled', 'hoarder:interval']);
     expect(String(rows['hoarder:prune'].value)).toContain('1 copies');
     expect(await owner.set!('hoarder:enabled', false)).toContain('/reload');
     expect(await owner.set!('hoarder:interval', 600000)).toContain('/reload');

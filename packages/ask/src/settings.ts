@@ -38,7 +38,7 @@ export function createAskOwner(config: AskConfig | (() => AskConfig) = DEFAULT_A
           ? { id: "ask:placement", label: "Dialog placement", group: "Ask", scope: "Owner", kind: "choice", value: placement, choices: PLACEMENTS, help: "Where question forms open; saved to dialogs.json and used by the next form." }
           : { id: "ask:placement", label: "Dialog placement", group: "Ask", scope: "Owner", kind: "readonly", value: "unreadable", help: "Where question forms open.", changeHint: "dialogs.json is invalid; fix it (in the agent dir's pi-ano folder) first." },
         write
-          ? { id: "ask:legacy", label: "Legacy ask_user_question", group: "Ask", scope: "Owner", kind: "toggle", value: current.legacyTool, help: "legacyTool in ask.json; on costs ~200 tokens per request. Applies after /reload." }
+          ? { id: "ask:legacy", label: "Legacy ask_user_question", group: "Ask", scope: "Owner", kind: "toggle", reload: true, value: current.legacyTool, help: "legacyTool in ask.json; on costs ~200 tokens per request. Applies after /reload." }
           : { id: "ask:legacy", label: "Legacy ask_user_question", group: "Ask", scope: "Owner", kind: "readonly", value: current.legacyTool ? "on" : "off", help: "legacyTool in ask.json; on costs ~200 tokens per request.", changeHint: locked },
         write
           ? { id: "ask:notify", label: "Notify when waiting", group: "Ask", scope: "Owner", kind: "choice", value: current.notify, choices: NOTIFY, help: "How a waiting question announces itself; applies to the next question." }

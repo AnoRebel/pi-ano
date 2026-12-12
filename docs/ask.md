@@ -127,7 +127,7 @@ for you (see `docs/migration.md`). Nothing is disabled silently at startup.
 
 The Ask tab in `/settings-hub` edits placement (`dialogs.json`), the legacy tool and
 notifications (`ask.json`); each change saves at once and Undo reverts it. Notifications apply to
-the next question, the legacy tool after `/reload`. Background questions and the timeout are
+the next question, the legacy tool after `/reload` (the row is marked `↻`; Ctrl+R in the hub reloads). Background questions and the timeout are
 chosen per call by the model, so those rows are read-only. While `ask.json` is invalid its rows
 are read-only and the file is not overwritten.
 

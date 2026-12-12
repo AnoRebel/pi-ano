@@ -79,12 +79,12 @@ async function owners(): Promise<Record<string, SettingsOwner>> {
 }
 
 const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
-function harness(tabs: SettingsTab[], rowsFor: (tab: SettingsTab) => SettingsRow[]) {
+function harness(tabs: SettingsTab[], rowsFor: (tab: SettingsTab) => SettingsRow[], reloadPending = () => false) {
   const initial = { general: { quietStartup: false, collapseChangelog: true } };
   const state = createHubState(initial, initial, tabs);
   const log = { changes: [] as [string, unknown][], actions: [] as [string, string | undefined][], notices: [] as string[] };
   const view = createSettingsHubView({ state, tabs, getViewport: () => ({ width: 120, height: 40 }), getTheme: () => theme,
-    getRows: rowsFor, isSaving: () => false, requestRender() {}, canUndo: () => false,
+    getRows: rowsFor, isSaving: () => false, requestRender() {}, canUndo: () => false, reloadPending,
     onChange: (row, value) => log.changes.push([row.id, value]), onAction: (action, command) => log.actions.push([action, command]),
     notify: (text) => log.notices.push(text), getModelChoices: () => modelChoices(models) });
   const render = () => view.render(120).map((line) => stripTerminalSequences(line)).join("\n");
@@ -206,4 +206,26 @@ test("MCP servers hand off to pi-mcp-adapter's own command; an unsafe name stays
   const unsafe = rows.find((row) => row.label.startsWith("bad name"))!;
   expect(unsafe.kind).toBe("readonly");
   expect(unsafe.changeHint).toContain("/mcp-adapter disable");
+});
+
+test("rows that need a reload are marked ↻, and once one changes the footer and Ctrl+R / Reload now reload Pi", () => {
+  let pending = false;
+  const rows = (): SettingsRow[] => [
+    { id: "a", label: "Back up sessions", group: "G", scope: "User", kind: "toggle", value: true, help: "", reload: true },
+    { id: "b", label: "Live", group: "G", scope: "User", kind: "toggle", value: true, help: "" },
+  ];
+  const { state, view, log, render } = harness(["sessions"], rows, () => pending);
+  state.tab = "sessions";
+  let screen = render();
+  expect(screen).toContain("Back up sessions ↻"); expect(screen).not.toContain("Live ↻");
+  expect(screen).not.toContain("Reload needed"); expect(screen).not.toContain("[Reload now]");
+  view.handleInput("\x12"); expect(log.actions).toEqual([]);
+  pending = true; view.invalidate?.(); screen = render();
+  expect(screen).toContain("↻ Reload needed · Ctrl+R"); expect(screen).toContain("[Reload now]"); expect(screen).toContain("Ctrl+R reload");
+  view.handleInput("\x12"); expect(log.actions).toEqual([["reload", undefined]]);
+});
+
+test("only rows whose change waits for a reload are marked ↻ (every other owner row applies live)", async () => {
+  const flagged = Object.values(await owners()).flatMap((owner) => owner.rows().filter((row) => row.reload).map((row) => row.id));
+  expect(flagged).toEqual(["ask:legacy"]);
 });

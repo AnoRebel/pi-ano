@@ -108,9 +108,9 @@ export function createHoarderOwner(installed: () => boolean): SettingsOwner & { 
       const choices = INTERVALS.some((c) => c.value === debounce) ? [...INTERVALS] : [...INTERVALS, { label: `Every ${Math.round(debounce / 1000)} seconds (custom)`, value: debounce }];
       const measured = usage ? `${size(usage.total)} in ${usage.files} files` : error ? `could not measure: ${error}` : "measuring…";
       return [
-        { id: "hoarder:enabled", label: "Back up sessions", group, scope: "User", kind: "toggle", value: config.enabled !== false,
+        { id: "hoarder:enabled", label: "Back up sessions", group, scope: "User", kind: "toggle", reload: true, value: config.enabled !== false,
           help: "Keeps a second copy of every session, plus the full bash output Pi's session points to. Applies after /reload." },
-        { id: "hoarder:interval", label: "Save a copy", group, scope: "User", kind: "choice", value: debounce, choices,
+        { id: "hoarder:interval", label: "Save a copy", group, scope: "User", kind: "choice", reload: true, value: debounce, choices,
           help: "Each save is a whole compressed copy of the session, so frequent saves use much more disk. Applies after /reload." },
         { id: "hoarder:location", label: "Location", group, scope: "User", kind: "readonly", value: root,
           help: "Where the copies are stored.", changeHint: `Set "storageRoot" in ${hoarderConfigPath()}.` },

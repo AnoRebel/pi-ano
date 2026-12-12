@@ -6,7 +6,7 @@ import { computeHubLayout, type HubRect } from './layout.js';
 import type { ThemeLike } from './contracts.js';
 import { createInputEditor, createPicker, type EditorHit, type FieldEditor } from './editors.js';
 
-export type HubAction = 'save' | 'undo' | 'defaults' | 'close' | 'handoff';
+export type HubAction = 'save' | 'undo' | 'defaults' | 'close' | 'handoff' | 'reload';
 export interface SettingsHubViewOptions {
   state: HubState;
   tabs: readonly HubTab[];
@@ -26,6 +26,8 @@ export interface SettingsHubViewOptions {
   getModelChoices?(): SettingsChoice[];
   /** Owner tabs apply immediately; Undo is offered while the last change can be reverted. */
   canUndo?(tab: HubTab): boolean;
+  /** A ↻ change was made: the footer says so and Ctrl+R (or the Reload button) reloads Pi. */
+  reloadPending?(): boolean;
 }
 type Item = HubRow & { action?: HubAction | 'details' };
 type Line = { item: Item } | { group: string };
@@ -59,7 +61,7 @@ const fit = (text: string, width: number, known = visibleWidth(text)): string =>
 };
 const sliceWithWidth = (text: string, from: number, size: number) => { const cut = sliceByColumn(text, from, size); return { text: cut, width: visibleWidth(cut) }; };
 const inside = (rect: HubRect, x: number, y: number): boolean => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
-const rowLabel = (row: Item): string => row.label.replace(/^(Footer|Panel) · /, '');
+const rowLabel = (row: Item): string => row.label.replace(/^(Footer|Panel) · /, '') + (row.reload ? ' ↻' : '');
 
 /** The widest run of tabs around `current` that fits with a 2-column arrow gutter each side; undefined if fewer than two fit. */
 export function tabWindow(texts: readonly string[], current: number, width: number): [number, number] | undefined {
@@ -112,6 +114,7 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
     return [
       ...(editable ? [make('save', 'Save user defaults', !state.isDirty(tab)), make('undo', 'Undo', !state.isDirty(tab)), make('defaults', 'Default')]
         : options.canUndo ? [make('undo', 'Undo', !options.canUndo(tab), 'Reverts the last change made on this tab.')] : []),
+      ...(options.reloadPending?.() ? [make('reload', 'Reload now', false, 'Reloads Pi so the ↻ changes take effect (same as /reload).')] : []),
       ...(computeHubLayout(size.width, size.height, editingSearch).help.height ? [] : [make('details', 'Details')]), make('close', 'Close'),
     ];
   };
@@ -181,6 +184,7 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
         if (matchesKey(data, 'escape') || matchesKey(data, 'enter') || matchesKey(data, 'tab')) { editingSearch = false; search.focused = false; reveal = true; request(); return; }
         search.handleInput(data); state.query[state.tab] = search.getValue(); reveal = true; request(); return;
       }
+      if (matchesKey(data, 'ctrl+r') && options.reloadPending?.()) { options.onAction('reload'); return; }
       if (matchesKey(data, 'tab') || matchesKey(data, 'right')) { stepTab(1); return; }
       if (matchesKey(data, 'shift+tab') || matchesKey(data, 'left')) { stepTab(-1); return; }
       if (matchesKey(data, 'escape')) { if (details) { details = false; request(); } else options.onAction('close'); return; }
@@ -424,11 +428,11 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
           const index = buttons.indexOf(button);
           for (const [x, target] of [[layout.inset, buttons[(index + buttons.length - 1) % buttons.length]], [layout.width - layout.inset - 1, buttons[(index + 1) % buttons.length]]] as const) addHit({ kind: 'row', item: { ...target, action: undefined, kind: 'readonly' }, x, y, width: 1, height: 1 });
         }
-        const status = options.isSaving(state.tab) ? 'Saving…' : state.tab !== 'general' ? 'Changes apply immediately' : state.isDirty(state.tab) ? 'Unsaved · Save applies' : 'No pending changes';
+        const status = options.isSaving(state.tab) ? 'Saving…' : options.reloadPending?.() ? '↻ Reload needed · Ctrl+R' : state.tab !== 'general' ? 'Changes apply immediately' : state.isDirty(state.tab) ? 'Unsaved · Save applies' : 'No pending changes';
         if (layout.framed) {
           if (total + visibleWidth(status) + 4 <= innerWidth) put(layout.width - layout.inset - visibleWidth(status), y, theme.fg('accent', status));
           const keys = editor ? `${editor.field.title} · ${editor.field.keys}` : '↑↓ select · Enter edit/open · Tab/←→ categories · Ctrl+↑↓ sections · / search · Esc close';
-          put(layout.inset, layout.height - 2, theme.fg('muted', keys), innerWidth);
+          put(layout.inset, layout.height - 2, theme.fg('muted', options.reloadPending?.() && !editor ? `${keys} · Ctrl+R reload` : keys), innerWidth);
           const notice = options.getNotice?.(); if (notice) put(layout.inset, layout.footerY, notice, innerWidth);
         } else if (layout.footerRows === 2) put(0, layout.footerY, options.getNotice?.() || theme.fg('muted', editor ? editor.field.keys : `${labels[state.tab]} · ${status} · Tab categories / search ↑↓ rows`), layout.width);
       }

@@ -32,7 +32,7 @@ dialog is open.
 | Tools | built in | One toggle per tool, for this session only; permission policy points to the Automode tab. |
 | MCP | built in | With pi-mcp-adapter loaded, its live status (state and tool count per server, from its `pi-mcp-adapter/status/v1` event). Before that, servers from the files it loads, in its precedence order: its `imports` (Claude Code, Cursor, OpenCode, VS Code, Windsurf), `~/.config/mcp/mcp.json`, `~/.agents/mcp.json`, `~/.agents/mcp/mcp.json`, `~/.pi/agent/mcp.json`, `~/.pi/agent/mcp-adapter.json`, then the project's `.mcp.json`, `.pi/mcp.json` and `.pi/mcp-adapter.json`; `disabled: true` and Pi's `enabled: false` both count as disabled. With pi-mcp-adapter loaded, a server row prepares `/mcp-adapter enable\|disable <name>`; `/mcp` adds, signs in or removes. |
 | Jobs | built in | Background jobs from pi-background-tasks: refresh, stop one, stop all (both ask first). |
-| Sessions | built in, when `@moyai/pi-session-hoarder` is installed | Session backups: turn them on or off, how often a copy is saved, location, size on disk, and **Prune old copies**, which deletes superseded copies no session record or upload receipt points to (never anything from the last hour). Writes hoarder's own `session-hoarder.json`; changes apply after `/reload`. |
+| Sessions | built in, when `@moyai/pi-session-hoarder` is installed | Session backups: turn them on or off, how often a copy is saved, location, size on disk, and **Prune old copies**, which deletes superseded copies no session record or upload receipt points to (never anything from the last hour). Writes hoarder's own `session-hoarder.json`; on/off and the interval apply after `/reload` (`↻`, Ctrl+R in the hub). |
 | Appearance, Ask, Search, Automode, Helpers | other packages | Shown only when that package (ui, ask, search, automode, pringled) registered its owner this session. |
 
 ### Rows and what Enter does
@@ -62,6 +62,12 @@ line describes the open editor. An unavailable row says why on Enter.
   the footer), shows `✓ <setting>: <value>` (or `✗` and the reason), and offers Undo for the
   last change on that tab. A change that relaxes a protection (automode off, Allow all, a
   classifier, a lower threshold) asks the owner's confirmation first, Undo included.
+- A few rows only take effect after Pi reloads, because their value is read once when the
+  extension loads or the session starts: Ask's legacy tool and Sessions' on/off and save
+  interval. They carry `↻` after the label. Once one changes, the footer says
+  `↻ Reload needed · Ctrl+R` and a **Reload now** button appears; either closes the hub and
+  reloads Pi (the same as `/reload`). Rows that apply to new sessions or the next startup
+  (default model, Ctrl+P models, General) say so in their help instead.
 
 Keys: `tab`/`shift+tab` or `←`/`→` switch tabs, `↑`/`↓` move, `enter`/`space` change or open a
 row, `/` searches, `ctrl+↑`/`ctrl+↓` jump between groups, `esc` closes (or closes the open
@@ -95,7 +101,7 @@ pi.on("session_start", (_event, ctx) => {
 
 The row contract (`SettingsRow` in `@anorebel/pi-ano-shared`) is additive: rows written for the
 older `toggle | choice | handoff | readonly` kinds work unchanged. Model rows need no choices; the
-hub lists the host's available models (`provider/id` values). The picker and inputs are exported
+hub lists the host's available models (`provider/id` values). Set `reload: true` on a row whose change applies only after `/reload`; the hub marks it `↻` and offers Ctrl+R. The picker and inputs are exported
 from `@anorebel/pi-ano-settings/editors` (`createPicker`, `createInputEditor`, `modelChoices`).
 
 - [`ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#readme),

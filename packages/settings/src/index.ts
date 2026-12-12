@@ -95,7 +95,7 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
       // Metadata appends advance the leaf too; only actual tree/session lifecycle events retire preferences.
       const current = (): boolean => generation === token && ctx.sessionManager.getSessionId() === sessionId;
       const id = `settings-hub:${crypto.randomUUID()}`;
-      let closed = false, leased = false, done: (() => void) | undefined, handoff: string | undefined;
+      let closed = false, leased = false, done: (() => void) | undefined, handoff: string | undefined, reloadAfter = false;
       let settle!: () => void; const settlement = new Promise<void>(resolve => { settle = resolve; });
       const saving = new Set<HubTab>();
       const complete = (command?: string): void => {
@@ -112,7 +112,7 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
         const tabs = availableHubTabs(registry, sessionId);
         // Only General is drafted here; every owner tab applies its rows through the owner's set().
         const state = createHubState({ general: general.read().values }, { general: general.read().defaults }, tabs);
-        let confirmation: SelectList | undefined, confirmationRows = 2, notice = '', requestRender = (): void => {};
+        let confirmation: SelectList | undefined, confirmationRows = 2, notice = '', requestRender = (): void => {}, reloadPending = false;
         // The open question: the discard prompt or an owner's confirmation before a change that relaxes a protection.
         let question: { title: string; message: string; items: SelectItem[]; preselect: number; onSelect(value: string): void } | undefined;
         const live = (): boolean => !closed && active === run && current();
@@ -156,7 +156,8 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
               if (!live()) return;
               if (undo) undoable.delete(tab);
               else if (row.kind !== 'action' && row.kind !== 'secret') undoable.set(tab, { owner, row, previous: row.value });
-              notice = `✓ ${typeof message === 'string' && message ? message : `${row.label}: ${describeValue(row, value)}`}${undo ? ' (undone)' : ''}`;
+              if (row.reload) reloadPending = true;
+              notice = `✓ ${typeof message === 'string' && message ? (row.reload ? message.replace(/\s*[·;]\s*applies after \/reload/i, '') : message) : `${row.label}: ${describeValue(row, value)}`}${undo ? ' (undone)' : ''}${row.reload ? ' · ↻ Ctrl+R reloads now' : ''}`;
               requestRender();
             }).catch((error: unknown) => { if (live()) { notice = `✗ ${row.label}: ${safeError(error)}`; requestRender(); } });
           };
@@ -170,6 +171,10 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
           if (!live()) { complete(); return; }
           try {
             if (action === 'close') { close(); return; }
+            if (action === 'reload') {
+              if (state.dirtyTabs().length) { notice = 'Save or undo the General changes before reloading.'; requestRender(); return; }
+              reloadAfter = true; close(); return;
+            }
             if (action === 'handoff') {
               const allowed = command && resolveHubHandoff(command, pi.getCommands());
               if (!allowed) throw new Error('Command owner is no longer available');
@@ -221,6 +226,7 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
               try { return modelChoices(ctx.modelRegistry.getAvailable()); } catch { return []; }
             },
             canUndo: tab => undoable.has(tab),
+            reloadPending: () => reloadPending,
             onChange(row, value) {
               if (!live() || saving.has(state.tab)) return;
               try {
@@ -272,6 +278,14 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
         await Promise.race([hostPromise, settlement]);
       } catch (error) { if (current() && !closed) ctx.ui.notify(safeError(error), 'error'); }
       finally { complete(handoff); }
+      // Ctrl+R / Reload now: the hub is closed first, then Pi reloads (the same as /reload).
+      if (reloadAfter && current() && !active) {
+        const reload = (ctx as { reload?: () => Promise<void> }).reload;
+        if (typeof reload === 'function') { try { await reload.call(ctx); } catch (error) { ctx.ui.notify(`Reload failed: ${safeError(error)}`, 'error'); } }
+        else if (ctx.ui.getEditorText() === '') ctx.ui.setEditorText('/reload');
+        else ctx.ui.notify('Run /reload to apply the ↻ changes.', 'info');
+        return;
+      }
       if (handoff && current() && !active) {
         if (!resolveHubHandoff(handoff, pi.getCommands())) ctx.ui.notify('Command owner unavailable; no command prepared.', 'info');
         else if (leases.size || blocked(sessionId) || !ctx.isIdle() || ctx.hasPendingMessages()) ctx.ui.notify(`No command prepared. Run ${handoff} when ready.`, 'info');
