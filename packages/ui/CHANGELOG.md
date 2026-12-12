@@ -1,5 +1,12 @@
 # @anorebel/pi-ano-ui
 
+## 0.6.2
+
+### Patch Changes
+
+- 5bd4092: Widget mode (`pane: "widget"`) no longer cuts panels off: when they are taller than the widget's third of the screen, the mouse wheel scrolls them and the last row says how much is hidden ("↓ 11 more · wheel to scroll"). Clicks still land on the panel row under the pointer after scrolling.
+- @anorebel/pi-ano-shared@0.6.2
+
 ## 0.6.1
 
 ### Patch Changes

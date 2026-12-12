@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano-diff-review",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Git diff review overlay for Pi Coding Agent",
   "license": "MIT",
   "author": "Ano Rebel",
