@@ -83,7 +83,10 @@ Built in, as Markdown in [`agents/`](agents/):
 | `designer` | inspect (edit when the task asks) | UI/UX critique, audits and polish |
 
 Some built-ins prefer skills you may have installed for Pi; each is loaded into the child when this
-session has a skill by that name (its frontmatter `name`) and skipped silently when not. The child
+session has a skill by that name (its frontmatter `name`) and skipped silently when not. A skill you
+excluded from your own sessions with Pi's `skills` setting (`-path` or `!pattern`) still counts when
+it is installed in `~/.agents/skills` or the agent dir's `skills` folder, so you can keep, say, the
+design skills out of every request while `designer` still gets them. The child
 gets the skill listing (name, description, location) and reads a body only when it uses it.
 
 | Agent | Preferred skills | Listing per child |

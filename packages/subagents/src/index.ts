@@ -1,7 +1,7 @@
 // Adapted from pi-subagents (MIT, GaganSD): https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-subagents
 import path from "node:path";
 import os from "node:os";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type { JsonValue } from "@earendil-works/pi-ai";
@@ -95,12 +95,40 @@ export function searchPath(pi: ExtensionAPI): string | undefined {
   } catch { return undefined; }
 }
 /** Skills this session loaded, by name, for agents that list skills. */
-export function skillPaths(pi: ExtensionAPI): Map<string, string> {
+export function skillPaths(pi: ExtensionAPI, roots: readonly string[] = defaultSkillRoots()): Map<string, string> {
   const skills = new Map<string, string>();
   try {
     for (const command of pi.getCommands()) if (command.source === "skill" && command.sourceInfo?.path) skills.set(command.name.replace(/^skill:/, ""), command.sourceInfo.path);
   } catch { /* not bound */ }
+  // Skills excluded from this session (Pi's `skills` setting) are still offered to agents that name them,
+  // so a session can keep them out of its own context while e.g. designer still gets its design skills.
+  for (const [name, file] of installedSkills(roots)) if (!skills.has(name)) skills.set(name, file);
   return skills;
+}
+
+/** Pi's global skill folders: the agent dir's skills and the Agent Skills location. */
+function defaultSkillRoots(): string[] {
+  let agentDir: string | undefined;
+  try { agentDir = getAgentDir(); } catch { /* host without an agent dir */ }
+  return [...(agentDir ? [path.join(agentDir, "skills")] : []), path.join(os.homedir(), ".agents", "skills")];
+}
+
+/** name → SKILL.md for each `<root>/<dir>/SKILL.md` whose frontmatter has a name; first root wins. */
+export function installedSkills(roots: readonly string[]): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const root of roots) {
+    let entries: string[];
+    try { entries = readdirSync(root); } catch { continue; }
+    for (const entry of entries.sort()) {
+      const file = path.join(root, entry, "SKILL.md");
+      let head: string;
+      try { head = readFileSync(file, "utf8").slice(0, 4096); } catch { continue; }
+      const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(head)?.[1] ?? "";
+      const name = /^name:\s*["']?([a-z0-9][a-z0-9-]*)["']?\s*$/m.exec(front)?.[1];
+      if (name && !found.has(name)) found.set(name, file);
+    }
+  }
+  return found;
 }
 
 export function childExtensions(pi: ExtensionAPI, sessionId: string): string[] {
