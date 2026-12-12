@@ -1,5 +1,14 @@
 # @anorebel/pi-ano-ask
 
+## 0.10.0
+
+### Patch Changes
+
+- Updated dependencies [1fc2d17]
+  - @anorebel/pi-ano-ui@0.10.0
+  - @anorebel/pi-ano-settings@0.10.0
+  - @anorebel/pi-ano-shared@0.10.0
+
 ## 0.9.0
 
 ### Patch Changes
