@@ -141,6 +141,12 @@ Palettes: `system` (follows the Pi theme), any `ano-*` theme above, or the sideb
 and swap Mocha/Latte with the appearance). Palettes color pi-ano's own surfaces, including the diff
 cards (their syntax colors use the matching Shiki theme; `system` uses GitHub dark or light).
 
+`system` is the one to pick if you want the sidebar to look like Pi on Pi's own `system` theme:
+Pi builds that theme from the colors your terminal reports and rebuilds it when the terminal turns
+light or dark, and the sidebar and diff cards paint with Pi's theme, so all three follow the terminal
+together (Pi-Bolt too). On an older Pi whose theme doesn't report concrete colors, diff cards
+fall back to the Latte/Tokyo Night tints for the reported appearance.
+
 Pi 1.8 and Pi-Bolt 1.4 (Pi 1.7 API) both have every API used here. Each one is checked before
 use: without `getTheme` there is no live preview, without `setTheme` the theme stays as it is,
 without terminal light/dark reports Pi's pair still switches on the next start. Nothing is added

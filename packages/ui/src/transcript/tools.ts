@@ -18,7 +18,7 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Text, type Component } from "@earendil-works/pi-tui";
-import { DIFF_MAX_BYTES, diffAppearance, diffText } from "./diff-config.js";
+import { DIFF_MAX_BYTES, diffAppearance, diffText, type HostTheme } from "./diff-config.js";
 import { DiffHighlighter } from "./diff-highlight.js";
 import { DiffView } from "./diff-view.js";
 import {
@@ -201,11 +201,12 @@ function diffCard(
   kind: "edit" | "write",
   expanded: boolean,
   palette: string,
-  hostTheme: string | undefined,
+  hostTheme: HostTheme | undefined,
   highlighter: DiffHighlighter,
   invalidate: () => void,
 ): DiffView {
-  const themeName = `${palette}/${hostTheme ?? ""}`;
+  // The appearance is in the key: Pi's `system` theme keeps its name when the terminal flips light/dark.
+  const themeName = `${palette}/${hostTheme?.name ?? ""}/${hostTheme?.appearance ?? ""}`;
   // Reuse the cached card: a scroll or unrelated repaint must not re-parse or re-highlight.
   if (previous instanceof DiffView && previous.patch === patch && previous.path === path && previous.expanded === expanded && previous.themeName === themeName) return previous;
   return new DiffView(patch, path, kind, expanded, diffAppearance(palette, hostTheme), highlighter, invalidate, themeName);
@@ -225,7 +226,7 @@ export function diffRenderers(
       if (options.isPartial) return new Text(theme.fg("muted", "Editing…"), 0, 0);
       const patch = result.details?.patch;
       if (!context.isError && typeof patch === "string") {
-        return diffCard(context.lastComponent, patch, context.args?.path ?? "", "edit", options.expanded, palette(), (theme as { name?: string }).name, highlighter, context.invalidate);
+        return diffCard(context.lastComponent, patch, context.args?.path ?? "", "edit", options.expanded, palette(), theme as HostTheme, highlighter, context.invalidate);
       }
       const text = result.content.filter((item) => item.type === "text").map((item) => item.text).join("\n");
       const fallback = !context.isError && result.details?.diff ? result.details.diff : text;
@@ -246,7 +247,7 @@ export function diffRenderers(
       }
       const preview = state.preview;
       if (!context.isError && typeof preview?.patch === "string") {
-        return diffCard(context.lastComponent, preview.patch, context.args?.path ?? "", "write", options.expanded, palette(), (theme as { name?: string }).name, highlighter, context.invalidate);
+        return diffCard(context.lastComponent, preview.patch, context.args?.path ?? "", "write", options.expanded, palette(), theme as HostTheme, highlighter, context.invalidate);
       }
       let text = result.content.filter((item) => item.type === "text").map((item) => item.text).join("\n");
       if (!context.isError && preview?.note) text += `\n${preview.note}`;
