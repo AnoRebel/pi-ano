@@ -1,5 +1,12 @@
 # @anorebel/pi-ano-ui
 
+## 0.10.1
+
+### Patch Changes
+
+- 98605cd: With the `system` palette, diff cards take Pi's own theme colors (on Pi's `system` theme, the terminal's colors) and follow the terminal's light/dark, instead of guessing from the theme name.
+- @anorebel/pi-ano-shared@0.10.1
+
 ## 0.10.0
 
 ### Minor Changes
