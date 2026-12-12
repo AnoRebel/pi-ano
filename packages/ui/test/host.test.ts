@@ -91,3 +91,21 @@ test("the widget fallback renders at the real width with a height from terminal 
   expect(small.length).toBeGreaterThanOrEqual(3);
   host.dispose();
 });
+
+test("a widget taller than its third of the screen scrolls with the wheel and says what is hidden", () => {
+  const fake = fakeUi();
+  const lines = Array.from({ length: 20 }, (_, i) => `row ${i}`);
+  const seen: number[] = [];
+  startUiHost({ ui: fake.ui }, { side: "right", width: 20, sidebar: () => [...lines], mouse: (event) => (seen.push(event.y), false) });
+  const widget = (fake.widgets[0] as any)({ terminal: { columns: 80, rows: 24 } }, {});
+  expect(widget.render(80)).toEqual(["row 0", "row 1", "row 2", "row 3", "row 4", "row 5", "row 6", "↓ 13 more · wheel to scroll"]);
+  expect(widget.handleMouse({ type: "wheel", wheelDelta: 1, x: 0, y: 0 })).toEqual({ handled: true, render: true });
+  expect(widget.render(80)[0]).toBe("row 3");
+  // clicks map to panel rows below the scrolled-off ones
+  widget.handleMouse({ type: "press", button: "left", x: 0, y: 1 });
+  expect(seen.at(-1)).toBe(4);
+  for (let i = 0; i < 10; i++) widget.handleMouse({ type: "wheel", wheelDelta: 1, x: 0, y: 0 });
+  expect(widget.render(80)).toEqual(["row 13", "row 14", "row 15", "row 16", "row 17", "row 18", "row 19", "↑ 13 above · wheel to scroll"]);
+  widget.handleMouse({ type: "wheel", wheelDelta: -1, x: 0, y: 0 });
+  expect(widget.render(80)[0]).toBe("row 10");
+});
