@@ -276,12 +276,12 @@ test("the sidebar takes clicks, the focus shortcut and /ui focus, and shows the 
     };
   };
   ui(pi);
-  expect(shortcuts.has("ctrl+alt+p")).toBe(true);
+  expect(shortcuts.has("ctrl+alt+f")).toBe(true);
   registerPanel(pi, "session-1", { id: "todos", title: "TODOS", summary: "1 open", render: () => ["○ write tests"] });
   await handler("session_start")({}, ctx);
   const widget = () => (widgets[0] as any)({ terminal: { columns: 120, rows: 300 } }, {});
   const lines = (): string[] => widget().render(120).map((line: string) => stripVTControlCharacters(line));
-  expect(lines().join("\n")).toContain("└─ ctrl+alt+p ─");
+  expect(lines().join("\n")).toContain("└─ ctrl+alt+f ─");
 
   // click the TODOS header: it collapses, and /ui panel still agrees
   const row = lines().findIndex((line) => line.includes("TODOS"));
@@ -291,7 +291,7 @@ test("the sidebar takes clicks, the focus shortcut and /ui focus, and shows the 
   await command("ui").handler("panel todos", ctx);
   expect(lines().join("\n")).toContain("○ write tests");
 
-  shortcuts.get("ctrl+alt+p").handler(ctx);
+  shortcuts.get("ctrl+alt+f").handler(ctx);
   expect(listener).toBeDefined();
   expect(lines()[0]).toStartWith("┌▸ACTIVITY");
   expect(lines().join("\n")).toContain("↑↓ Enter i Esc");
@@ -300,6 +300,6 @@ test("the sidebar takes clicks, the focus shortcut and /ui focus, and shows the 
   expect(lines()[0]).toStartWith("┌ ACTIVITY");
 
   await command("ui").handler("", ctx);
-  expect(notices.at(-1)).toContain("ctrl+alt+p");
+  expect(notices.at(-1)).toContain("ctrl+alt+f");
   await handler("session_shutdown")({}, ctx);
 });

@@ -303,3 +303,32 @@ test("fullscreen: the split follows terminal resizes", () => {
   expect(tui.layoutRoot.render(150)[0]).toContain("root-120");
   lease.dispose();
 });
+
+test("fullscreen split stacks use the host's Container mouse handler, so Pi hit-tests by column", () => {
+  // Pi skips layout containers whose handleMouse is its own Container's; our stacks come from another pi-tui copy.
+  const hostMouse = function hostContainerMouse() { return { handled: true }; };
+  let layoutRoot: any = { layoutType: "hstack", handleMouse: hostMouse, render: (width: number) => [`root-${width}`] };
+  const tui: any = {
+    mode: "fullscreen",
+    terminal: { columns: 100, rows: 20 },
+    requestRender() {},
+    render: (width: number) => [`tui-${width}`],
+    get layoutRoot() {
+      return layoutRoot;
+    },
+    setLayoutRoot(next: any) {
+      layoutRoot = next;
+    },
+  };
+  const ui = {
+    custom(f: any, o: any) {
+      return new Promise((resolve) => {
+        f(tui, {}, {}, resolve);
+        o.onHandle?.({ isFocused: () => false, unfocus() {} });
+      });
+    },
+  };
+  const lease = mountColumnLease({ ui: ui as any, side: "right", percent: 25, sidebar: () => [] });
+  expect(tui.layoutRoot.handleMouse).toBe(hostMouse);
+  lease.dispose();
+});

@@ -1,5 +1,9 @@
 import { getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { Editor, SelectList, stripTerminalSequences, truncateToWidth, wrapTextWithAnsi, type Component, type Focusable, type SelectItem } from '@earendil-works/pi-tui';
+
+/** The host's editor: `instanceof Editor` fails when this package resolves its own pi-tui copy. */
+const isEditorLike = (focus: unknown): boolean =>
+  focus instanceof Editor || (!!focus && typeof (focus as { getText?: unknown }).getText === 'function' && typeof (focus as { setText?: unknown }).setText === 'function');
 import { getDisplaySettingsViewportHeight } from './layout.js';
 import { mountDialog } from '@anorebel/pi-ano-ui';
 import { dialogPlacement, type SettingsOwner } from '@anorebel/pi-ano-shared';
@@ -195,7 +199,7 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
           done = () => hostDone();
           const focus = 'getFocusedComponent' in tui && typeof tui.getFocusedComponent === 'function' ? tui.getFocusedComponent() : null;
           const ownColumn = (tui as unknown as Record<string, unknown>).__piAnoColumnLease === true;
-          if (!live() || blocked(sessionId) || leases.size || (tui.hasOverlay() && !ownColumn && !(focus instanceof Editor))) {
+          if (!live() || blocked(sessionId) || leases.size || (tui.hasOverlay() && !ownColumn && !isEditorLike(focus))) {
             ctx.ui.notify('Another owned modal is active; close it before opening settings.', 'info'); complete(); return inert;
           }
           leased = true; pi.events.emit('local-permissions:ui-lease', { id, active: true });

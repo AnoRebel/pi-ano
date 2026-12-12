@@ -96,11 +96,23 @@ export function mountColumnLease(options: ColumnLeaseOptions): ColumnLease {
               : baseShow(component, overlayOptions);
         }
 
+        // Pi's fullscreen hit test skips layout containers whose handleMouse is its own Container's and
+        // asks the boxes under the pointer instead. Our stacks come from this package's pi-tui copy, whose
+        // Container handler is a different function in a local or bundled install, so Pi would call it:
+        // it routes by row only, sending transcript clicks, presses and the wheel to the sidebar row
+        // (no text selection, a full transcript layout per wheel step). Use the host's handler.
+        const hostMouse = (originalRoot as { handleMouse?: unknown }).handleMouse;
+        const adopt = <T extends Component>(stack: T): T => {
+          (stack as { handleMouse?: unknown }).handleMouse = typeof hostMouse === "function" && (originalRoot as { layoutType?: string }).layoutType
+            ? hostMouse
+            : undefined;
+          return stack;
+        };
         const beside = (component: Component) => {
           const main = { component, basis: 0, grow: 1, shrink: 1, minSize: 20 };
           // no maxSize: the percent (15–40) bounds the column, so a drag or `wide` can pass 40 columns
           const side = { component: panel, basis: reservedColumns(), grow: 0, shrink: 1, minSize: 15 };
-          const stack = new HStack(options.side === "right" ? [main, side] : [side, main]);
+          const stack = adopt(new HStack(options.side === "right" ? [main, side] : [side, main]));
           // Stack copies `basis` once; make the sidebar's entry read it live so the split follows resizes.
           const entry = (stack as unknown as { entries: { component: Component }[] }).entries.find((item) => item.component === panel);
           if (entry) Object.defineProperty(entry, "basis", { get: reservedColumns, enumerable: true });
@@ -120,26 +132,26 @@ export function mountColumnLease(options: ColumnLeaseOptions): ColumnLease {
         if (vstack(originalRoot as Node) && transcript && vstack(dock) && editorAt >= 0) {
           const slot = dockParts[editorAt]!;
           const dialog = () => !holdsEditor(slot);
-          const upper = new VStack([
+          const upper = adopt(new VStack([
             { component: transcript, basis: 0, grow: 1, shrink: 1, minSize: 1 },
             { component: conditionalSlot(slot, dialog), basis: "auto", grow: 0, shrink: 0, minSize: 0 },
-          ]);
-          const lowerDock = new VStack(
+          ]));
+          const lowerDock = adopt(new VStack(
             dockParts.map((component) =>
               component === slot
                 ? { component: conditionalSlot(slot, () => !dialog()), shrink: 0, minSize: 0 }
                 : { component, shrink: 1, minSize: 0 },
             ),
-          );
-          root = new VStack([
+          ));
+          root = adopt(new VStack([
             { component: beside(upper), basis: 0, grow: 1, shrink: 1, minSize: 1 },
             { component: lowerDock, basis: "auto", grow: 0, shrink: 1, minSize: 1 },
-          ]);
+          ]));
         } else if (vstack(originalRoot as Node) && transcript && dock) {
-          root = new VStack([
+          root = adopt(new VStack([
             { component: beside(transcript), basis: 0, grow: 1, shrink: 1, minSize: 1 },
             { component: dock, basis: "auto", grow: 0, shrink: 1, minSize: 1 },
-          ]);
+          ]));
         } else {
           root = beside(originalRoot);
         }

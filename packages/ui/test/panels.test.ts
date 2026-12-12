@@ -108,8 +108,8 @@ test("the cursor walks headers and expanded lines, marks them and keeps its line
 
 test("a footer hint sits in the last bottom border when it fits", () => {
   const stack = createPanelStack({ panels: ["context"] });
-  const lines = stack.render({ context: { summary: "ctx" } }, 30, "ctrl+alt+p");
-  expect(lines.at(-1)).toBe(`└─ ctrl+alt+p ${"─".repeat(15)}┘`);
+  const lines = stack.render({ context: { summary: "ctx" } }, 30, "ctrl+alt+f");
+  expect(lines.at(-1)).toBe(`└─ ctrl+alt+f ${"─".repeat(15)}┘`);
   expect(visibleWidth(lines.at(-1)!)).toBe(30);
-  expect(stack.render({ context: { summary: "ctx" } }, 12, "ctrl+alt+p").at(-1)).toBe(`└${"─".repeat(10)}┘`);
+  expect(stack.render({ context: { summary: "ctx" } }, 12, "ctrl+alt+f").at(-1)).toBe(`└${"─".repeat(10)}┘`);
 });

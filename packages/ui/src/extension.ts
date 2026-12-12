@@ -523,6 +523,11 @@ export default function ui(pi: ExtensionAPI): void {
     if (typeof streamed?.type === "string") {
       if (streamed.type.startsWith("thinking_")) activity?.onThinking();
       else if (streamed.type.startsWith("text_")) activity?.onReply();
+      else if (streamed.type.startsWith("toolcall_")) {
+        const index = (streamed as { contentIndex?: unknown }).contentIndex;
+        const block = typeof index === "number" ? (event.message as { content?: { name?: unknown }[] }).content?.[index] : undefined;
+        activity?.onToolCall(typeof block?.name === "string" && block.name ? block.name : undefined);
+      }
     }
     tokenRate.observePartial(estimateAssistantTokens(event.message as Parameters<typeof estimateAssistantTokens>[0]));
     refreshStatus?.();

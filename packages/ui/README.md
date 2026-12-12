@@ -24,7 +24,7 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Command | `/ui` | Prints the current settings. `/ui side left\|right`, `/ui width 15-40`, `/ui mode auto\|full\|focused\|wide`, `/ui palette <name>`, `/ui theme <name>`, `/ui appearance auto\|light\|dark`, `/ui pane widget\|column` change and save them. `/ui theme` opens the [theme browser](#themes). `/ui panel <name>` expands or collapses one sidebar panel for the session; TODOS, SUBAGENTS, FILES and DIAGNOSTICS start expanded. |
 | Sidebar | `pane: "column"` (default) | Split column on the configured side, `width`% of the terminal (`wide` mode uses 40%). |
 | Sidebar | `pane: "widget"` | The same panels stacked above the composer. |
-| Shortcut | `ctrl+alt+p` (or `/ui focus`) | Focuses the sidebar; see [Using the sidebar](#using-the-sidebar). |
+| Shortcut | `ctrl+alt+f` (or `/ui focus`) | Focuses the sidebar; see [Using the sidebar](#using-the-sidebar). |
 | Status | `pi-ano` key and `pi-ano-status` widget | Activity line (running tools, agent state, tokens/sec while a reply streams, the running MCP server and tool), with `[Git diff]` (when diff-review is loaded; click opens it) and `/settings-hub · /ui` on the right. |
 | Tool cards | `read`, `edit`, `write` | Edits and writes show a syntax-highlighted diff (split view from 100 columns, unified below); consecutive reads collapse into one `read N files` card that expands to the list. |
 | Thinking fold | folded thinking runs | A thinking run you fold (Ctrl+T, or a click on it) reads `Thought for 12s` (the time that run took) instead of Pi's `Thinking...`, and `Thinking…` while it streams; Pi's working row reads `Thinking · 12s`. Runs from a restored session read `Thought`. |
@@ -83,11 +83,11 @@ show up to six rows, with `… shown/total` when there are more.
   to `ui.json` as `width` (15–40%, never leaving the transcript under 32 columns). A drag is a manual
   width, so it also switches `wide` mode (or `auto` while it picks `wide`) to `full` and the `slate`
   preset to `quiet`, since those ignore `width`; the notice after the drag says so.
-- **Keyboard**: `ctrl+alt+p` or `/ui focus` focuses the sidebar (the header gets `▸`, a line gets `›`,
+- **Keyboard**: `ctrl+alt+f` or `/ui focus` focuses the sidebar (the header gets `▸`, a line gets `›`,
   and the last border shows `↑↓ Enter i Esc`). ↑↓ move through headers and the lines of expanded
   panels, PgUp/PgDn move by five, and the panel scrolls to follow. Enter or Space toggles a header or
   opens a line; `i` or → opens the inspector (on a header it shows the whole panel); ← collapses the
-  panel. Esc, `ctrl+alt+p` again, or any other key gives the keys back to the editor (that key is typed).
+  panel. Esc, `ctrl+alt+f` again, or any other key gives the keys back to the editor (that key is typed).
 - **Inspector**: a centered read-only view with the item's full text, not cut to the sidebar width.
   ↑↓, PgUp/PgDn and the wheel scroll; Esc, Enter or `q` closes it.
 

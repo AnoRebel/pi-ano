@@ -3,7 +3,7 @@ import { openInspector } from "./inspector.js";
 import { PANEL_TITLES, type PanelData, type PanelId, type PanelSpot, type PanelStack } from "./stack.js";
 
 /** Focuses the sidebar. Free in Pi's defaults and in pi-ano (shift+tab automode, alt+s stash, ctrl+alt+s fleet). */
-export const SIDEBAR_FOCUS_KEY = "ctrl+alt+p";
+export const SIDEBAR_FOCUS_KEY = "ctrl+alt+f";
 export const FOCUSED_HINT = "↑↓ Enter i Esc";
 
 type InputResult = { consume?: boolean; data?: string } | undefined;

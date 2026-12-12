@@ -50,3 +50,19 @@ test("the permission badge reads the policy without changing it", () => {
   expect(permissionBadge(undefined)).toBe("");
   expect(permissionBadge("something else")).toBe("guard: Unknown");
 });
+
+test("a streamed tool call names the tool, then tools running win", () => {
+  const activity = createActivity();
+  activity.onAgentStart();
+  activity.onToolCall("codemode");
+  expect(renderActivity(activity.snapshot(), 80)).toBe("Calling codemode");
+  activity.onToolCall();
+  expect(renderActivity(activity.snapshot(), 80)).toBe("Calling codemode");
+  activity.onToolStart("1");
+  expect(renderActivity(activity.snapshot(), 80)).toBe("Running tools · 1 tool");
+  activity.onToolEnd("1");
+  activity.onThinking();
+  expect(renderActivity(activity.snapshot(), 80)).toBe("Thinking");
+  activity.onToolCall();
+  expect(renderActivity(activity.snapshot(), 80)).toBe("Calling a tool");
+});
