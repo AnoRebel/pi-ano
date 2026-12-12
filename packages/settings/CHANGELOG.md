@@ -1,5 +1,19 @@
 # @anorebel/pi-ano-settings
 
+## 0.7.0
+
+### Minor Changes
+
+- 7686867: Settings hub: rows whose change only applies after a reload are marked ↻. After changing one, the footer says "↻ Reload needed · Ctrl+R" and a Reload now button appears; Ctrl+R closes the hub and reloads Pi (the same as /reload).
+- 9897100: Settings hub: a Sessions tab when session hoarder is installed — turn backups on or off, choose how often a copy is saved, see location and size on disk, and prune superseded copies nothing points to.
+
+### Patch Changes
+
+- Updated dependencies [7686867]
+- Updated dependencies [9897100]
+  - @anorebel/pi-ano-shared@0.7.0
+  - @anorebel/pi-ano-ui@0.7.0
+
 ## 0.6.2
 
 ### Patch Changes

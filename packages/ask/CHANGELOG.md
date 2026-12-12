@@ -1,5 +1,16 @@
 # @anorebel/pi-ano-ask
 
+## 0.7.0
+
+### Patch Changes
+
+- 7686867: Settings hub: rows whose change only applies after a reload are marked ↻. After changing one, the footer says "↻ Reload needed · Ctrl+R" and a Reload now button appears; Ctrl+R closes the hub and reloads Pi (the same as /reload).
+- Updated dependencies [7686867]
+- Updated dependencies [9897100]
+  - @anorebel/pi-ano-settings@0.7.0
+  - @anorebel/pi-ano-shared@0.7.0
+  - @anorebel/pi-ano-ui@0.7.0
+
 ## 0.6.2
 
 ### Patch Changes

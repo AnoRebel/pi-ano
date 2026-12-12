@@ -15,7 +15,7 @@
     },
     "packages/ask": {
       "name": "@anorebel/pi-ano-ask",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "dependencies": {
         "@anorebel/pi-ano-settings": "workspace:*",
         "@anorebel/pi-ano-shared": "workspace:*",
@@ -29,7 +29,7 @@
     },
     "packages/automode": {
       "name": "@anorebel/pi-ano-automode",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "bin": {
         "pi-ano-automode": "./dist/bin.js",
       },
@@ -47,7 +47,7 @@
     },
     "packages/clipboard": {
       "name": "@anorebel/pi-ano-clipboard",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "peerDependencies": {
         "@earendil-works/pi-coding-agent": "*",
         "@earendil-works/pi-tui": "*",
@@ -55,7 +55,7 @@
     },
     "packages/diff-review": {
       "name": "@anorebel/pi-ano-diff-review",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "dependencies": {
         "@anorebel/pi-ano-shared": "workspace:*",
       },
@@ -66,7 +66,7 @@
     },
     "packages/misc": {
       "name": "@anorebel/pi-ano-misc",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "dependencies": {
         "@anorebel/pi-ano-shared": "workspace:*",
       },
@@ -76,7 +76,7 @@
     },
     "packages/panels": {
       "name": "@anorebel/pi-ano-panels",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "dependencies": {
         "@anorebel/pi-ano-shared": "workspace:*",
         "@anorebel/pi-ano-ui": "workspace:*",
@@ -87,7 +87,7 @@
     },
     "packages/pi-ano": {
       "name": "@anorebel/pi-ano",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "bin": {
         "pi-ano": "./dist/cli.js",
       },
@@ -102,7 +102,7 @@
     },
     "packages/pringled": {
       "name": "@anorebel/pi-ano-pringled",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "dependencies": {
         "@anorebel/pi-ano-settings": "workspace:*",
         "pi-feedback": "^0.1.0",
@@ -115,7 +115,7 @@
     },
     "packages/prompt-stash": {
       "name": "@anorebel/pi-ano-prompt-stash",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "dependencies": {
         "@anorebel/pi-ano-shared": "workspace:*",
       },
@@ -126,7 +126,7 @@
     },
     "packages/search": {
       "name": "@anorebel/pi-ano-search",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "dependencies": {
         "@anorebel/pi-ano-settings": "workspace:*",
         "@anorebel/pi-ano-shared": "workspace:*",
@@ -139,7 +139,7 @@
     },
     "packages/settings": {
       "name": "@anorebel/pi-ano-settings",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "dependencies": {
         "@anorebel/pi-ano-shared": "workspace:*",
         "@anorebel/pi-ano-ui": "workspace:*",
@@ -151,14 +151,14 @@
     },
     "packages/shared": {
       "name": "@anorebel/pi-ano-shared",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "peerDependencies": {
         "@earendil-works/pi-tui": "*",
       },
     },
     "packages/subagents": {
       "name": "@anorebel/pi-ano-subagents",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "dependencies": {
         "@anorebel/pi-ano-shared": "workspace:*",
       },
@@ -171,7 +171,7 @@
     },
     "packages/ui": {
       "name": "@anorebel/pi-ano-ui",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "dependencies": {
         "@anorebel/pi-ano-shared": "workspace:*",
         "diff": "^9.0.0",

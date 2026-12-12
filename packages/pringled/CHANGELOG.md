@@ -1,5 +1,17 @@
 # @anorebel/pi-ano-pringled
 
+## 0.7.0
+
+### Minor Changes
+
+- e943422: Helpers: `Tab` or `→` takes the `/next` suggestion into an empty composer (typing hides it, `Esc` dismisses it), and `"headsUp": { "send": true }` in Pi's settings hands automatic heads-up notes to Pi, replacing pi-next-prompt and pi-heads-up.
+
+### Patch Changes
+
+- Updated dependencies [7686867]
+- Updated dependencies [9897100]
+  - @anorebel/pi-ano-settings@0.7.0
+
 ## 0.6.2
 
 ### Patch Changes
