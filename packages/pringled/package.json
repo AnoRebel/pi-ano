@@ -27,17 +27,26 @@
   },
   "dependencies": {
     "@anorebel/pi-ano-settings": "workspace:*",
-    "pi-feedback": "^0.1.0"
+    "@anorebel/pi-ano-shared": "workspace:*"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-tui": "*"
+    "@earendil-works/pi-tui": "*",
+    "pi-feedback": "^0.1.0"
   },
   "files": [
     "dist"
   ],
   "scripts": {
     "build": "bunx tsc -b"
+  },
+  "peerDependenciesMeta": {
+    "pi-feedback": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "pi-feedback": "^0.1.0"
   }
 }

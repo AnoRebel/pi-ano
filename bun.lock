@@ -117,13 +117,20 @@
       "version": "0.8.0",
       "dependencies": {
         "@anorebel/pi-ano-settings": "workspace:*",
+        "@anorebel/pi-ano-shared": "workspace:*",
+      },
+      "devDependencies": {
         "pi-feedback": "^0.1.0",
       },
       "peerDependencies": {
         "@earendil-works/pi-ai": "*",
         "@earendil-works/pi-coding-agent": "*",
         "@earendil-works/pi-tui": "*",
+        "pi-feedback": "^0.1.0",
       },
+      "optionalPeers": [
+        "pi-feedback",
+      ],
     },
     "packages/prompt-stash": {
       "name": "@anorebel/pi-ano-prompt-stash",

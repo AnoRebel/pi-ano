@@ -3,11 +3,11 @@ import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { createServer, request, type Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { getAgentDir, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { truncateToWidth } from '@earendil-works/pi-tui';
+import { difitManifest, FEEDBACK_ADDON_SIZE, feedbackAddonDir, feedbackAddonStatus, formatBytes, installFeedbackAddon, removeFeedbackAddon, vendorDifitManifest, type SettingsConfirmation, type SettingsRow, type SettingsRowValue } from '@anorebel/pi-ano-shared';
 const exec = promisify(execFile);
 const RULE = '='.repeat(50), SEND = '/__pi-feedback/send';
 
@@ -78,7 +78,86 @@ function isRemote(ctx: ExtensionContext): boolean {
   const key = (last.details as { key?: unknown } | undefined)?.key;
   return typeof key !== 'string' || !key.endsWith(':local:false');
 }
-export default function feedback(pi: ExtensionAPI): void {
+export interface FeedbackAddon {
+  /** difit's package.json: next to pringled first (checkouts, a pi-feedback installed beside it), then the add-on folder. */
+  difit(): string | undefined;
+  /** The pi-ano-managed install folder. */
+  dir(): string;
+  readonly installing: boolean;
+  /** Installs in the background; resolves true once difit is ready. Never rejects. */
+  install(ctx: ExtensionContext): Promise<boolean>;
+  rows(): SettingsRow[];
+  confirm(id: string, value: SettingsRowValue): SettingsConfirmation | undefined;
+  set(id: string, value: SettingsRowValue): Promise<string | undefined>;
+}
+
+export const FEEDBACK_ADDON_NOTICE = (dir: string) =>
+  `/feedback's browser review is an optional ${FEEDBACK_ADDON_SIZE} add-on (pi-feedback's difit) and is not installed. ` +
+  `Install it here, from /settings → Helpers, or with \`pi-ano feedback install\` (into ${dir}).`;
+
+/** The optional difit add-on: resolution, background npm install, and its Helpers rows. Never loads pi-feedback as an extension. */
+export function createFeedbackAddon(pi: ExtensionAPI, options: { agentDir?: string; local?: string } = {}): FeedbackAddon {
+  const agentDir = () => options.agentDir ?? getAgentDir();
+  const local = () => difitManifest(options.local ?? import.meta.url);
+  let ctx: ExtensionContext | undefined, controller = new AbortController(), installing: Promise<boolean> | undefined;
+  let status: { installed: boolean; bytes: number } | undefined, refreshing = false;
+  const refresh = () => {
+    if (refreshing) return; refreshing = true;
+    void feedbackAddonStatus(agentDir()).then(next => { status = next; }, () => { status = undefined; }).finally(() => { refreshing = false; });
+  };
+  pi.on('session_start', async (_event, next) => { ctx = next; refresh(); });
+  pi.on('session_shutdown', async () => { ctx = undefined; controller.abort(); controller = new AbortController(); });
+  const addon: FeedbackAddon = {
+    difit: () => local() ?? vendorDifitManifest(agentDir()),
+    dir: () => feedbackAddonDir(agentDir()),
+    get installing() { return installing !== undefined; },
+    install(owner) {
+      if (installing) return installing;
+      const signal = controller.signal, dir = feedbackAddonDir(agentDir());
+      // session_shutdown aborts the signal (and npm with it); after that the owner ctx is stale.
+      const live = () => !signal.aborted;
+      owner.ui.notify(`Installing the browser review add-on (${FEEDBACK_ADDON_SIZE}) into ${dir}; /feedback continues when it is done.`, 'info');
+      owner.ui.setStatus('feedback-addon', 'feedback: installing browser review…');
+      installing = installFeedbackAddon({ agentDir: agentDir(), signal, onLine: line => { if (live()) owner.ui.setStatus('feedback-addon', `feedback: ${line.trim().slice(0, 60)}`); } })
+        .then(() => { if (live()) owner.ui.notify('Browser review add-on installed.', 'info'); return true; },
+          error => { if (live()) owner.ui.notify(`Browser review add-on install failed: ${error instanceof Error ? error.message : String(error)}`, 'error'); return false; })
+        .finally(() => { installing = undefined; status = undefined; refresh(); if (live()) owner.ui.setStatus('feedback-addon', undefined); });
+      return installing;
+    },
+    rows() {
+      if (!status) refresh();
+      const dir = feedbackAddonDir(agentDir()), bundled = local(), vendored = !bundled && status?.installed === true;
+      const value = installing ? 'installing…' : bundled ? `available next to pringled (${path.dirname(bundled)})` : !status ? 'checking…' : vendored ? `installed at ${dir} · ${formatBytes(status.bytes)}` : 'not installed';
+      const busy = installing ? 'an install is running' : undefined;
+      return [
+        { id: 'helpers:feedback-addon', label: 'Browser review (/feedback)', group: 'Add-ons', scope: 'User', kind: 'readonly', value,
+          help: `/feedback reviews local changes in a browser with difit, an optional ${FEEDBACK_ADDON_SIZE} add-on.`, changeHint: 'Install or Remove below, or run `pi-ano feedback install|remove`.' },
+        { id: 'helpers:feedback-install', label: `Install (${FEEDBACK_ADDON_SIZE})`, group: 'Add-ons', scope: 'User', kind: 'action', value: 'install',
+          help: `npm installs pi-feedback's difit into ${dir} in the background; asks first.`,
+          ...(busy || bundled || vendored ? { unavailable: busy ?? 'already installed' } : {}) },
+        { id: 'helpers:feedback-remove', label: 'Remove', group: 'Add-ons', scope: 'User', kind: 'action', value: 'remove',
+          help: `Deletes ${dir}; asks first.`, ...(busy || !vendored ? { unavailable: busy ?? 'not installed in the add-on folder' } : {}) },
+      ];
+    },
+    confirm(id) {
+      if (id === 'helpers:feedback-install') return { title: `Install the browser review add-on (${FEEDBACK_ADDON_SIZE})?`, message: `npm downloads pi-feedback's difit into ${feedbackAddonDir(agentDir())}.` };
+      if (id === 'helpers:feedback-remove') return { title: 'Remove the browser review add-on?', message: `Deletes ${feedbackAddonDir(agentDir())}; /feedback offers to install it again.` };
+      return undefined;
+    },
+    async set(id) {
+      if (installing) return 'An install is already running.';
+      if (id === 'helpers:feedback-install') {
+        if (!ctx) throw new Error('No active session');
+        void addon.install(ctx); return `Installing in the background (${FEEDBACK_ADDON_SIZE}); you will be notified.`;
+      }
+      if (id === 'helpers:feedback-remove') { await removeFeedbackAddon(agentDir()); status = undefined; refresh(); return 'Browser review add-on removed.'; }
+      throw new Error('Invalid feedback add-on setting');
+    },
+  };
+  return addon;
+}
+
+export default function feedback(pi: ExtensionAPI, addon: FeedbackAddon = createFeedbackAddon(pi)): FeedbackAddon {
   let lifetime = new AbortController(), active = true, opening = false, chosen: string | undefined;
   let review: { child: ChildProcess; proxy?: Server; send: boolean; discard: boolean; disposed: boolean; ctx: ExtensionContext; session: string; leaf: string | null; stop(): void } | undefined;
   const stopProxy = (server?: Server) => { server?.closeAllConnections(); server?.close(); };
@@ -94,13 +173,30 @@ export default function feedback(pi: ExtensionAPI): void {
   pi.on('session_start', async () => { reset(); lifetime = new AbortController(); active = true; });
   pi.registerCommand('feedback', {
     description: 'Review local Git changes in a browser using an isolated index: /feedback [base]; repeat to send comments',
-    handler: async (args, ctx) => {
+    handler: (args, ctx) => open(args, ctx),
+  });
+  return addon;
+
+  async function open(args: string, ctx: ExtensionContext): Promise<void> {
       if (review) { review.send = !review.discard; review.stop(); return; }
       if (opening) return ctx.ui.notify('Feedback review is still opening.', 'info');
       if (ctx.mode !== 'tui' || !ctx.hasUI || !active) return ctx.ui.notify('/feedback requires an active local terminal.', 'warning');
       if (blocked()) return ctx.ui.notify('Finish the active approval or question before opening feedback.', 'info');
       if (isRemote(ctx)) return ctx.ui.notify('/feedback is local-only. Use /remote stop before selecting a local repository.', 'warning');
       const signal = lifetime.signal;
+      if (!addon.difit()) {
+        if (addon.installing) return ctx.ui.notify('The browser review add-on is still installing; /feedback continues when it is done.', 'info');
+        ctx.ui.notify(FEEDBACK_ADDON_NOTICE(addon.dir()), 'info');
+        const lease = `feedback-addon:${randomUUID()}`;
+        pi.events.emit('local-permissions:ui-lease', { id: lease, active: true });
+        let yes = false; opening = true;
+        try { yes = await ctx.ui.confirm(`Install the browser review add-on (${FEEDBACK_ADDON_SIZE})?`, `npm installs pi-feedback's difit into ${addon.dir()}. Nothing is loaded as a Pi extension.`, { signal }); }
+        finally { opening = false; pi.events.emit('local-permissions:ui-lease', { id: lease, active: false }); }
+        if (!yes || signal.aborted) return;
+        // Not awaited: the install runs in the background and /feedback reopens once difit is ready.
+        void addon.install(ctx).then(ok => { if (ok && !signal.aborted && active && addon.difit()) void open(args, ctx); });
+        return;
+      }
       const git = async (cwd: string, ...params: string[]) => {
         const r = await pi.exec('git', params, { cwd, signal }); return r.code === 0 ? r.stdout.trim() : '';
       };
@@ -133,10 +229,8 @@ export default function feedback(pi: ExtensionAPI): void {
         if (base && !/^[a-f0-9]{40,64}$/.test(commit)) throw new Error('The comparison base must resolve to a Git commit');
         index = await createReviewIndex(cwd);
         if (signal.aborted || blocked() || isRemote(ctx)) { await index.dispose(); return; }
-        const localRequire = createRequire(import.meta.url);
-        let ownerRequire = localRequire;
-        try { ownerRequire = createRequire(localRequire.resolve('pi-feedback/package.json')); } catch { /* pi-feedback not installed; difit may still resolve locally */ }
-        const manifestPath = ownerRequire.resolve('difit/package.json');
+        const manifestPath = addon.difit();
+        if (!manifestPath) throw new Error('The browser review add-on was removed; run /feedback again to reinstall it');
         const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
         const bin = path.resolve(path.dirname(manifestPath), typeof manifest.bin === 'string' ? manifest.bin : manifest.bin.difit);
         if (signal.aborted) { await index.dispose(); return; }
@@ -186,6 +280,5 @@ export default function feedback(pi: ExtensionAPI): void {
         await index?.dispose();
         if (!signal.aborted) ctx.ui.notify(`Feedback: ${error instanceof Error ? error.message : String(error)}`, 'error');
       } finally { opening = false; }
-    },
-  });
+  }
 }

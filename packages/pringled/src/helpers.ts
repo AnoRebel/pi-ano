@@ -2,6 +2,8 @@ import { normalizeContext } from '@earendil-works/pi-ai';
 import { convertToLlm, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { Key, matchesKey, stripTerminalSequences, truncateToWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui';
 import { registerOwner, type RegisteredOwner } from '@anorebel/pi-ano-settings/owners';
+import type { FeedbackAddon } from './feedback.js';
+import type { SettingsRow } from '@anorebel/pi-ano-shared';
 
 // Prompts follow Pringled's MIT-licensed helpers; policy/UI are local to this setup.
 const PROMPTS = {
@@ -19,7 +21,7 @@ const sendHeadsUp = (pi: ExtensionAPI): boolean => {
 };
 type FocusTui = { focusedComponent?: { getText?: () => unknown }; hasOverlay?: () => boolean; requestRender?: () => void };
 
-export default function helpers(pi: ExtensionAPI): void {
+export default function helpers(pi: ExtensionAPI, addon?: Pick<FeedbackAddon, 'rows' | 'confirm' | 'set'>): void {
   const enabled = new Set<Helper>(), leases = new Set<string>();
   const requests = new Map<Helper, AbortController>();
   let alive = false, generation = 0, suggestion = '', userWork = false;
@@ -155,8 +157,10 @@ export default function helpers(pi: ExtensionAPI): void {
       settingsOwner = registerOwner(pi, ctx.sessionManager.getSessionId(), {
         id: 'helpers', title: 'Helpers', tabs: ['helpers'],
         rows: () => names.map(name => ({ id: `helpers:${name}`, label: `Automatic ${name}`, group: 'Session opt-ins', scope: 'Session' as const, kind: 'toggle' as const,
-          value: enabled.has(name), help: 'Automatic helpers use extra current-model requests. Manual by default; resets on reload or session replacement.' })),
+          value: enabled.has(name), help: 'Automatic helpers use extra current-model requests. Manual by default; resets on reload or session replacement.' }) as SettingsRow).concat(addon?.rows() ?? []),
+        confirm: (id, value) => addon?.confirm(id, value),
         set(id, value) {
+          if (addon && id.startsWith('helpers:feedback-')) return addon.set(id, value);
           const name = id.slice('helpers:'.length);
           if (!id.startsWith('helpers:') || !isHelper(name) || typeof value !== 'boolean') throw new Error('Invalid helper setting');
           setAutomatic(name, value);

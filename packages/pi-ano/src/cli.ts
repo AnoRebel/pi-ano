@@ -3,7 +3,16 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentDir as resolveAgentDir } from "@anorebel/pi-ano-shared";
+import {
+  agentDir as resolveAgentDir,
+  FEEDBACK_ADDON_SIZE,
+  feedbackAddonDir,
+  feedbackAddonStatus,
+  formatBytes,
+  installFeedbackAddon,
+  removeFeedbackAddon,
+  vendorDifitManifest,
+} from "@anorebel/pi-ano-shared";
 import { runDoctor } from "./doctor.js";
 import { applyLegacy, planLegacy } from "./legacy.js";
 import { enableLegacyAskTool, hadLegacyAskTool, planMigration } from "./migrate.js";
@@ -26,6 +35,33 @@ function fail(cause: unknown): never {
   process.exit(1);
 }
 
+/** The optional /feedback browser review add-on (pi-feedback's difit), outside Pi's package list. */
+async function feedbackAddon(action: string | undefined): Promise<number> {
+  const dir = feedbackAddonDir(agentDir);
+  if (action === "install") {
+    console.log(`installing the /feedback browser review add-on (${FEEDBACK_ADDON_SIZE}) into ${dir}`);
+    try {
+      await installFeedbackAddon({ agentDir, onLine: (line) => console.log(`  npm: ${line}`) });
+    } catch (cause) {
+      console.error(`feedback add-on install failed: ${cause instanceof Error ? cause.message : String(cause)}`);
+      return 1;
+    }
+    console.log("feedback add-on installed; /feedback uses it without a reload");
+    return 0;
+  }
+  if (action === "remove") {
+    console.log((await removeFeedbackAddon(agentDir)) ? `removed ${dir}` : `feedback add-on not installed (${dir})`);
+    return 0;
+  }
+  if (action === "status") {
+    const status = await feedbackAddonStatus(agentDir);
+    console.log(status.installed ? `feedback add-on installed at ${dir} · ${formatBytes(status.bytes)}` : `feedback add-on not installed (${dir})`);
+    return 0;
+  }
+  console.error("usage: pi-ano feedback <install|remove|status>");
+  return 2;
+}
+
 const command = process.argv[2] ?? "doctor";
 
 if (command === "doctor") {
@@ -38,9 +74,10 @@ if (command === "doctor") {
 } else if (command === "install" || command === "install:local") {
   const run = (cmd: string[]): number => spawnSync(cmd[0] ?? "", cmd.slice(1), { stdio: "inherit" }).status ?? 1;
   let result;
+  const published = command === "install" && !hasCheckout(root);
   try {
     // A plain `install` from an npm-installed CLI has no checkout, so it installs the published packages.
-    result = command === "install" && !hasCheckout(root) ? installPublished({ agentDir, run }) : installLocal({ root, agentDir, run });
+    result = published ? installPublished({ agentDir, run }) : installLocal({ root, agentDir, run });
   } catch (cause) {
     fail(cause);
   }
@@ -49,6 +86,11 @@ if (command === "doctor") {
   for (const name of result.failed) console.error(`failed    ${name}`);
   if (result.installed.length === 0 && result.failed.length === 0) console.error("nothing to install");
   if (result.backup) console.log(`settings backup: ${result.backup}`);
+  if (process.argv.includes("--feedback")) process.exit(result.ok && (await feedbackAddon("install")) === 0 ? 0 : 1);
+  // A checkout's pringled finds its dev copy of pi-feedback; a published install has no add-on until asked.
+  if (published && !vendorDifitManifest(agentDir)) {
+    console.log(`optional: /feedback's browser review add-on (${FEEDBACK_ADDON_SIZE}) is not installed; add it with \`pi-ano feedback install\``);
+  }
   process.exit(result.ok ? 0 : 1);
 } else if (command === "migrate") {
   try {
@@ -116,7 +158,9 @@ if (command === "doctor") {
   } catch (cause) {
     fail(cause);
   }
+} else if (command === "feedback") {
+  process.exit(await feedbackAddon(process.argv[3]));
 } else {
-  console.error("usage: pi-ano <doctor|install|install:local|migrate [--apply]|revert>");
+  console.error("usage: pi-ano <doctor|install [--feedback]|install:local [--feedback]|migrate [--apply]|revert|feedback <install|remove|status>>");
   process.exit(2);
 }

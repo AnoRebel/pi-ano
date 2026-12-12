@@ -17,7 +17,13 @@ stays off until you enable it):
 
 ```bash
 bunx @anorebel/pi-ano install
+bunx @anorebel/pi-ano install --feedback   # plus /feedback's browser review add-on (~195 MB)
 ```
+
+Installed size: about 25 MB for the packages. `/feedback`'s browser review (pi-feedback's difit:
+mermaid, react, express…) is an optional ~195 MB add-on, installed with `--feedback`,
+`pi-ano feedback install`, the Helpers tab of `/settings`, or when the first `/feedback` offers it.
+`pi-ano feedback remove` deletes it. A checkout has it already as a dev dependency.
 
 ## From a checkout
 
@@ -72,6 +78,7 @@ settles or at their deadline, and are listed by `/subagents doctor`.
 | Subagent missions, schedules and agent memory | `~/.pi/agent/pi-ano/subagents/missions/`, `schedules/`, `memory/<project>/<agent>.md` |
 | Subagent worktrees | `~/.pi/agent/pi-ano/subagents/worktrees/` (removed by `merge` `apply` or `discard`) |
 | Settings backups | `~/.pi/agent/pi-ano/backups/settings-*.json` |
+| `/feedback` browser review add-on | `~/.pi/agent/pi-ano/vendor/feedback/` |
 | Keybindings (Pi) | `~/.pi/agent/keybindings.json` |
 
 ## CLI
@@ -82,6 +89,8 @@ Use `bunx @anorebel/pi-ano <command>` from npm, or `bun run pi-ano <command>` in
 |---|---|
 | `install` | install every extension package (from npm, or by path in a checkout) |
 | `install:local` | install every extension package of a checkout by path |
+| `install --feedback` | also install `/feedback`'s ~195 MB browser review add-on |
+| `feedback install\|remove\|status` | manage that add-on (npm from `PATH`, into `~/.pi/agent/pi-ano/vendor/feedback`) |
 | `doctor` | host floor, settings duplicates, config parse; workspace packaging too in a checkout |
 | `migrate` | dry-run settings migration; `--apply` writes with a backup (checkout only); see [migration.md](migration.md) |
 | `revert` | restore the newest `settings-*` backup; the current file is kept as `settings-*-pre-revert.json` |
