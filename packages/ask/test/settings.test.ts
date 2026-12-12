@@ -190,3 +190,22 @@ test("/answer and /ask-panel are registered", () => {
   expect(commands.has("answer")).toBe(true);
   expect(commands.has("ask-panel")).toBe(true);
 });
+
+test("with tool switching, ask_user_question is always registered and the setting turns it on and off at once", async () => {
+  const { pi, fire, registered } = fakeHost();
+  let active = ["read", "ask_user", "ask_user_question"];
+  pi.getActiveTools = () => [...active];
+  pi.setActiveTools = (names: string[]) => { active = names; };
+  const registry = createOwnerRegistry();
+  pi.events.on(OWNER_REGISTER_EVENT, (request: any) => { request.result = registry.register(request); });
+  ask(pi);
+  expect(registered).toEqual(["ask_user_question", "ask_user"]);
+  await fire("session_start");
+  expect(active).toEqual(["read", "ask_user"]);
+  const owner = registry.list("session-1")[0]!;
+  expect(owner.rows().find((row) => row.id === "ask:legacy")?.reload).toBeUndefined();
+  expect(owner.set!("ask:legacy", true)).not.toContain("/reload");
+  expect(active).toEqual(["read", "ask_user", "ask_user_question"]);
+  owner.set!("ask:legacy", false);
+  expect(active).toEqual(["read", "ask_user"]);
+});

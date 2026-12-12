@@ -63,8 +63,8 @@ line describes the open editor. An unavailable row says why on Enter.
   last change on that tab. A change that relaxes a protection (automode off, Allow all, a
   classifier, a lower threshold) asks the owner's confirmation first, Undo included.
 - A few rows only take effect after Pi reloads, because their value is read once when the
-  extension loads or the session starts: Ask's legacy tool and Sessions' on/off and save
-  interval. They carry `↻` after the label. Once one changes, the footer says
+  extension loads or the session starts: Sessions' on/off and save interval (and Ask's legacy
+  tool on a Pi without tool switching; elsewhere it switches at once). They carry `↻` after the label. Once one changes, the footer says
   `↻ Reload needed · Ctrl+R` and a **Reload now** button appears; either closes the hub and
   reloads Pi (the same as `/reload`). Rows that apply to new sessions or the next startup
   (default model, Ctrl+P models, General) say so in their help instead.
