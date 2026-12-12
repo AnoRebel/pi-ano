@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPianoSource, PIANO_PACKAGES, sourceOf, stripVersion } from "./migrate.js";
+import { isPianoSource, OPTIONAL_PACKAGES, PIANO_PACKAGES, sourceOf, stripVersion } from "./migrate.js";
 
 export interface InstallResult {
   ok: boolean;
@@ -120,7 +120,7 @@ export function installLocal(options: InstallOptions): InstallResult {
 export function installPublished(options: Omit<InstallOptions, "root">): InstallResult {
   return installAll(
     options,
-    PIANO_PACKAGES.map((name) => ({ name: `@anorebel/pi-ano-${name}`, source: `npm:@anorebel/pi-ano-${name}` })),
+    [...PIANO_PACKAGES, ...OPTIONAL_PACKAGES].map((name) => ({ name: `@anorebel/pi-ano-${name}`, source: `npm:@anorebel/pi-ano-${name}` })),
   );
 }
 

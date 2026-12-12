@@ -50,6 +50,7 @@ test("published install installs every extension package from npm", () => {
   const result = installPublished({ agentDir, run: (cmd) => (commands.push(cmd), 0) });
   expect(result.ok).toBe(true);
   expect(commands).toContainEqual(["pi", "install", "npm:@anorebel/pi-ano-settings"]);
+  expect(commands).toContainEqual(["pi", "install", "npm:@anorebel/pi-ano-memory"]);
   expect(commands.some((cmd) => cmd[2] === "npm:@anorebel/pi-ano")).toBe(false);
 });
 

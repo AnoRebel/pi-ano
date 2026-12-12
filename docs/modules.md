@@ -164,6 +164,25 @@ Child carriers register through `Symbol.for("pi-subagents.required-child-extensi
 | `src/settings.ts` | Search owner rows: provider order and toggles, masked keys, ranking/off-topic models, limits |
 | `src/index.ts` | `search` tool registration, `/search`, ranking |
 
+## `@anorebel/pi-ano-memory`
+
+Optional and off by default; a TypeScript port of pi-sleep-agent (see `packages/memory/UPSTREAM.md`).
+
+| File | Responsibility |
+|---|---|
+| `src/safety.ts` | redaction, quarantine shapes, trust ceiling, relay and machine-driven detection, target masking |
+| `src/store.ts` | `<agent dir>/pi-ano/memory/`: T0 JSONL buffers, `store.json` (candidates, approved memory, state) under one lock file; capture, candidates, rediscovery, refused collision, promote/refuse/demote/keep/supersede/forget, kind-aware prune |
+| `src/doctor.ts` | read-only findings with per-kind lifetimes, urgency weights, the sleep gate |
+| `src/consolidate.ts` | consolidation prompt, JSON and block parsers, the gated pass per project, prune of what it read |
+| `src/engines.ts` | current/specific model engine (`streamSimple`, else `complete`), command engine (argv split without a shell, prompt on stdin, timeout, abort) |
+| `src/inject.ts` | ranking, index lines, ages, the budgeted block |
+| `src/mine.ts` | repeated instructions across sessions into provisional preferences |
+| `src/config.ts` | `pi-ano/memory.json` |
+| `src/settings.ts` | Memory owner rows (all live) and actions |
+| `src/review.ts` | `/sleep review` list (p/c/r/k) |
+| `src/commands.ts` | `/sleep` verbs and their text |
+| `src/index.ts` | hooks (`input`, tool events, `before_agent_start`, `agent_settled`, session start/shutdown), triggers, background pass, `/sleep` |
+
 ## Other packages
 
 | Package | Files | Responsibility |

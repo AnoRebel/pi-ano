@@ -26,3 +26,8 @@ entries:
     pinned: 0.90.0
     license: MIT
     notes: No code derived. packages/subagents implements its documented extension API (subagents:rpc:v1, prompt-template:subagent:* delegation, runtime agent registration, capability ceilings, child-extension registry) and covers its feature set with its own designs (built-in agents incl. researcher/evidence-auditor, chains, workflows, acceptance gates, /council, missions, detached runner, schedules, forked context, agent memory, worktrees, fleet, run guard; manage RPC for schedules); it replaces it and stays inactive while it is installed.
+  - name: pi-sleep-agent
+    repo: aydinnyunus/sleep
+    pinned: 0.8.26
+    license: MIT
+    notes: Ported to TypeScript as packages/memory (no Python). Tiers, safety gates, review verdicts, doctor, gates, mine and indexed injection follow sleepkit; replay measurement, LLM contradiction adjudication, the pending/ file channel, multi-agent installers and the nightly scheduler are not ported (see packages/memory/README.md).
