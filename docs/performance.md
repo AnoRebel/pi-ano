@@ -57,8 +57,8 @@ not the parent's.
   (cached per message, recomputed only when a run ends), and the per-run receipt is a custom session
   entry, which Pi leaves out of the model context (`context-cost.test.ts` checks it). The fold's
   1-second ticker runs only while a thinking block streams.
-- **No system prompt changes.** No package edits the system prompt or injects hidden context
-  messages. The sidebar, panels, footer, dialogs, settings hub and automode decisions run in the
+- **No system prompt changes by default.** No package edits the system prompt or injects hidden
+  context messages unless you turn on `@anorebel/pi-ano-memory` (below). The sidebar, panels, footer, dialogs, settings hub and automode decisions run in the
   terminal only and never reach the model.
 - **One ask tool by default.** `ask_user_question` keeps the old name and schema for prompts that
   call it; turn it on with `legacyTool` in `pi-ano/ask.json` (`pi-ano migrate` does this when you
@@ -71,6 +71,16 @@ not the parent's.
 - **Messages you trigger.** `/diff` "explain", feedback comments and background `ask_user`
   answers arrive as ordinary follow-up messages, sized by what you wrote.
 
+### Memory (`@anorebel/pi-ano-memory`, off by default)
+
+Off: nothing at all (no tool, no skill, no prompt text). On: one block appended to the system prompt
+by `before_agent_start`, capped by the injection budget (default 3,000 characters, about 750–850
+tokens; the frame is ~450 characters, so a store with one short record costs ~150 tokens and an
+empty store costs nothing). Lines are index form (opening claim + `/sleep show <id>` pointer) and
+relevance-ranked against the session's first prompt. The block is built once per session and is
+byte-identical on later turns until the store or the Memory settings change, so it stays inside the
+cached prefix; set the budget to 0 to capture and consolidate without injecting.
+
 ### Extra model calls
 
 These run outside the conversation, so they don't grow the context, but they are billed:
@@ -82,6 +92,7 @@ These run outside the conversation, so they don't grow the context, but they are
 | Search ranking (`rankingModel`) | Off | One request per `thorough` search |
 | Search off-topic check (`offTopicModel`) | Off | One small request per search |
 | Ask `/answer` | Manual | One side call (retried once if the reply is invalid) |
+| Memory consolidation | Off (package off); when on, after each run, gated to 3 captures and 6 h apart | One request per project with captures: ~120 short capture lines and ~60 candidate summaries in (typically 2–6k tokens), at most 4,000 out; with the Command engine it is billed by that CLI instead |
 | Subagents | When the agent calls `subagent` | Each child is a full session with its own context; a chain or workflow runs one per task (the built-in `review` workflow is 4, `implement` 4); nested sub-agents count too |
 | Subagent wake-ups | Per finished batch or chain, question, or message to the agent | Each starts (or joins) a parent turn; `wait` collects results without one |
 | `/council` | Manual (or the `council` action) | One full child per member (2–4) plus a synthesis child; an estimate from registry prices is shown first |

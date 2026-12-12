@@ -57,6 +57,7 @@ See [docs/installation.md](docs/installation.md); coming from other Pi extension
 | `@anorebel/pi-ano-diff-review` | git diff review overlay |
 | `@anorebel/pi-ano-pringled` | feedback and helper commands |
 | `@anorebel/pi-ano-prompt-stash` | prompt stash and shortcut dialog |
+| `@anorebel/pi-ano-memory` | optional, off by default: reviewable memory (capture → consolidate → you approve), `/sleep`; port of pi-sleep-agent |
 
 `shared` is a library dependency of the others; you never install it on its own.
 
@@ -128,7 +129,8 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `@anorebel/pi-ano-prompt-stash` and `@anorebel/pi-ano-subagents` keep
-their upstream MIT notices ([packages/prompt-stash/LICENSE](packages/prompt-stash/LICENSE),
-[packages/subagents/LICENSE](packages/subagents/LICENSE)). Upstream
+MIT, see [LICENSE](LICENSE). `@anorebel/pi-ano-prompt-stash`, `@anorebel/pi-ano-subagents` and
+`@anorebel/pi-ano-memory` (a port of pi-sleep-agent) keep their upstream MIT notices
+([packages/prompt-stash/LICENSE](packages/prompt-stash/LICENSE),
+[packages/subagents/LICENSE](packages/subagents/LICENSE), [packages/memory/LICENSE](packages/memory/LICENSE)). Upstream
 credits are in [upstream/ledger.yaml](upstream/ledger.yaml).

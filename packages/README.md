@@ -1,6 +1,6 @@
 # pi-ano packages
 
-[pi-ano](https://github.com/AnoRebel/pi-ano) is fourteen packages for Pi Coding Agent. Twelve are Pi
+[pi-ano](https://github.com/AnoRebel/pi-ano) is fifteen packages for Pi Coding Agent. Thirteen are Pi
 extensions you install with `pi install npm:@anorebel/pi-ano-<name>`. `shared` is a library only, and
 `pi-ano` is the command-line tool that installs the rest. The extensions that other packages build
 on (`ui`, `settings`, `ask`, `automode`, `search`) also export their modules as libraries, on npm and
@@ -22,6 +22,7 @@ JSR.
 | [`@anorebel/pi-ano-diff-review`](diff-review/README.md) | Extension | `/diff`: Git changes overlay with a file list and diff, and "ask about this file". |
 | [`@anorebel/pi-ano-pringled`](pringled/README.md) | Extension | `/feedback` browser review of local changes, and the `/recap`, `/heads-up`, `/next` helpers. |
 | [`@anorebel/pi-ano-prompt-stash`](prompt-stash/README.md) | Extension | `alt+s` and `/stash`: save drafts and restore them from a searchable picker. |
+| [`@anorebel/pi-ano-memory`](memory/README.md) | Extension + library | Optional, off by default. Reviewable memory ported from pi-sleep-agent: captures while you work, consolidates in the background (current model, a chosen model or a CLI), injects approved and provisional memory; `/sleep` review, promote, refuse, doctor, mine. |
 
 ## How they connect
 
@@ -48,6 +49,7 @@ flowchart LR
     misc["misc"]
     pringled["pringled"]
     stash["prompt-stash"]
+    memory["memory"]
     clipboard["clipboard"]
     diff["diff-review"]
   end
@@ -70,12 +72,13 @@ flowchart LR
   misc --> shared
   stash --> shared
   pringled --> settings
+  memory --> shared & ui
 
   panels -. "pi-ano:panel:register:v1" .-> ui
   piasub -. "pi-ano:subagents:runs:v1" .-> panels
   automode -. "required child extension registry" .-> piasub
-  ui & ask & automode & search & pringled -. "pi-ano:settings-owner:register:v1" .-> settings
-  diff & stash & pringled -. "local-permissions:ui-lease" .-> settings
+  ui & ask & automode & search & pringled & memory -. "pi-ano:settings-owner:register:v1" .-> settings
+  diff & stash & pringled & memory -. "local-permissions:ui-lease" .-> settings
   automode -. "relayed ask_user_question" .-> ask
   automode -. "required child extension registry" .-> subagents
   todo -. "rpiv-todo-state entries, todo results" .-> panels
@@ -89,10 +92,10 @@ flowchart LR
 - **Panels → UI.** The UI listens on `pi-ano:panel:register:v1` from load time. `panels` registers
   its `todos`, `subagents` and `diagnostics` contributions on each `session_start`, and the sidebar
   draws them in place of its built-in placeholders. Without the UI, registration is a no-op.
-- **Settings owners → hub.** `ui`, `ask`, `automode` and `search` each register a settings owner on
+- **Settings owners → hub.** `ui`, `ask`, `automode`, `search` and `memory` each register a settings owner on
   `pi-ano:settings-owner:register:v1` at `session_start`; the hub shows a tab only for owners that
   registered. Without the hub, registration fails quietly and each package keeps its own command
-  (`/ui`, `/ask-settings`, `/automode`, `/search`).
+  (`/ui`, `/ask-settings`, `/automode`, `/search`, `/sleep`).
 - **Automode → ask.** Automode answers `ask_user_question` calls relayed from subagents with ask's
   form, and child sessions get a forwarding `ask_user_question` tool. It registers its child
   carrier through pi-subagents' global registry

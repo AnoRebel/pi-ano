@@ -41,7 +41,7 @@ export function createGeneralBackend(manager:SettingsManager) {
 const NATIVE_HANDOFFS = ['/settings', '/model', '/login', '/logout'];
 const EXTENSION_HANDOFFS: Record<string, string> = {
   '/helpers': 'helpers', '/recap': 'recap', '/heads-up': 'heads-up', '/next': 'next',
-  '/diff': 'diff', '/feedback': 'feedback', '/ask-settings': 'ask-settings', '/search': 'search',
+  '/diff': 'diff', '/feedback': 'feedback', '/ask-settings': 'ask-settings', '/search': 'search', '/sleep review': 'sleep',
   '/automode': 'automode', '/automode rules': 'automode', '/automode logs': 'automode', '/subagents-fleet': 'subagents-fleet', '/mcp': 'mcp',
   '/lens-toggle': 'lens-toggle', '/lens-context-toggle': 'lens-context-toggle',
   '/lens-widget-toggle': 'lens-widget-toggle', '/lens-health': 'lens-health',

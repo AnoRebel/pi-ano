@@ -16,6 +16,7 @@ outside pi-ano.
 | Feedback helpers | `@anorebel/pi-ano-pringled` | — |
 | Prompt stash | `@anorebel/pi-ano-prompt-stash` | — |
 | Subagents (`subagent` tool: parallel runs, chains, workflows, acceptance gates, built-in agents, web research agents, `/council`, missions, detached runs, schedules, forked context, agent memory, worktrees, messages, fleet, `subagents:rpc:v1`) | `@anorebel/pi-ano-subagents` | pi-subagents (inactive while pi-subagents is installed; `pi-ano migrate` swaps them) |
+| Reviewable memory (`/sleep`; optional, off by default) | `@anorebel/pi-ano-memory` | pi-sleep-agent (a TypeScript port; uninstall it first, both register `/sleep`) |
 | Install, doctor, migration | `@anorebel/pi-ano` | — |
 
 Optional integrations, used when installed and never required: `pi-subagents` (subagents panel

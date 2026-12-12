@@ -49,12 +49,19 @@ export const PIANO_PACKAGES = [
   "subagents",
 ];
 
+/** Installed by `pi-ano install` but not added by `migrate`: they replace nothing and start off. */
+export const OPTIONAL_PACKAGES = ["memory"];
+
 /** Every workspace dir an earlier migration may have pointed at, including the meta package. */
-const KNOWN_DIRS = [...PIANO_PACKAGES, "pi-ano", "shared"];
+const KNOWN_DIRS = [...PIANO_PACKAGES, ...OPTIONAL_PACKAGES, "pi-ano", "shared"];
 
 /** Recognises pi-ano entries from any clone (including the paths being added) or from npm. */
 export const isPianoSource = (source: string): boolean =>
   source.startsWith("npm:@anorebel/pi-ano") || KNOWN_DIRS.some((dir) => source.replace(/\/+$/, "").endsWith(`/packages/${dir}`));
+
+/** An optional package (from npm or any clone): migrate leaves it where it is. */
+const isOptionalSource = (source: string): boolean =>
+  OPTIONAL_PACKAGES.some((dir) => stripVersion(source) === `npm:@anorebel/pi-ano-${dir}` || source.replace(/\/+$/, "").endsWith(`/packages/${dir}`));
 
 export const stripVersion = (source: string): string => source.replace(/^npm:(@?[^@]+)@[^@]+$/, "npm:$1");
 
@@ -79,6 +86,10 @@ export function planMigration(options: MigrationOptions): MigrationPlan {
     if (base && REPLACED_SOURCES.includes(base)) {
       removed.push(source!);
       return false;
+    }
+    if (source && isOptionalSource(source)) {
+      kept.push(source);
+      return true;
     }
     if (source && isPianoSource(source)) {
       // An entry for the path being added again is not a removal, so a rerun reports nothing.

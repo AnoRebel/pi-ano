@@ -205,3 +205,11 @@ test("a checkout path with a trailing slash gives clean package paths, and repai
   expect(plan.added.some((source) => source.includes("//"))).toBe(false);
   expect(JSON.stringify(plan.next)).not.toContain("//packages");
 });
+
+test("migrate neither adds nor removes an optional package such as memory", () => {
+  const settings = { packages: ["npm:@anorebel/pi-ano-memory@0.7.0", "/old/clone/packages/memory"] };
+  const plan = planMigration({ root, settings });
+  expect(plan.added.some((path) => path.endsWith("/memory"))).toBe(false);
+  expect(plan.removed).toEqual([]);
+  expect((plan.next.packages as unknown[]).slice(0, 2)).toEqual(settings.packages);
+});

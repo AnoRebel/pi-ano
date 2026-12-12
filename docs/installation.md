@@ -12,7 +12,8 @@ pi install npm:@anorebel/pi-ano-<name>   # e.g. ui, settings, ask, automode, sea
 ```
 
 Every extension package at once (`settings`, `ask`, `automode`, `search`, `ui`, `misc`,
-`clipboard`, `diff-review`, `pringled`, `prompt-stash`, `panels`, `subagents`):
+`clipboard`, `diff-review`, `pringled`, `prompt-stash`, `panels`, `subagents`, and `memory`, which
+stays off until you enable it):
 
 ```bash
 bunx @anorebel/pi-ano install
