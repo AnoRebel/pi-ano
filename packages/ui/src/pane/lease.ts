@@ -9,6 +9,8 @@ export interface ColumnLeaseOptions {
   /** Sidebar width as a percentage of terminal columns (15–40). */
   percent: number;
   sidebar(width: number): string[];
+  /** Pads the column below the sidebar's rows (default: spaces). */
+  blank?(width: number): string;
   /** Mouse events over the sidebar (fullscreen hosts only); true when handled. */
   mouse?(event: TuiMouseEvent): boolean;
   /** Dragging the inner border resizes the sidebar live; called once on release with the new percent. */
@@ -77,7 +79,8 @@ export function mountColumnLease(options: ColumnLeaseOptions): ColumnLease {
           // only the rows above the editor; the editor and footer below keep the full width
           const rows = Math.min(nextTui.terminal.rows, upperRows ?? nextTui.terminal.rows);
           const lines = options.sidebar(width).slice(0, rows);
-          while (lines.length < rows) lines.push(" ".repeat(Math.max(0, width)));
+          const filler = options.blank?.(width) ?? " ".repeat(Math.max(0, width));
+          while (lines.length < rows) lines.push(filler);
           return drag?.dragging() && width > 1 ? lines.map((line) => edge(line, width)) : lines;
         },
         // event.y is the sidebar row: the panel is drawn from the top of its box

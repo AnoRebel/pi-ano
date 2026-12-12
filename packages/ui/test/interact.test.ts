@@ -54,12 +54,13 @@ function setup(offset = 0) {
 
 test("clicking a header toggles its panel; clicks on frames fall through", () => {
   const s = setup();
-  // rows: 0 CONTEXT header, 1 summary, 2 border, 3 TODOS header, ...
+  // rows: 0 CONTEXT header (summary on the right), 1 gap, 2 TODOS header, ...
   expect(s.mouse("press", 0)).toBe(true);
   expect(s.stack.states().find((state) => state.id === "context")?.collapsed).toBe(false);
+  // now: 0 CONTEXT header, 1 "ctx detail", 2 gap, 3 TODOS header
   expect(s.render().join("\n")).toContain("ctx detail");
-  expect(s.mouse("press", 3)).toBe(false);
-  expect(s.mouse("press", 4)).toBe(true);
+  expect(s.mouse("press", 2)).toBe(false);
+  expect(s.mouse("press", 3)).toBe(true);
   expect(s.stack.states().find((state) => state.id === "todos")?.collapsed).toBe(true);
   expect(s.mouse("press", 99)).toBe(false);
   expect(s.changes).toBe(2);
@@ -74,17 +75,17 @@ test("clicks map to the right panel below the image peek rows", () => {
 test("the wheel scrolls an overflowing panel and leaves the rest to the transcript", () => {
   const s = setup();
   expect(s.render().join("\n")).toContain("○ first");
-  // TODOS body line sits on row 5
-  expect(s.mouse("wheel", 5, 2)).toBe(true);
+  // TODOS body line sits on row 3
+  expect(s.mouse("wheel", 3, 2)).toBe(true);
   const text = s.render().join("\n");
   expect(text).toContain("○ third");
-  expect(text).toContain("… 3/4");
+  expect(text).toContain("… 4/4");
   expect(s.mouse("wheel", 0, 1)).toBe(false);
 });
 
 test("clicking a body line opens the inspector with its full text", async () => {
   const s = setup();
-  expect(s.mouse("press", 5)).toBe(true);
+  expect(s.mouse("press", 3)).toBe(true);
   await Bun.sleep(0);
   expect(s.opened).toEqual([{ title: "TODOS · 1/4", text: "○ first" }]);
 });
@@ -102,7 +103,7 @@ test("keyboard focus moves, toggles, inspects and gives the keys back on Esc", a
   s.listener?.(DOWN);
   s.render();
   expect(s.stack.cursor()).toEqual({ id: "todos", item: 2 });
-  expect(s.render().join("\n")).toContain("│›○ third");
+  expect(s.render().join("\n")).toContain("│›  ○ third");
   // the inspector takes the keys while open and hands them back after
   expect(s.listener?.("i")).toEqual({ consume: true });
   await Bun.sleep(0);

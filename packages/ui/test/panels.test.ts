@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { createPanelStack, PANEL_TITLES } from "../src/panels/stack";
 
-test("collapsed panels keep a complete frame and their summary", () => {
-  const stack = createPanelStack({ panels: ["context", "todos"], maxBodyRows: 3 });
+test("boxed: collapsed panels keep a complete frame and their summary", () => {
+  const stack = createPanelStack({ panels: ["context", "todos"], maxBodyRows: 3, style: "boxed" });
   const lines = stack.render({ context: { summary: "42% · 84k/200k" }, todos: { summary: "3 open" } }, 30);
   for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(30);
   expect(lines.filter((line) => line.includes("CONTEXT")).length).toBe(1);
@@ -69,8 +69,8 @@ test("panels listed in `expanded` start open and show their summary above the bo
   expect(text).not.toContain("detail");
 });
 
-test("hit maps every rendered row to its panel: header, summary, body line or frame", () => {
-  const stack = createPanelStack({ panels: ["context", "todos"], expanded: ["todos"], maxBodyRows: 3 });
+test("boxed: hit maps every rendered row to its panel: header, summary, body line or frame", () => {
+  const stack = createPanelStack({ panels: ["context", "todos"], expanded: ["todos"], maxBodyRows: 3, style: "boxed" });
   const lines = stack.render({ context: { summary: "ctx" }, todos: { summary: "4 open", lines: ["a", "b", "c", "d"] } }, 30);
   expect(lines.map((_, row) => stack.hit(row))).toEqual([
     { id: "context", item: -1 },
@@ -87,8 +87,8 @@ test("hit maps every rendered row to its panel: header, summary, body line or fr
   expect(stack.overflowing("context")).toBe(false);
 });
 
-test("the cursor walks headers and expanded lines, marks them and keeps its line in view", () => {
-  const stack = createPanelStack({ panels: ["context", "todos"], expanded: ["todos"], maxBodyRows: 3 });
+test("boxed: the cursor walks headers and expanded lines, marks them and keeps its line in view", () => {
+  const stack = createPanelStack({ panels: ["context", "todos"], expanded: ["todos"], maxBodyRows: 3, style: "boxed" });
   const data = { context: { summary: "ctx" }, todos: { summary: "4 open", lines: ["a", "b", "c", "d"] } };
   stack.render(data, 30);
   stack.move(0);
@@ -106,10 +106,73 @@ test("the cursor walks headers and expanded lines, marks them and keeps its line
   expect(stack.cursor()).toEqual({ id: "todos", item: -1 });
 });
 
-test("a footer hint sits in the last bottom border when it fits", () => {
-  const stack = createPanelStack({ panels: ["context"] });
+test("boxed: a footer hint sits in the last bottom border when it fits", () => {
+  const stack = createPanelStack({ panels: ["context"], style: "boxed" });
   const lines = stack.render({ context: { summary: "ctx" } }, 30, "ctrl+alt+f");
   expect(lines.at(-1)).toBe(`└─ ctrl+alt+f ${"─".repeat(15)}┘`);
   expect(visibleWidth(lines.at(-1)!)).toBe(30);
   expect(stack.render({ context: { summary: "ctx" } }, 12, "ctrl+alt+f").at(-1)).toBe(`└${"─".repeat(10)}┘`);
+});
+
+const slateData = { context: { summary: "ctx" }, todos: { summary: "4 open", lines: ["a", "b", "c", "d"] } };
+
+test("slate: plain headers with the summary on the right, indented lines, a gap between panels and one rail", () => {
+  const stack = createPanelStack({ panels: ["context", "todos"], expanded: ["todos"], maxBodyRows: 3 });
+  const lines = stack.render(slateData, 20, "ctrl+alt+f");
+  expect(lines).toEqual([
+    "│ ▸ CONTEXT     ctx ",
+    "│                   ",
+    "│ ▾ TODOS    4 open ",
+    "│   a               ",
+    "│   b               ",
+    "│   … 2/4           ",
+    "│        ctrl+alt+f ",
+  ]);
+  expect(lines.map((_, row) => stack.hit(row))).toEqual([
+    { id: "context", item: -1 },
+    { id: "context", item: -2 },
+    { id: "todos", item: -1 },
+    { id: "todos", item: 0 },
+    { id: "todos", item: 1 },
+    { id: "todos", item: -2 },
+    { id: "todos", item: -2 },
+  ]);
+});
+
+test("slate: a summary too long for the header goes on the row below; the left side puts the rail on the right", () => {
+  const stack = createPanelStack({ panels: ["activity"], side: "left" });
+  const lines = stack.render({ activity: { summary: "Running tools · 3 tools" } }, 20);
+  expect(lines).toEqual([" ▸ ACTIVITY        │", "   Running tools · │", "   3 tools         │"]);
+  expect(lines.map((_, row) => stack.hit(row))).toEqual([{ id: "activity", item: -1 }, { id: "activity", item: -1 }, { id: "activity", item: -1 }]);
+  expect(stack.blank(20)).toBe(`${" ".repeat(19)}│`);
+});
+
+test("slate: the cursor is a marker beside the rail on headers and lines", () => {
+  const stack = createPanelStack({ panels: ["context", "todos"], expanded: ["todos"], maxBodyRows: 3 });
+  stack.render(slateData, 30);
+  stack.move(0);
+  expect(stack.render(slateData, 30)[0]).toStartWith("│›▸ CONTEXT");
+  stack.move(5);
+  expect(stack.cursor()).toEqual({ id: "todos", item: 3 });
+  const text = stack.render(slateData, 30).join("\n");
+  expect(text).toContain("│›  d");
+  expect(text).not.toContain("   a");
+});
+
+test("slate rows are exactly the sidebar width at every width, side and theme", () => {
+  const theme = { fg: (_role: string, text: string) => `\u001b[38;2;1;2;3m${text}\u001b[0m` };
+  const data = {
+    activity: { summary: "Running tools · 1 tool" },
+    context: { summary: "42% · 84k/200k" },
+    todos: { summary: "2 open", lines: ["○ a very long todo line that has to wrap at narrow widths", "✓ 宽字符 wide characters"] },
+    diagnostics: { summary: "-", available: false, unavailableReason: "lens not installed" },
+  };
+  for (const side of ["left", "right"] as const) {
+    for (const width of [1, 2, 3, 4, 5, 8, 12, 15, 24, 40, 80]) {
+      const stack = createPanelStack({ panels: ["activity", "context", "todos", "diagnostics"], expanded: ["todos", "diagnostics"], theme, side });
+      stack.move(2);
+      for (const line of stack.render(data, width, "ctrl+alt+f")) expect(visibleWidth(line)).toBe(width);
+      expect(visibleWidth(stack.blank(width))).toBe(width);
+    }
+  }
 });

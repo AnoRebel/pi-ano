@@ -37,7 +37,7 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Composer | Hover preview (`imageHover`, off) | Pointing at a token peeks it in the sidebar and shelf without moving the caret; typing puts the peek back on the caret. Needs pointer-move reports (Pi fullscreen). |
 | Composer | Framed composer (`composer`, off) | `comfortable` or `compact`: a box around whichever editor is mounted, a `›` prompt mark (comfortable), the project, model and thinking level on the bottom edge, Pi's working status kept on the top edge, at least four rows, wheel scrolling for long prompts, and the caret's `[image-N]` painted as one object. |
 | Composer | Prompt selection (`composerSelection`, off) | `Ctrl+A` selects the prompt, `Ctrl+C` copies a non-empty prompt, typing or Backspace replaces the selection, a click on `[paste #N]` expands or collapses that paste. |
-| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, image shelf, token rate, MCP activity, thinking fold, callouts, turn log, files modified, files panel (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
+| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, panel style (slate or boxed), mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, image shelf, token rate, MCP activity, thinking fold, callouts, turn log, files modified, files panel (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
 
 Layout modes: `full` is the default; `focused` drops the sidebar and keeps only the status line;
 `wide` widens the sidebar to 40% (beyond 40 columns on wide terminals); `auto` picks `focused` below 100 columns, `wide` from 240 columns,
@@ -72,8 +72,12 @@ present in Pi 1.7 (Pi-Bolt 1.4) and Pi 1.8; an editor without them is left alone
 
 ## Using the sidebar
 
-Each panel shows a one-line summary; list panels (TODOS, SUBAGENTS, FILES, DIAGNOSTICS) start expanded and
-show up to six rows, with `… shown/total` when there are more.
+Each panel is a header row (`▸` collapsed or `▾` expanded, the title, and its summary on the right
+when it fits, else on the row below), with its lines indented under it and a blank row before the
+next panel. One thin rail runs down the inner edge, next to the transcript; it is the resize handle.
+List panels (TODOS, SUBAGENTS, FILES, DIAGNOSTICS) start expanded and show up to six rows, with
+`… shown/total` when there are more. `sidebarStyle: "boxed"` (Appearance → Panel style) draws the
+older frame around each panel instead.
 
 - **Mouse** (fullscreen Pi, the default `tuiMode`): click a panel's header or summary to expand or
   collapse it; click a line to open it in the inspector; the wheel over a panel with more lines than
@@ -83,8 +87,8 @@ show up to six rows, with `… shown/total` when there are more.
   to `ui.json` as `width` (15–40%, never leaving the transcript under 32 columns). A drag is a manual
   width, so it also switches `wide` mode (or `auto` while it picks `wide`) to `full` and the `slate`
   preset to `quiet`, since those ignore `width`; the notice after the drag says so.
-- **Keyboard**: `ctrl+alt+f` or `/ui focus` focuses the sidebar (the header gets `▸`, a line gets `›`,
-  and the last border shows `↑↓ Enter i Esc`). ↑↓ move through headers and the lines of expanded
+- **Keyboard**: `ctrl+alt+f` or `/ui focus` focuses the sidebar (the selected header or line gets
+  `›` beside the rail, `▸` in the boxed style, and the row under the panels shows `↑↓ Enter i Esc`). ↑↓ move through headers and the lines of expanded
   panels, PgUp/PgDn move by five, and the panel scrolls to follow. Enter or Space toggles a header or
   opens a line; `i` or → opens the inspector (on a header it shows the whole panel); ← collapses the
   panel. Esc, `ctrl+alt+f` again, or any other key gives the keys back to the editor (that key is typed).
@@ -188,7 +192,7 @@ not files changed by `bash`.
 ```json
 {
   "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "appearance": "auto", "pane": "column",
-  "layout": "workbench", "composer": "off", "composerSelection": false,
+  "layout": "workbench", "sidebarStyle": "slate", "composer": "off", "composerSelection": false,
   "toolCards": true, "imageTokens": true, "imageShelf": true, "imageHover": false, "tokenRate": true, "mcpActivity": true,
   "thinkingFold": true, "callouts": true, "turnLog": true, "filesModified": true, "filesPanel": true
 }

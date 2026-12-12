@@ -53,6 +53,15 @@ test("the lease reserves a non-capturing overlay column on the chosen side", () 
   expect(fake.tui.render(100)[0]).toBe("main-100");
 });
 
+test("rows below the sidebar take its blank row, so the slate rail runs the full height", () => {
+  const fake = fakeUi(100);
+  const lease = mountColumnLease({ ui: fake.ui as any, side: "right", percent: 25, sidebar: () => ["x"], blank: (width) => "│".padEnd(width) });
+  const rendered = fake.component.render(25);
+  expect(rendered[0]).toBe("x");
+  expect(rendered[29]).toBe("│".padEnd(25));
+  lease.dispose();
+});
+
 test("left placement anchors top-left", () => {
   const fake = fakeUi(100);
   const lease = mountColumnLease({ ui: fake.ui as any, side: "left", percent: 20, sidebar: () => [] });

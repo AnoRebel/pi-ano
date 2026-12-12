@@ -230,7 +230,7 @@ export default function ui(pi: ExtensionAPI): void {
         requestRender: () => tui?.requestRender(),
       } : undefined,
     }) : undefined;
-    const panelStack = createPanelStack({ panels: PANEL_ORDER, expanded: [...expanded], theme: resolveTheme(ctx.ui.theme, () => themes.palette(ctx)) });
+    const panelStack = createPanelStack({ panels: PANEL_ORDER, expanded: [...expanded], theme: resolveTheme(ctx.ui.theme, () => themes.palette(ctx)), style: config.sidebarStyle, side: config.side });
     const data = (width = terminalColumns()) => {
       const usage = typeof ctx.getContextUsage === "function" ? ctx.getContextUsage() : undefined;
       const percent = usage && typeof usage.percent === "number" ? usage.percent : 0;
@@ -239,7 +239,7 @@ export default function ui(pi: ExtensionAPI): void {
       const sessionId = ctx.sessionManager.getSessionId();
       const contributed = (id: string) => {
         const panel = panels.get(sessionId, id);
-        return panel ? contributionData(panel, Math.max(1, width - 2)) : undefined;
+        return panel ? contributionData(panel, panelStack.bodyWidth(width)) : undefined;
       };
       const diagnostics = contributed("diagnostics");
       panelStack.setVisible("diagnostics", diagnostics !== undefined);
@@ -252,7 +252,7 @@ export default function ui(pi: ExtensionAPI): void {
         todos: contributed("todos") ?? todosPanel([]),
         subagents: contributed("subagents") ?? subagentsPanel([]),
         ...(diagnostics ? { diagnostics } : {}),
-        ...(filesOn && git ? { files: filesPanel(git, Math.max(1, width - 2)) } : {}),
+        ...(filesOn && git ? { files: filesPanel(git, panelStack.bodyWidth(width)) } : {}),
         tools: toolsPanel(pi.getActiveTools?.() ?? [], pi.getAllTools?.().length ?? 0),
         workspace: workspacePanel(ctx.cwd),
       };
@@ -311,7 +311,7 @@ export default function ui(pi: ExtensionAPI): void {
         timers.delete(timer);
         if (lastCtx !== ctx) return;
         try {
-          const lease = mountColumnLease({ ui: ctx.ui, side: config.side, percent, sidebar, mouse, resize: (width) => {
+          const lease = mountColumnLease({ ui: ctx.ui, side: config.side, percent, sidebar, blank: panelStack.blank, mouse, resize: (width) => {
             // A drag is a manual width: `wide` and the slate rail ignore `width`, so they give way.
             const patch: Partial<UiConfig> = { width };
             if (mode === "wide") patch.mode = "full";

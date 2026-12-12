@@ -30,6 +30,8 @@ test("side, width and mode are validated", () => {
   expect(() => parseUiConfig({ mode: "zoom" })).toThrow(/mode/);
   expect(parseUiConfig({ pane: "column" }).pane).toBe("column");
   expect(() => parseUiConfig({ pane: "floating" })).toThrow(/pane/);
+  expect(() => parseUiConfig({ sidebarStyle: "rounded" })).toThrow(/sidebarStyle/);
+  expect(parseUiConfig({ sidebarStyle: "boxed" }).sidebarStyle).toBe("boxed");
 });
 
 test("the side choice survives save and load", () => {

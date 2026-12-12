@@ -67,7 +67,7 @@ action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓`
 | `src/pane/adapter.ts` | render composition, column reserve, restore, foreign-patch guard |
 | `src/pane/lease.ts` | persistent sidebar: fullscreen `setLayoutRoot(HStack)` split, overlay fallback |
 | `src/pane/drag.ts` | drag the sidebar's inner border to resize it (fullscreen mouse capture; live width, saved once on release; adapted from pi-slate) |
-| `src/panels/stack.ts` | panel frames, collapse/scroll, wrapping, theme; row hit map, keyboard cursor, border hint |
+| `src/panels/stack.ts` | panel stack in two styles (`slate`: plain headers beside one thin rail, the look adapted from pi-slate; `boxed`: a frame per panel), collapse/scroll, wrapping, theme; row hit map, keyboard cursor, focus hint |
 | `src/panels/interact.ts` | sidebar mouse (fullscreen: click header toggles, click line inspects, wheel scrolls an overflowing panel) and keyboard focus (`ctrl+alt+f` or `/ui focus`: ↑↓ move, Enter toggle/open, `i` inspect, Esc back) through `onTerminalInput` |
 | `src/panels/inspector.ts` | read-only, scrollable full-text view of a sidebar line or panel (centered dialog; adapted from pi-slate) |
 | `src/panels/data.ts` | context, todos, workspace, usage, subagents, tools, alerts, diagnostics |

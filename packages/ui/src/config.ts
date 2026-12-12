@@ -6,6 +6,7 @@ import type { ConfiguredMode as LayoutMode } from "./modes.js";
 import { isPaletteId, listPalettes } from "./theme/palettes.js";
 import { APPEARANCE_MODES, type AppearanceMode } from "./theme/catalog.js";
 import { LAYOUT_PRESETS, type LayoutPreset } from "./layout/presets.js";
+import { SIDEBAR_STYLES, type SidebarStyle } from "./panels/stack.js";
 
 export const COMPOSER_STYLES = ["off", "comfortable", "compact"] as const;
 export type ComposerStyle = (typeof COMPOSER_STYLES)[number];
@@ -40,6 +41,8 @@ export interface UiConfig {
   layout: LayoutPreset;
   /** Framed composer around the mounted editor; off leaves the editor untouched. */
   composer: ComposerStyle;
+  /** Sidebar panels: slate (plain headers beside one thin rail) or boxed (a frame per panel). */
+  sidebarStyle: SidebarStyle;
   /** Ctrl+A selects the prompt, Ctrl+C copies it, click toggles `[paste #N]`. */
   composerSelection: boolean;
   /** FILES sidebar panel: the working tree's git status, read off the render path. */
@@ -59,7 +62,7 @@ export const MAX_SIDEBAR_WIDTH = 40;
 export const DEFAULT_UI_CONFIG: UiConfig = { version: 1, side: "right", width: 24, mode: "full", palette: "catppuccin-mocha", appearance: "auto", pane: "column",
   toolCards: true, imageTokens: true, tokenRate: true, mcpActivity: true,
   thinkingFold: true, callouts: true, turnLog: true, filesModified: true,
-  layout: "workbench", composer: "off", composerSelection: false, imageShelf: true, imageHover: false, filesPanel: true,
+  layout: "workbench", composer: "off", sidebarStyle: "slate", composerSelection: false, imageShelf: true, imageHover: false, filesPanel: true,
 };
 
 const MODES: readonly LayoutMode[] = ["auto", "full", "focused", "wide"];
@@ -101,6 +104,9 @@ export function parseUiConfig(raw: unknown): UiConfig {
   const composer = value.composer ?? DEFAULT_UI_CONFIG.composer;
   if (typeof composer !== "string" || !(COMPOSER_STYLES as readonly string[]).includes(composer)) fail(`composer must be one of ${COMPOSER_STYLES.join(", ")}`);
 
+  const sidebarStyle = value.sidebarStyle ?? DEFAULT_UI_CONFIG.sidebarStyle;
+  if (typeof sidebarStyle !== "string" || !(SIDEBAR_STYLES as readonly string[]).includes(sidebarStyle)) fail(`sidebarStyle must be one of ${SIDEBAR_STYLES.join(", ")}`);
+
   const features = {} as Record<FeatureKey, boolean>;
   for (const key of FEATURE_KEYS) {
     const flag = value[key] ?? DEFAULT_UI_CONFIG[key];
@@ -109,7 +115,7 @@ export function parseUiConfig(raw: unknown): UiConfig {
   }
 
   return { version: 1, side: side as SidebarSide, width: width as number, mode: mode as LayoutMode, palette: palette as string, appearance: appearance as AppearanceMode, pane: pane as PaneStrategy,
-    layout: layout as LayoutPreset, composer: composer as ComposerStyle, ...features };
+    layout: layout as LayoutPreset, composer: composer as ComposerStyle, sidebarStyle: sidebarStyle as SidebarStyle, ...features };
 }
 
 export function loadUiConfig(): UiConfig {

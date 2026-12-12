@@ -64,6 +64,19 @@ export function createUiOwner(read: () => UiConfig, write?: (next: UiConfig) => 
           help: "Workbench keeps the mode and width above. Quiet hides the sidebar below 100 columns or 30 rows. Slate is quiet plus a 20% rail of 28 to 40 columns.",
         },
         {
+          id: "ui:sidebarStyle",
+          label: "Panel style",
+          group: "Sidebar",
+          scope: "Owner",
+          kind: "choice",
+          value: config.sidebarStyle,
+          choices: [
+            { label: "Slate", value: "slate" },
+            { label: "Boxed", value: "boxed" },
+          ],
+          help: "Slate draws plain panel headers beside one thin rail (the drag handle); boxed draws a frame around each panel.",
+        },
+        {
           id: "ui:pane",
           label: "Mount",
           group: "Sidebar",
