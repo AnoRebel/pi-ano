@@ -43,6 +43,7 @@ Every package, its files and what each file owns. Behaviour lives in the specs u
 | `src/owners/native.ts` | Models (session model/thinking; default model, default thinking and Ctrl+P models through Pi's SettingsManager, probed) and Tools (toggles) owners |
 | `src/owners/mcp.ts` | MCP tab: pi-mcp-adapter's live status, else servers from the config files and imports it loads, in its precedence order; `/mcp-adapter enable\|disable` and `/mcp` handoffs |
 | `src/owners/jobs.ts` | Jobs tab over pi-background-tasks host EventBus v1: refresh, stop, stop-all (confirmed) |
+| `src/owners/hoarder.ts` | Sessions tab over session hoarder's config: on/off, save interval, location, size, prune unreferenced copies |
 
 Row kinds (`SettingsRow.kind` in shared): toggle, choice, model, text, number, secret, list,
 action, handoff, readonly. Owner tabs apply at once through `set()` with a `✓` line and Undo;

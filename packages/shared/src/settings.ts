@@ -1,4 +1,4 @@
-export const SETTINGS_TABS = ["general", "appearance", "ask", "search", "automode", "mcp", "jobs", "models", "tools", "helpers"] as const;
+export const SETTINGS_TABS = ["general", "appearance", "ask", "search", "automode", "mcp", "jobs", "sessions", "models", "tools", "helpers"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /** A list row's value is the enabled item values, in order. */

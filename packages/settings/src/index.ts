@@ -11,6 +11,7 @@ import { createGeneralBackend, buildHubRows, resolveHubHandoff } from './provide
 import { createModelsOwner, createToolsOwner } from './owners/native.js';
 import { createMcpOwner, MCP_STATUS_EVENT, type McpStatusServer } from './owners/mcp.js';
 import { createJobsOwner } from './owners/jobs.js';
+import { createHoarderOwner } from './owners/hoarder.js';
 import { availableHubTabs, createOwnerRegistry, registerOwner, OWNER_REGISTER_EVENT } from './owners/v2.js';
 import { createHubState } from './state.js';
 import { createSettingsHubView, type HubAction } from './view.js';
@@ -68,8 +69,14 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
     if (sessionId === undefined) { retire(true); return; }
     try {
       const jobs = createJobsOwner(pi, ctx);
+      // Session hoarder rows appear only while its package is in Pi's settings.
+      const hoarderInstalled = (): boolean => {
+        try { return JSON.stringify((pi.getSettings?.() as { packages?: unknown } | undefined)?.packages ?? []).includes('pi-session-hoarder'); } catch { return false; }
+      };
+      const hoarder = createHoarderOwner(hoarderInstalled);
       nativeOwners.push(registerOwner(pi, sessionId, createModelsOwner(pi, ctx, () => SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted: ctx.isProjectTrusted() }) as never)), registerOwner(pi, sessionId, createToolsOwner(pi)), registerOwner(pi, sessionId, createMcpOwner(pi, ctx.cwd, () => mcpServers)), registerOwner(pi, sessionId, jobs), { dispose: () => jobs.dispose() });
       void jobs.start();
+      if (hoarderInstalled()) { nativeOwners.push(registerOwner(pi, sessionId, hoarder)); hoarder.start(); }
     } catch { /* owners are optional */ }
     retire(true);
   });

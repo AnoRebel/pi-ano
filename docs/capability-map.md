@@ -6,7 +6,7 @@ outside pi-ano.
 | Capability | Package | Replaces |
 |---|---|---|
 | Terminal UI, dialogs, panels | `@anorebel/pi-ano-ui` + `@anorebel/pi-ano-panels` | pi-atelier, pi-slate |
-| Settings workspace (incl. Models, Tools, MCP, Jobs) | `@anorebel/pi-ano-settings` | — |
+| Settings workspace (incl. Models, Tools, MCP, Jobs, Sessions) | `@anorebel/pi-ano-settings` | — |
 | Ask the human | `@anorebel/pi-ano-ask` | pi-ask-user, rpiv-ask-user-question |
 | Permission gate | `@anorebel/pi-ano-automode` | pi-automode |
 | Search and reading | `@anorebel/pi-ano-search` | pi-web-access, pi-web-search |

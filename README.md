@@ -45,7 +45,7 @@ See [docs/installation.md](docs/installation.md); coming from other Pi extension
 |---|---|
 | `@anorebel/pi-ano` | `pi-ano` CLI: install, doctor, settings migration, revert |
 | `@anorebel/pi-ano-shared` | config store, overflow/ANSI primitives, host probe, display model, dialog placement, settings-owner contract |
-| `@anorebel/pi-ano-settings` | settings hub UI + owner registry + native Models/Tools/MCP/Jobs owners |
+| `@anorebel/pi-ano-settings` | settings hub UI + owner registry + native Models/Tools/MCP/Jobs/Sessions owners |
 | `@anorebel/pi-ano-ui` | pane/sidebar, panels, status row (token rate, MCP activity), tool cards (diffs, grouped reads), image tokens, themes, modes, dialog host |
 | `@anorebel/pi-ano-ask` | `ask_user`, legacy `ask_user_question`, forms and queue |
 | `@anorebel/pi-ano-automode` | rule gate, protected paths, classifier, approval dialog, relay, audit |
@@ -64,7 +64,7 @@ See [docs/installation.md](docs/installation.md); coming from other Pi extension
 
 | Command | Use |
 |---|---|
-| `/settings-hub` | settings: General, Appearance, Models, Tools & safety, MCP, Jobs, and owner tabs that are installed |
+| `/settings-hub` | settings: General, Appearance, Models, Tools & safety, MCP, Jobs, Sessions (with session hoarder), and owner tabs that are installed |
 | `/ui` | `side`, `width`, `mode`, `pane`, `palette`; applies live |
 | `/automode` | gate status and `on/off/allow-all/revoke-session` |
 | `shift+tab` | cycle automode Strict → Ask risky → Allow all |

@@ -32,6 +32,7 @@ dialog is open.
 | Tools | built in | One toggle per tool, for this session only; permission policy points to the Automode tab. |
 | MCP | built in | With pi-mcp-adapter loaded, its live status (state and tool count per server, from its `pi-mcp-adapter/status/v1` event). Before that, servers from the files it loads, in its precedence order: its `imports` (Claude Code, Cursor, OpenCode, VS Code, Windsurf), `~/.config/mcp/mcp.json`, `~/.agents/mcp.json`, `~/.agents/mcp/mcp.json`, `~/.pi/agent/mcp.json`, `~/.pi/agent/mcp-adapter.json`, then the project's `.mcp.json`, `.pi/mcp.json` and `.pi/mcp-adapter.json`; `disabled: true` and Pi's `enabled: false` both count as disabled. With pi-mcp-adapter loaded, a server row prepares `/mcp-adapter enable\|disable <name>`; `/mcp` adds, signs in or removes. |
 | Jobs | built in | Background jobs from pi-background-tasks: refresh, stop one, stop all (both ask first). |
+| Sessions | built in, when `@moyai/pi-session-hoarder` is installed | Session backups: turn them on or off, how often a copy is saved, location, size on disk, and **Prune old copies**, which deletes superseded copies no session record or upload receipt points to (never anything from the last hour). Writes hoarder's own `session-hoarder.json`; changes apply after `/reload`. |
 | Appearance, Ask, Search, Automode, Helpers | other packages | Shown only when that package (ui, ask, search, automode, pringled) registered its owner this session. |
 
 ### Rows and what Enter does
@@ -106,6 +107,7 @@ from `@anorebel/pi-ano-settings/editors` (`createPicker`, `createInputEditor`, `
   and announces itself on `local-permissions:ui-lease`. It closes when another owner's dialog
   takes a lease or a question or permission wait starts.
 - Jobs talks to pi-background-tasks over its host EventBus v1
+- Sessions reads and writes session hoarder's documented `<agent dir>/session-hoarder.json`, and scans its storage folder directly
   (`pi-background-tasks:host:request:v1`); without it the tab says the service is not answering.
 - Models saves defaults through Pi's `SettingsManager` (as General does). Each method is probed,
   so on a host without one (Pi-Bolt's 1.7 API may lack some) that row turns read-only and points

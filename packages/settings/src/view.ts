@@ -48,8 +48,8 @@ export function rowDisplay(row: HubRow): string {
   }
 }
 const EDITS = new Set(['toggle', 'choice', 'model', 'text', 'number', 'secret', 'list', 'action', 'handoff']);
-const labels: Record<HubTab, string> = { general: 'General', appearance: 'Appearance', ask: 'Ask', search: 'Search', automode: 'Automode', mcp: 'MCP', jobs: 'Jobs', models: 'Models', tools: 'Tools & safety', helpers: 'Helpers' };
-const icons: Record<HubTab, string> = { general: '⚙', appearance: '◈', ask: '?', search: '⌕', automode: '⚿', mcp: '⇄', jobs: '▦', models: '◇', tools: '⚒', helpers: '✧' };
+const labels: Record<HubTab, string> = { general: 'General', appearance: 'Appearance', ask: 'Ask', search: 'Search', automode: 'Automode', mcp: 'MCP', jobs: 'Jobs', sessions: 'Sessions', models: 'Models', tools: 'Tools & safety', helpers: 'Helpers' };
+const icons: Record<HubTab, string> = { general: '⚙', appearance: '◈', ask: '?', search: '⌕', automode: '⚿', mcp: '⇄', jobs: '▦', sessions: '⧉', models: '◇', tools: '⚒', helpers: '✧' };
 /** Pads or clips to exactly `width` columns; text that already fits skips the grapheme walk of truncateToWidth. */
 const fit = (text: string, width: number, known = visibleWidth(text)): string => {
   if (width <= 0) return '';
