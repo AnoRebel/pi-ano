@@ -1,6 +1,7 @@
 export const PACKAGE_NAME = "@anorebel/pi-ano-shared";
 
 export * from "./column.js";
+export * from "./command.js";
 export * from "./config.js";
 export * from "./dialogs.js";
 export * from "./host.js";
@@ -16,3 +17,5 @@ export * from "./settings.js";
  */
 export const DIFF_LAUNCHER_EVENT = "pi-ano:diff-review:launcher";
 export const DIFF_OPEN_EVENT = "pi-ano:diff-review:open";
+/** Emitted after a Git viewer app (lazygit, tig…) returns the terminal: anything showing Git state re-reads it. */
+export const GIT_CHANGED_EVENT = "pi-ano:diff-review:git-changed";

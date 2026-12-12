@@ -54,7 +54,7 @@ See [docs/installation.md](docs/installation.md); coming from other Pi extension
 | `@anorebel/pi-ano-panels` | todo/workers/lens panel adapters |
 | `@anorebel/pi-ano-misc` | queue status key, session defaults |
 | `@anorebel/pi-ano-clipboard` | clipboard image preview |
-| `@anorebel/pi-ano-diff-review` | git diff review overlay |
+| `@anorebel/pi-ano-diff-review` | git diff review overlay; optional delta/diff-so-fancy formatting or a lazygit/tig/hunk handoff |
 | `@anorebel/pi-ano-pringled` | feedback and helper commands |
 | `@anorebel/pi-ano-prompt-stash` | prompt stash and shortcut dialog |
 | `@anorebel/pi-ano-memory` | optional, off by default: reviewable memory (capture → consolidate → you approve), `/sleep`; port of pi-sleep-agent |

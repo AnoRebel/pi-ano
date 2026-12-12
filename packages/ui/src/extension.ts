@@ -11,7 +11,7 @@ import { createGitStatusPoller, filesPanel } from "./panels/files.js";
 import { contributionData, createPanelRegistry, PANEL_REGISTER_EVENT, type PanelRegisterRequest } from "./panels/registry.js";
 import { createActivity, renderActivity } from "./status.js";
 import { visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, truncateWithMarker } from "@anorebel/pi-ano-shared";
+import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, GIT_CHANGED_EVENT, truncateWithMarker } from "@anorebel/pi-ano-shared";
 import { createUiOwner } from "./settings.js";
 import { builtinPalette, resolveTheme } from "./theme/palettes.js";
 import { createThemeController } from "./theme/controller.js";
@@ -142,6 +142,8 @@ export default function ui(pi: ExtensionAPI): void {
   pi.events.on(DIFF_LAUNCHER_EVENT, (query) => {
     if (diffButton && query && typeof query === "object") (query as { claimed?: boolean }).claimed = true;
   });
+  // A Git viewer app (lazygit, tig…) may have staged or committed: re-read the FILES panel.
+  pi.events.on(GIT_CHANGED_EVENT, () => { if (filesOn) gitFiles.refresh(); });
   let controls: SidebarControls | undefined;
   /** Keeps `expanded` (which survives restarts) and the live stack in step. */
   const togglePanel = (id: PanelId): void => {

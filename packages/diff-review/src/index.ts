@@ -1,16 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import type { ExtensionAPI, ExtensionContext, Theme } from '@earendil-works/pi-coding-agent';
 import { Key, matchesKey, sliceByColumn, truncateToWidth, type TUI, type TuiMouseEvent } from '@earendil-works/pi-tui';
-import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, mainColumn } from '@anorebel/pi-ano-shared';
-import { displayText, listWorkingChanges, readFileDiff, type FileChange } from './git.ts';
+import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, GIT_CHANGED_EVENT, mainColumn, registerOwner, type RegisteredOwner } from '@anorebel/pi-ano-shared';
+import { displayText, listWorkingChanges, readFileDiff, repositoryRoot, type FileChange } from './git.ts';
+import { createDiffOwner } from './settings.ts';
+import { commandFor, handOff, loadDiffConfig, runFormatter, sanitizeAnsi, withWidth, type HandoffTui } from './tools.ts';
 
 interface AskTarget { path: string; hunk?: string }
-type ReviewTarget = AskTarget | { directory: true };
+type ReviewTarget = AskTarget | { directory: true } | { viewer: true };
 const directoryPath = (base: string, value: string) => resolve(base, value === '~' ? homedir() : value.startsWith('~/') ? homedir() + value.slice(1) : value);
 const tildify = (path: string) => { const home = homedir(); return path === home ? '~' : path.startsWith(home + '/') ? '~' + path.slice(home.length) : path; };
 const filename = (value: string) => displayText(value).replaceAll('\n', '↵');
+/** The configured viewer app's argv; an Error when its command cannot be split (shown when it is opened). */
+const viewerArgv = (): string[] | Error | undefined => { try { return commandFor(loadDiffConfig().config, 'viewer'); } catch (error) { return error as Error; } };
 
 class DiffView {
   private files: FileChange[] = [];
@@ -27,6 +31,14 @@ class DiffView {
   private controller?: AbortController;
   private detailController?: AbortController;
   private layout?: { fileRows: number; diffStart: number; diffRows: number; titleRow: number; askStart: number };
+  /** Diff pane width of the last frame; the formatter's {width}. */
+  private width?: number;
+  /** Width the shown diff was formatted at, or undefined while it uses the built-in colouring. */
+  private formattedAt?: number;
+  /** Formatter program in use, the viewer app's name, and a one-line note for the summary row. */
+  private formatter?: string;
+  private viewer?: string;
+  private note = '';
 
   constructor(private tui: TUI, private theme: Theme, private cwd: string, private done: (target?: ReviewTarget) => void) {
     void this.refresh();
@@ -55,6 +67,8 @@ class DiffView {
   }
 
   async select(index: number, keepPlace = false) {
+    const viewer = viewerArgv();
+    this.viewer = Array.isArray(viewer) ? basename(viewer[0]!) : undefined;
     this.selected = Math.max(0, Math.min(index, this.files.length - 1));
     if (!keepPlace) { this.top = 0; this.left = 0; this.hunk = undefined; }
     const rows = this.layout?.fileRows ?? 5;
@@ -68,12 +82,36 @@ class DiffView {
     this.tui.requestRender();
     if (!file) return;
     try {
-      const text = await readFileDiff(this.cwd, file, controller.signal);
+      const text = await this.read(file, controller.signal);
       if (!controller.signal.aborted && !this.disposed) this.lines = text.split('\n');
     } catch (error) {
       if (!controller.signal.aborted && !this.disposed) this.lines = [`Git review failed: ${String(error)}`];
     }
     if (!controller.signal.aborted && !this.disposed) this.tui.requestRender();
+  }
+
+  /** Reads the file's diff, through the configured formatter when there is one; any failure falls back with a note. */
+  private async read(file: FileChange, signal: AbortSignal): Promise<string> {
+    const { config, error } = loadDiffConfig();
+    this.note = error ? `diff.json ignored: ${error}` : '';
+    this.formatter = undefined;
+    this.formattedAt = undefined;
+    let argv: string[] | undefined;
+    try { argv = commandFor(config, 'formatter'); } catch (cause) { return `Formatter skipped (${String(cause)}); built-in diff\n${await readFileDiff(this.cwd, file, signal)}`; }
+    if (!argv || file.untracked) return readFileDiff(this.cwd, file, signal);
+    const width = this.width ?? Math.max(20, Math.min(108, this.tui.terminal.columns - 4));
+    this.formattedAt = width;
+    try {
+      const command = withWidth(argv, width);
+      const text = sanitizeAnsi(await readFileDiff(this.cwd, file, signal, diff => runFormatter(command, diff, { cwd: this.cwd, signal })));
+      this.formatter = basename(argv[0]!);
+      return text;
+    } catch (cause) {
+      if (signal.aborted) throw cause;
+      this.formattedAt = undefined;
+      const reason = displayText(cause instanceof Error ? cause.message : String(cause)).replaceAll('\n', ' ');
+      return `Formatter failed (${reason}); built-in diff\n${await readFileDiff(this.cwd, file, signal)}`;
+    }
   }
 
   close(target?: ReviewTarget) {
@@ -93,6 +131,12 @@ class DiffView {
     if (data === 'd') return this.close({ directory: true });
     if (data === 'r') { void this.refresh(); return; }
     if (data === 'a') return this.ask();
+    if (data === 'o') {
+      if (viewerArgv()) return this.close({ viewer: true });
+      this.note = 'No viewer app set: choose one in /settings-hub (Appearance › Git diff)';
+      this.tui.requestRender();
+      return;
+    }
     if (matchesKey(data, Key.tab) || matchesKey(data, Key.enter)) this.focus = this.focus === 'files' ? 'diff' : 'files';
     else if (matchesKey(data, Key.left)) this.left = Math.max(0, this.left - 8);
     else if (matchesKey(data, Key.right)) this.left += 8;
@@ -129,7 +173,8 @@ class DiffView {
     else if (event.y >= layout.diffStart && event.y < layout.diffStart + layout.diffRows) {
       this.focus = 'diff';
       const line = this.top + event.y - layout.diffStart;
-      this.hunk = this.lines.slice(0, line + 1).reverse().find(value => value.startsWith('@@'));
+      // Formatted output has no reliable hunk headers: asking covers the whole file then.
+      if (!this.formatter) this.hunk = this.lines.slice(0, line + 1).reverse().find(value => value.startsWith('@@'));
       this.tui.requestRender();
     }
     return { handled: true, focus: true };
@@ -139,6 +184,8 @@ class DiffView {
     const height = Math.max(1, this.tui.terminal.rows - 2);
     if (width < 12 || height < 10) { this.layout = undefined; return [truncateToWidth('Git diff · Esc closes', width)]; }
     const bodyWidth = width - 2;
+    this.width = bodyWidth;
+    if (this.formattedAt !== undefined && this.formattedAt !== bodyWidth) { this.formattedAt = bodyWidth; void this.select(this.selected, true); }
     const fileRows = Math.max(1, Math.min(8, Math.floor((height - 7) * 0.35)));
     const titleRow = fileRows + 4, diffStart = titleRow + 1, diffRows = height - diffStart - 2;
     this.layout = { fileRows, titleRow, diffStart, diffRows, askStart: width - 8 };
@@ -147,7 +194,7 @@ class DiffView {
     const box = (line: string) => `│${truncateToWidth(line, bodyWidth, '', true)}│`;
     const border = (left: string, right: string) => this.theme.fg('border', left + '─'.repeat(bodyWidth) + right);
     const added = this.files.reduce((sum, file) => sum + file.added, 0), removed = this.files.reduce((sum, file) => sum + file.removed, 0);
-    const summary = this.message || `${this.partial ? 'Partial list · ' : ''}${this.files.length} files · +${added} -${removed} · staged + unstaged`;
+    const summary = this.message || this.note || `${this.partial ? 'Partial list · ' : ''}${this.files.length} files · +${added} -${removed} · staged + unstaged${this.formatter ? ` · ${this.formatter}` : ''}`;
     const rows = Array.from({ length: fileRows }, (_, row) => {
       const index = this.fileTop + row, file = this.files[index];
       if (!file) return box('');
@@ -160,6 +207,8 @@ class DiffView {
     const title = truncateToWidth(`${this.focus === 'diff' ? '› ' : ''}${name}`, bodyWidth - 8, '…', true) + ' [ Ask ]';
     const body = Array.from({ length: diffRows }, (_, row) => {
       const line = this.lines[this.top + row] ?? '';
+      // Formatter output carries its own (sanitised) SGR colours; reset before the border.
+      if (this.formatter) return box(sliceByColumn(line, this.left, bodyWidth) + '\x1b[0m');
       const color = line.startsWith('+') ? 'success' : line.startsWith('-') ? 'error' : line.startsWith('@@') ? 'accent' : 'text';
       return box(this.theme.fg(color, sliceByColumn(line, this.left, bodyWidth)));
     });
@@ -167,7 +216,7 @@ class DiffView {
     return [directory, box(this.theme.fg('accent', summary)),
       box(this.theme.fg('muted', `${this.focus === 'files' ? '›' : ' '} FILES · click / ↑↓ · wheel scrolls this list`)),
       ...rows, border('├', '┤'), box(this.theme.fg('accent', title)), ...body,
-      box(this.theme.fg('muted', `Tab files/diff · a ask${this.hunk ? ' hunk' : ''} · d directory · r refresh · Esc close · ${this.top + 1}/${this.lines.length}`)), border('╰', '╯')];
+      box(this.theme.fg('muted', `Tab files/diff · a ask${this.hunk ? ' hunk' : ''}${this.viewer ? ` · o ${filename(this.viewer)}` : ''} · d directory · r refresh · Esc close · ${this.top + 1}/${this.lines.length}`)), border('╰', '╯')];
   }
 }
 
@@ -176,21 +225,48 @@ export default function (pi: ExtensionAPI) {
   let busy = false, sessionAlive = false;
   let reviewCwd: string | undefined;
   let lifetime = new AbortController();
+  let owner: RegisteredOwner | undefined;
   const widget = 'git-diff-launcher';
+  // Other pi-ano dialogs announce themselves here; a viewer app never takes the terminal from one.
+  const leases = new Set<string>();
+  pi.events.on('local-permissions:ui-lease', (event: any) => {
+    if (!event || typeof event.id !== 'string' || event.id.startsWith('diff-review:')) return;
+    if (event.active) leases.add(event.id); else leases.delete(event.id);
+  });
 
-  async function openDiff(ctx: ExtensionContext, directory?: string) {
+  /** Hands the terminal to the configured viewer app in the repository root, then tells Git-state readers to refresh. */
+  async function runViewer(ctx: ExtensionContext, cwd: string) {
+    const argv = viewerArgv();
+    if (argv instanceof Error) { ctx.ui.notify(`Git viewer app: ${argv.message}`, 'error'); return; }
+    if (!argv) { ctx.ui.notify('No Git viewer app is set; choose one in /settings-hub (Appearance › Git diff).', 'info'); return; }
+    if (leases.size) { ctx.ui.notify('Close the open dialog before opening the Git viewer app.', 'info'); return; }
+    let root: string;
+    try { root = await repositoryRoot(cwd); } catch { ctx.ui.notify(`Not a Git repository: ${filename(tildify(cwd))}`, 'warning'); return; }
+    const notice = await ctx.ui.custom<string | undefined>((tui, _theme, _keys, done) => {
+      queueMicrotask(() => { void handOff(tui as unknown as HandoffTui, argv, root).then(done); });
+      return { render: () => [], invalidate() {} };
+    }, { overlay: true });
+    try { pi.events.emit(GIT_CHANGED_EVENT, {}); } catch { /* stale runtime */ }
+    if (notice) ctx.ui.notify(notice, 'warning');
+  }
+
+  async function openDiff(ctx: ExtensionContext, args = '') {
     if (active) { active.close(); return; }
     if (busy) return;
     if (!ctx.hasUI || ctx.mode !== 'tui') { ctx.ui.notify('/diff requires the terminal UI', 'warning'); return; }
     const prompt = { active: false };
     pi.events.emit('local-permissions:prompt-state', prompt);
     if (prompt.active) { ctx.ui.notify('Finish the active approval or question before opening Git diff.', 'info'); return; }
+    // `/diff --builtin [directory]` always opens the built-in view, even with a viewer app set.
+    const builtin = /^--builtin(\s|$)/.test(args.trim());
+    const directory = builtin ? args.trim().slice('--builtin'.length) : args;
     const lease = `diff-review:${randomUUID()}`;
     busy = true;
     pi.events.emit('local-permissions:ui-lease', { id: lease, active: true });
     const signal = lifetime.signal;
     let cwd = directory?.trim() ? directoryPath(ctx.cwd, directory.trim()) : reviewCwd ?? ctx.cwd;
     try {
+      if (!builtin && viewerArgv()) { reviewCwd = cwd; await runViewer(ctx, cwd); return; }
       for (;;) {
       if (signal.aborted) return;
       reviewCwd = cwd;
@@ -215,6 +291,7 @@ export default function (pi: ExtensionAPI) {
         } });
       } finally { view?.dispose(); if (active === view) active = undefined; }
       if (signal.aborted) return;
+      if (target && 'viewer' in target) { await runViewer(ctx, cwd); continue; }
       if (target && 'directory' in target) {
         const next = await ctx.ui.input(`Git repository directory (relative to ${filename(cwd)})`, cwd, { signal });
         if (signal.aborted) return;
@@ -235,7 +312,7 @@ export default function (pi: ExtensionAPI) {
   }
 
   pi.registerCommand('diff', {
-    description: 'Review Git files and diffs: /diff [directory]; d or click header to change repository',
+    description: 'Review Git files and diffs: /diff [--builtin] [directory]; opens your viewer app when one is set',
     handler: (args, ctx) => openDiff(ctx, args),
   });
   let launcherCtx: ExtensionContext | undefined;
@@ -250,6 +327,10 @@ export default function (pi: ExtensionAPI) {
     lifetime.abort(); lifetime = new AbortController(); reviewCwd = undefined;
     sessionAlive = ctx.hasUI && ctx.mode === 'tui';
     launcherCtx = sessionAlive ? ctx : undefined;
+    try {
+      owner?.dispose();
+      owner = registerOwner(pi, ctx.sessionManager.getSessionId(), createDiffOwner());
+    } catch { owner = undefined; /* no settings hub: diff.json still works */ }
     if (!sessionAlive) return;
     ctx.ui.setWidget(widget, (_tui, theme) => {
       const label = '[Git diff]';
@@ -278,6 +359,7 @@ export default function (pi: ExtensionAPI) {
   pi.on('tool_result', event => { if (active && ['write', 'edit', 'bash'].includes(event.toolName)) void active.refresh(); });
   pi.on('session_shutdown', (_event, ctx) => {
     sessionAlive = false; launcherCtx = undefined; lifetime.abort();
+    owner?.dispose(); owner = undefined;
     active?.close();
     if (ctx.hasUI && ctx.mode === 'tui') ctx.ui.setWidget(widget, undefined);
   });

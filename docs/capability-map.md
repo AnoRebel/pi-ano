@@ -12,7 +12,7 @@ outside pi-ano.
 | Search and reading | `@anorebel/pi-ano-search` | pi-web-access, pi-web-search |
 | Queue/footer status, session defaults | `@anorebel/pi-ano-misc` | — |
 | Clipboard preview | `@anorebel/pi-ano-clipboard` | — |
-| Diff review | `@anorebel/pi-ano-diff-review` | — |
+| Diff review (built-in overlay, or your formatter such as delta / diff-so-fancy, or a viewer app such as lazygit / tig / hunk) | `@anorebel/pi-ano-diff-review` | — |
 | Feedback helpers | `@anorebel/pi-ano-pringled` | — |
 | Prompt stash | `@anorebel/pi-ano-prompt-stash` | — |
 | Subagents (`subagent` tool: parallel runs, chains, workflows, acceptance gates, built-in agents, web research agents, `/council`, missions, detached runs, schedules, forked context, agent memory, worktrees, messages, fleet, `subagents:rpc:v1`) | `@anorebel/pi-ano-subagents` | pi-subagents (inactive while pi-subagents is installed; `pi-ano migrate` swaps them) |

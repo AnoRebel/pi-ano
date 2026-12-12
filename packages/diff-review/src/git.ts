@@ -31,7 +31,7 @@ export interface FileChange {
   untracked: boolean;
 }
 
-async function repositoryRoot(cwd: string, signal?: AbortSignal): Promise<string> {
+export async function repositoryRoot(cwd: string, signal?: AbortSignal): Promise<string> {
   const result = await runGit(cwd, ['rev-parse', '--show-toplevel'], signal);
   return result.output.replace(/\r?\n$/, '');
 }
@@ -68,12 +68,26 @@ export async function listWorkingChanges(cwd: string, signal?: AbortSignal): Pro
     truncated: unstaged.truncated || staged.truncated || status.truncated };
 }
 
-export async function readFileDiff(cwd: string, file: FileChange, signal?: AbortSignal): Promise<string> {
+/**
+ * One file's staged and unstaged diff. With `format`, Git colours its output (`--color=always`; external diff
+ * and textconv stay off) and `format` turns each section's raw text into display text; the caller must then
+ * pass the whole result through sanitizeAnsi.
+ */
+export async function readFileDiff(cwd: string, file: FileChange, signal?: AbortSignal,
+  format?: (diff: string) => Promise<string>): Promise<string> {
   if (file.untracked) return 'Untracked path — contents are not read by this review.';
   const root = await repositoryRoot(cwd, signal);
+  const args = format ? ['--color=always', ...diffArgs.slice(1)] : diffArgs;
+  const section = async (title: string, extra: string[]) => {
+    const result = await runGit(root, ['diff', ...extra, ...args, '--', file.path], signal);
+    const text = format && result.output.trim()
+      ? (await format(result.output)).trimEnd() + (result.truncated ? '\n[Diff truncated: output limit reached]' : '')
+      : shown(result).trimEnd();
+    return `${title}\n${text || 'No changes'}`;
+  };
   const sections = await Promise.all([
-    file.unstaged ? runGit(root, ['diff', ...diffArgs, '--', file.path], signal).then(result => `Unstaged changes\n${shown(result).trimEnd() || 'No changes'}`) : '',
-    file.staged ? runGit(root, ['diff', '--cached', ...diffArgs, '--', file.path], signal).then(result => `Staged changes\n${shown(result).trimEnd() || 'No changes'}`) : '',
+    file.unstaged ? section('Unstaged changes', []) : '',
+    file.staged ? section('Staged changes', ['--cached']) : '',
   ]);
   return bounded(sections.filter(Boolean).join('\n\n') || 'No changes');
 }

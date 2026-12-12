@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test';
+import { test, expect, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +6,10 @@ import { execFileSync } from 'node:child_process';
 import { sdk, tui, runtimeNodeModules } from '../../../tests/preload.ts';
 const { discoverAndLoadExtensions } = sdk;
 const { visibleWidth } = tui;
+
+// No diff.json: the defaults (built-in colouring, no viewer app) must behave exactly as before.
+beforeEach(() => { process.env.PI_CODING_AGENT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-diff-agent-')); });
+afterEach(() => { delete process.env.PI_CODING_AGENT_DIR; });
 
 const loaded = await discoverAndLoadExtensions([`${import.meta.dir}/../src/index.ts`], '/tmp', '/tmp/pi-diff-loader-only');
 expect(loaded.errors).toEqual([]);
