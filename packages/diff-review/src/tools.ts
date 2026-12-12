@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
-import { delimiter, join } from 'node:path';
-import { loadConfig, saveConfig, splitCommand } from '@anorebel/pi-ano-shared';
+import { loadConfig, onPath, saveConfig, splitCommand } from '@anorebel/pi-ano-shared';
+
+export { onPath };
 
 /** Formatters read a diff on stdin and print ANSI; `{width}` becomes the diff pane's width. */
 export const FORMATTERS = { none: '', delta: 'delta --paging=never --width {width}', 'diff-so-fancy': 'diff-so-fancy', custom: '' } as const;
@@ -50,13 +50,6 @@ export function commandFor(config: DiffConfig, kind: 'formatter' | 'viewer'): st
   return argv.length ? argv : undefined;
 }
 export const withWidth = (argv: string[], width: number): string[] => argv.map(arg => arg.replaceAll('{width}', String(Math.max(1, Math.floor(width)))));
-
-/** True when `program` is an executable path or found on PATH. */
-export function onPath(program: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const executable = (path: string) => { try { accessSync(path, constants.X_OK); return true; } catch { return false; } };
-  if (program.includes('/')) return executable(program);
-  return (env.PATH ?? '').split(delimiter).some(dir => dir && executable(join(dir, program)));
-}
 
 const SGR = /^\x1b\[[0-9;:]*m$/;
 // ESC sequences (CSI, OSC, DCS/SOS/PM/APC, two-byte) or any single control character.

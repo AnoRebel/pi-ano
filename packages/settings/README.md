@@ -27,7 +27,7 @@ dialog is open.
 
 | Tab | Source | Rows |
 |---|---|---|
-| General | Pi settings | Startup display, collapse changelog (saved as User defaults with Save); `/settings` handoff. |
+| General | Pi settings | Startup display, collapse changelog, the Ctrl+G editor (saved as User defaults with Save); `/settings` handoff. |
 | Models | built in | This session's model and thinking level; the default model, default thinking and the models Ctrl+P cycles through (saved to Pi's settings); `/login`, `/logout`. |
 | Tools | built in | One toggle per tool, for this session only; permission policy points to the Automode tab. |
 | MCP | built in | With pi-mcp-adapter loaded, its live status (state and tool count per server, from its `pi-mcp-adapter/status/v1` event). Before that, servers from the files it loads, in its precedence order: its `imports` (Claude Code, Cursor, OpenCode, VS Code, Windsurf), `~/.config/mcp/mcp.json`, `~/.agents/mcp.json`, `~/.agents/mcp/mcp.json`, `~/.pi/agent/mcp.json`, `~/.pi/agent/mcp-adapter.json`, then the project's `.mcp.json`, `.pi/mcp.json` and `.pi/mcp-adapter.json`; `disabled: true` and Pi's `enabled: false` both count as disabled. With pi-mcp-adapter loaded, a server row prepares `/mcp-adapter enable\|disable <name>`; `/mcp` adds, signs in or removes. |
@@ -68,6 +68,17 @@ line describes the open editor. An unavailable row says why on Enter.
   `↻ Reload needed · Ctrl+R` and a **Reload now** button appears; either closes the hub and
   reloads Pi (the same as `/reload`). Rows that apply to new sessions or the next startup
   (default model, Ctrl+P models, General) say so in their help instead.
+- General's **Ctrl+G editor** (`↻`) picks what Pi's "edit in external editor" key
+  (`app.editor.external`) runs: Default removes `externalEditor` from the User settings.json,
+  so Pi falls back to `$VISUAL`, then `$EDITOR`, then nano (the picker shows what that resolves
+  to); the presets are the editors found on PATH (nvim, vim, nano, hx, micro, `emacs -nw`, kak,
+  `code --wait`, `cursor --wait`, `zed --wait`, `subl -w`); **Custom…** moves to **Ctrl+G
+  command**, where any one-line command can be typed (a program missing from PATH only warns).
+  Pi splits the command on single spaces with no shell and appends the file path, so quotes are
+  passed through as they are: use a small wrapper script for anything that needs quoting. The
+  value is written atomically (temp file and rename, other keys kept). Pi (and Pi-Bolt) read it
+  only at startup and on `/reload`, so after Save the hub shows `↻ Reload needed · Ctrl+R`. A
+  Project `externalEditor` still wins; the help shows what Ctrl+G runs now and where it comes from.
 
 Keys: `tab`/`shift+tab` or `←`/`→` switch tabs, `↑`/`↓` move, `enter`/`space` change or open a
 row, `/` searches, `ctrl+↑`/`ctrl+↓` jump between groups, `esc` closes (or closes the open

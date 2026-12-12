@@ -1,3 +1,13 @@
+import { accessSync, constants } from "node:fs";
+import { delimiter, join } from "node:path";
+
+/** True when `program` is an executable path or found on PATH. */
+export function onPath(program: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const executable = (path: string) => { try { accessSync(path, constants.X_OK); return true; } catch { return false; } };
+  if (program.includes("/")) return executable(program);
+  return (env.PATH ?? "").split(delimiter).some(dir => dir && executable(join(dir, program)));
+}
+
 /**
  * Splits a command template into argv without a shell: whitespace separates words, '…' is literal,
  * "…" allows \" and \\, and a backslash outside quotes escapes the next character. No variables, globs,

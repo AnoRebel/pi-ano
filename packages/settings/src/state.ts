@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { HUB_TABS, type HubTab, type HubSnapshot, type HubDefaults, type HubEdit } from './contracts.js';
-const keys = ['quietStartup','collapseChangelog'];
+const keys = ['quietStartup','collapseChangelog','externalEditor'];
 /** Only General is drafted locally; owner tabs apply through their owner's set(). */
 export function createHubState(initial:HubSnapshot, defaults:HubDefaults, tabs:readonly HubTab[] = HUB_TABS) {
   let values=structuredClone(initial), saved=structuredClone(initial);

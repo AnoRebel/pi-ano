@@ -7,7 +7,8 @@ const isEditorLike = (focus: unknown): boolean =>
 import { getDisplaySettingsViewportHeight } from './layout.js';
 import { mountDialog } from '@anorebel/pi-ano-ui';
 import { dialogPlacement, type SettingsOwner } from '@anorebel/pi-ano-shared';
-import { createGeneralBackend, buildHubRows, resolveHubHandoff } from './providers.js';
+import { createGeneralBackend, buildHubRows, resolveHubHandoff, CUSTOM_EDITOR, editorWarning, normalizeEditorCommand } from './providers.js';
+import { join } from 'node:path';
 import { createModelsOwner, createToolsOwner } from './owners/native.js';
 import { createMcpOwner, MCP_STATUS_EVENT, type McpStatusServer } from './owners/mcp.js';
 import { createJobsOwner } from './owners/jobs.js';
@@ -107,7 +108,7 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
       };
       const run = { id, sessionId, cancel: () => complete() }; active = run;
       try {
-        const general = dependencies.createGeneral?.(ctx) ?? createGeneralBackend(SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted: ctx.isProjectTrusted() }));
+        const general = dependencies.createGeneral?.(ctx) ?? createGeneralBackend(SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted: ctx.isProjectTrusted() }), { settingsPath: join(getAgentDir(), 'settings.json') });
         const nativeTabs: HubTab[] = ['general', 'models', 'tools'];
         const tabs = availableHubTabs(registry, sessionId);
         // Only General is drafted here; every owner tab applies its rows through the owner's set().
@@ -193,8 +194,11 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
             else if (action === 'save') {
               saving.add(tab); requestRender();
               try {
+                const before = general.read().values.externalEditor;
                 const saved = await general.save(state.read().general); if (live()) state.markApplied(tab, saved.values);
-                if (live()) notice = 'User defaults saved; higher-priority overrides remain unchanged.';
+                // Pi reads externalEditor into its own SettingsManager at startup and on /reload only.
+                if (saved.values.externalEditor !== before) reloadPending = true;
+                if (live()) notice = `User defaults saved; higher-priority overrides remain unchanged.${saved.values.externalEditor !== before ? ' · ↻ Ctrl+R reloads now so Ctrl+G uses the new editor' : ''}`;
               } catch (error) {
                 if (live()) {
                   const draft = state.read().general;
@@ -241,8 +245,14 @@ export default function settingsHub(pi: ExtensionAPI, dependencies: { createGene
                   return;
                 }
                 if (tab === 'general') {
-                  applyEdit({ tab: 'general', patch: { [row.id]: value } });
-                  notice = `${actual.label}: ${describeValue(actual, value)} · unsaved, Save applies`; requestRender();
+                  if (actual.id === 'externalEditor' && value === CUSTOM_EDITOR) {
+                    state.focus.general = 'externalEditorCommand';
+                    notice = 'Custom editor: press Enter on Ctrl+G command and type it.'; requestRender(); return;
+                  }
+                  const editor = actual.id === 'externalEditor' || actual.id === 'externalEditorCommand';
+                  const next = editor ? normalizeEditorCommand(String(value)) : value, warning = editor && next ? editorWarning(String(next)) : undefined;
+                  applyEdit({ tab: 'general', patch: { [editor ? 'externalEditor' : row.id]: next } });
+                  notice = `${actual.label}: ${editor ? next || 'Default' : describeValue(actual, value)} · unsaved, Save applies${warning ? ` · ⚠ ${warning}` : ''}`; requestRender();
                 }
               } catch (error) { notice = `✗ ${safeError(error)}`; requestRender(); }
             },

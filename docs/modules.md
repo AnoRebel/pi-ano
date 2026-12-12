@@ -39,7 +39,7 @@ Every package, its files and what each file owns. Behaviour lives in the specs u
 | `src/view.ts` | tab bar, section rail, rows with kind marks, search, details, help, mouse and keyboard; hosts the inline editor; Enter behaviour per row kind |
 | `src/editors.ts` | searchable single/multi/ordered picker, text/number/secret input with validation, model choices grouped by provider |
 | `src/layout.ts` | responsive hub layout + viewport height |
-| `src/providers.ts` | native rows (General, Models, Tools) and the handoff command allowlist |
+| `src/providers.ts` | native rows (General, with the Ctrl+G editor and its atomic `externalEditor` write; Models; Tools) and the handoff command allowlist |
 | `src/owners/v2.ts` | re-exports the shared owner registry; dynamic tab helper |
 | `src/owners/native.ts` | Models (session model/thinking; default model, default thinking and Ctrl+P models through Pi's SettingsManager, probed) and Tools (toggles) owners |
 | `src/owners/mcp.ts` | MCP tab: pi-mcp-adapter's live status, else servers from the config files and imports it loads, in its precedence order; `/mcp-adapter enable\|disable` and `/mcp` handoffs |

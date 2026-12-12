@@ -28,10 +28,10 @@ test('settings hub state native General settings stage before Save and retain al
     expect(backend.read().values.quietStartup).toBe('header'); const before=await fs.readFile(file,'utf8');
     expect(await fs.readFile(file,'utf8')).toBe(before);
     for(const value of [false,true,'header']) {
-      await backend.save({quietStartup:value,collapseChangelog:true});
+      await backend.save({quietStartup:value,collapseChangelog:true,externalEditor:''});
       const saved=JSON.parse(await fs.readFile(file,'utf8')); expect(saved.quietStartup).toBe(value);expect(saved.unrelated).toEqual({keep:true});
     }
-    await expect(backend.save({quietStartup:'bad',collapseChangelog:true})).rejects.toThrow();
+    await expect(backend.save({quietStartup:'bad',collapseChangelog:true,externalEditor:''})).rejects.toThrow();
   } finally { await fs.rm(dir,{recursive:true,force:true}); }
 });
 
@@ -44,7 +44,7 @@ test('settings hub state reports trusted project overrides without changing thei
     const file=path.join(project,'.pi/settings.json');const bytes=JSON.stringify({quietStartup:false});await fs.writeFile(file,bytes);
     const backend=createGeneralBackend(sdk.SettingsManager.create(project,user,{projectTrusted:true}));
     expect(backend.read().values.quietStartup).toBe('header');expect(backend.read().effective.quietStartup).toBe(false);expect(backend.read().sources.quietStartup).toBe('Project');
-    await backend.save({quietStartup:true,collapseChangelog:false});expect(await fs.readFile(file,'utf8')).toBe(bytes);expect(backend.read().effective.quietStartup).toBe(false);
+    await backend.save({quietStartup:true,collapseChangelog:false,externalEditor:''});expect(await fs.readFile(file,'utf8')).toBe(bytes);expect(backend.read().effective.quietStartup).toBe(false);
     const untrusted=createGeneralBackend(sdk.SettingsManager.create(project,user,{projectTrusted:false}));expect(untrusted.read().sources.quietStartup).toBe('User');
   } finally { await fs.rm(dir,{recursive:true,force:true}); }
 });
@@ -55,13 +55,13 @@ test('settings hub state native backend refuses malformed files and surfaces err
   try {
     const file=path.join(dir,'settings.json');await fs.writeFile(file,'{broken');
     const backend=createGeneralBackend(sdk.SettingsManager.create(dir,dir,{projectTrusted:false}));
-    await expect(backend.save({quietStartup:true,collapseChangelog:true})).rejects.toThrow();expect(await fs.readFile(file,'utf8')).toBe('{broken');
+    await expect(backend.save({quietStartup:true,collapseChangelog:true,externalEditor:''})).rejects.toThrow();expect(await fs.readFile(file,'utf8')).toBe('{broken');
     await fs.writeFile(file,'SECRET-DO-NOT-DISPLAY');
     const redacted=createGeneralBackend(sdk.SettingsManager.create(dir,dir,{projectTrusted:false}));
     expect(redacted.read().error).not.toContain('SECRET');
     const manager=sdk.SettingsManager.inMemory({}); const broken=createGeneralBackend(manager);
     manager.flush=async()=>{}; manager.drainErrors=()=>[{scope:'global',error:new Error('disk full')}];
-    await expect(broken.save({quietStartup:true,collapseChangelog:true})).rejects.toThrow('disk full');
+    await expect(broken.save({quietStartup:true,collapseChangelog:true,externalEditor:''})).rejects.toThrow('disk full');
   } finally { await fs.rm(dir,{recursive:true,force:true}); }
 });
 
@@ -73,11 +73,11 @@ test('settings hub state reports partially persisted defaults rather than the op
     if (scope === 'global' && next !== undefined) { if (++writes === 2) throw new Error('disk full'); bytes = next; }
   } }, { projectTrusted: false });
   const backend = createGeneralBackend(manager); let failure: any;
-  try { await backend.save({ quietStartup: true, collapseChangelog: false }); } catch (error) { failure = error; }
+  try { await backend.save({ quietStartup: true, collapseChangelog: false, externalEditor: '' }); } catch (error) { failure = error; }
   expect(failure).toBeInstanceOf(Error); expect(failure.message).toContain('disk full');
   expect(JSON.parse(bytes)).toEqual({ quietStartup: true, collapseChangelog: true, unrelated: 'keep' });
-  expect(backend.read().values).toEqual({ quietStartup: true, collapseChangelog: true });
+  expect(backend.read().values).toEqual({ quietStartup: true, collapseChangelog: true, externalEditor: '' });
   expect(failure.message).toContain('quietStartup=true'); expect(failure.message).toContain('collapseChangelog=true');
-  await backend.save({ quietStartup: true, collapseChangelog: false });
-  expect(backend.read().values).toEqual({ quietStartup: true, collapseChangelog: false }); expect(JSON.parse(bytes).unrelated).toBe('keep');
+  await backend.save({ quietStartup: true, collapseChangelog: false, externalEditor: '' });
+  expect(backend.read().values).toEqual({ quietStartup: true, collapseChangelog: false, externalEditor: '' }); expect(JSON.parse(bytes).unrelated).toBe('keep');
 });
