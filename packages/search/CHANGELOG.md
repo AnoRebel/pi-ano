@@ -1,5 +1,13 @@
 # @anorebel/pi-ano-search
 
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [4856a70]
+  - @anorebel/pi-ano-settings@0.6.1
+  - @anorebel/pi-ano-shared@0.6.1
+
 ## 0.6.0
 
 ### Patch Changes

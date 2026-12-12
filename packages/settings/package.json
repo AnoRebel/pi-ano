@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano-settings",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Settings hub for Pi Coding Agent, with an owner registry other packages plug into",
   "license": "MIT",
   "author": "Ano Rebel",

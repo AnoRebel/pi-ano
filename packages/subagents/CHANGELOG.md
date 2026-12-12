@@ -1,5 +1,11 @@
 # @anorebel/pi-ano-subagents
 
+## 0.6.1
+
+### Patch Changes
+
+- @anorebel/pi-ano-shared@0.6.1
+
 ## 0.6.0
 
 ### Patch Changes
