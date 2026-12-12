@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
+import { fakeNpmBin } from "../../../tests/harness/fake-npm";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const repo = resolve(import.meta.dir, "..", "..", "..");
@@ -97,5 +98,47 @@ test("migrate converts legacy configs, parks the legacy permissions extension an
 test("usage lists every command", () => {
   const result = run(["nope"]);
   expect(result.code).toBe(2);
-  for (const command of ["doctor", "install", "migrate", "revert"]) expect(result.out).toContain(command);
+  for (const command of ["doctor", "install", "migrate", "revert", "feedback", "--feedback"]) expect(result.out).toContain(command);
+});
+
+test("feedback install|status|remove manage the browser review add-on with npm from PATH", () => {
+  const bin = fakeNpmBin();
+  const env = { PATH: `${bin}${delimiter}${process.env.PATH}` };
+  const vendor = join(agentDir, "pi-ano", "vendor", "feedback");
+  try {
+    expect(run(["feedback", "status"], env).out).toContain("not installed");
+    const installed = run(["feedback", "install"], env);
+    expect(installed.code).toBe(0);
+    expect(installed.out).toContain("~195 MB");
+    expect(installed.out).toContain("npm: added 323 packages");
+    expect(readFileSync(join(bin, "npm.log"), "utf8")).toContain(`--prefix ${vendor} --omit=dev --no-audit --no-fund --legacy-peer-deps --ignore-scripts pi-feedback@^0.1`);
+    expect(run(["feedback", "status"], env).out).toContain(`installed at ${vendor}`);
+    expect(run(["feedback", "remove"], env).out).toContain(`removed ${vendor}`);
+    expect(existsSync(vendor)).toBe(false);
+    const failed = run(["feedback", "install"], { ...env, FAKE_NPM_FAIL: "1" });
+    expect(failed.code).toBe(1);
+    expect(failed.out).toContain("404 Not Found");
+    expect(run(["feedback", "nope"], env).code).toBe(2);
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+test("a published install leaves the add-on out unless --feedback is given", () => {
+  const bin = fakeNpmBin();
+  // No checkout at PI_ANO_ROOT: installs the published packages through the fake `pi`.
+  const env = { PATH: `${bin}${delimiter}${process.env.PATH}`, PI_ANO_ROOT: home };
+  try {
+    const plain = run(["install"], env);
+    expect(plain.code).toBe(0);
+    expect(plain.out).toContain("pi-ano feedback install");
+    expect(existsSync(join(bin, "npm.log"))).toBe(false);
+    const withFeedback = run(["install", "--feedback"], env);
+    expect(withFeedback.code).toBe(0);
+    expect(withFeedback.out).toContain("feedback add-on installed");
+    expect(existsSync(join(agentDir, "pi-ano", "vendor", "feedback", "node_modules", "difit", "package.json"))).toBe(true);
+    expect(run(["install"], env).out).not.toContain("pi-ano feedback install");
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
 });

@@ -27,6 +27,12 @@ reuses the cached card. Syntax highlighting runs asynchronously and is not in th
 
 Run: `bun run perf`.
 
+## Installed size
+
+A fresh `bunx @anorebel/pi-ano install` takes about 25 MB. `/feedback`'s browser review is an
+optional add-on of about 195 MB (pi-feedback's difit with mermaid, lucide-react, react, express…;
+323 packages), installed only on request: see [installation](installation.md#from-npm).
+
 ## Context cost
 
 What pi-ano adds to every request: each registered tool's name, description and input schema, plus

@@ -4,6 +4,7 @@ export * from "./column.js";
 export * from "./command.js";
 export * from "./config.js";
 export * from "./dialogs.js";
+export * from "./feedback-addon.js";
 export * from "./host.js";
 export * from "./overflow.js";
 export * from "./packaging.js";
