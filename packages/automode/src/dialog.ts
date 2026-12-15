@@ -19,7 +19,7 @@ export function summarizeRequest(request: Request): string {
   else if (request.tool === 'write') raw = `write ${path} (${str(input.content).length} bytes)`;
   else if (request.tool === 'edit') raw = `edit ${path} (${Array.isArray(input.edits) ? input.edits.length : 1} edits)`;
   else if (path) raw = `${request.tool} ${path}`;
-  else raw = `${request.tool}: not checked by automode · ${Object.keys(input).join(', ') || 'no arguments'}`;
+  else raw = `${request.tool}: not checked by automode - ${Object.keys(input).join(', ') || 'no arguments'}`;
   return `${hasNonAscii(raw) ? '⚠ non-ASCII · ' : ''}${escapeOneLine(raw, 400)}`;
 }
 

@@ -45,12 +45,22 @@ function mapReply(reply: PromptReply | undefined): HostDialogResult | undefined 
   return { allow: false, ...(reply.note ? { note: reply.note } : {}) };
 }
 
+/** The choices of the plain dialog used outside the TUI (RPC mode, e.g. an editor over pi-acp). */
+export const PLAIN_PERMISSION_CHOICES = ["Allow once", "Deny", "Remember permission…", "Allow all for this session…"] as const;
+
 async function openPermissionDialog(ctx: ExtensionContext, request: Request, signal?: AbortSignal): Promise<HostDialogResult | undefined> {
   const who = request.label ?? "Main agent";
-  const reply = await mountDialog<HostDialogResult | undefined>(
+  const title = `${who} · ${request.tool}\n${summarizeRequest(request)}`;
+  const plain = async () => {
+    const action = await ctx.ui.select(title, [...PLAIN_PERMISSION_CHOICES], signal ? { signal } : undefined);
+    return mapReply(action ? ({ action } as PromptReply) : undefined);
+  };
+  const reply = ctx.mode !== "tui"
+    ? await plain()
+    : await mountDialog<HostDialogResult | undefined>(
     ctx.ui,
     (tui, theme, _keys, done) =>
-      new PermissionPrompt(tui, theme as never, request, `${who} · ${request.tool}\n${summarizeRequest(request)}`, (reply) => done(mapReply(reply))),
+      new PermissionPrompt(tui, theme as never, request, title, (reply) => done(mapReply(reply))),
     {
       placement: dialogPlacement("permissions"),
       minHeight: 12,
@@ -223,7 +233,8 @@ function setup(pi: ExtensionAPI, options: AutomodeOptions): void {
       cwd: request.cwd,
       agentDir: getAgentDir(),
       ...(toolkitRootFor(request.cwd) ? { toolkitRoot: toolkitRootFor(request.cwd)! } : {}),
-      interactive: ctx.hasUI && ctx.mode === "tui",
+      // RPC hosts (an editor over pi-acp) answer through Pi's plain dialogs
+      interactive: ctx.hasUI,
       dialog: (req) => withHumanWait(ctx, "permission", () => openPermissionDialog(ctx, req, signal), signal),
       ...(config.mode !== "strict" && !forceStrict ? { classify: classifierFor(ctx, config.classifierModel, config.threshold) } : {}),
       audit,

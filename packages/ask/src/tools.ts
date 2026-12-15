@@ -2,6 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { questionSubject, type AskRuntime } from "./background.js";
 import { createPresenter } from "./presenter.js";
+import { presenterForContext } from "./dialog-presenter.js";
 import {
   errorResult,
   legacySchema,
@@ -68,8 +69,7 @@ function toLegacyAnswers(questions: LegacyParams["questions"], result: FormResul
 
 function presenterFor(ctx: ExtensionContext, deps: AskToolDeps): Presenter | undefined {
   if (deps.presenterFor) return deps.presenterFor(ctx);
-  if (ctx.mode === "tui" && ctx.hasUI) return createPresenter(ctx.ui);
-  return undefined;
+  return presenterForContext(ctx, createPresenter);
 }
 
 /** Legacy `ask_user_question`: same schema, validation, envelope and error codes as the current tool. */

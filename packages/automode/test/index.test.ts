@@ -321,3 +321,22 @@ test("a disabled gate leaves the input untouched", async () => {
   await handlers.get("tool_call")![0]!({ toolName: "bash", input }, ctx);
   expect(Object.isFrozen(input)).toBe(false);
 });
+
+test("in RPC mode (an editor over pi-acp) an unresolved call asks through Pi's plain select dialog", async () => {
+  saveGateConfig({ ...DEFAULT_GATE_CONFIG, enabled: true, mode: "strict" });
+  const { pi, handlers, ctx } = fakeHost();
+  const asked: { title: string; options: string[] }[] = [];
+  let answer: string | undefined = "Allow once";
+  const rpc = { ...ctx, mode: "rpc", ui: { ...ctx.ui, custom: () => { throw new Error("custom UI is terminal-only"); }, select: async (title: string, options: string[]) => (asked.push({ title, options }), answer) } };
+  automode(pi);
+  handlers.get("session_start")?.[0]?.({}, rpc);
+  const allowed = await handlers.get("tool_call")![0]!({ toolName: "bash", input: { command: "rm -rf build" } }, rpc);
+  expect(allowed).toBeUndefined();
+  expect(asked[0]?.title).toContain("rm -rf build");
+  expect(asked[0]?.options).toContain("Deny");
+
+  answer = "Deny";
+  expect(await handlers.get("tool_call")![0]!({ toolName: "bash", input: { command: "rm -rf dist" } }, rpc)).toMatchObject({ block: true });
+  answer = undefined; // the editor dismissed the prompt
+  expect(await handlers.get("tool_call")![0]!({ toolName: "bash", input: { command: "rm -rf out" } }, rpc)).toMatchObject({ block: true });
+});

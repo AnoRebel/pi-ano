@@ -218,3 +218,8 @@ test('bidi overrides, zero-width and C1 characters are shown escaped in the titl
   expect(hidden.test(inspector)).toBe(false);
   expect(inspector).toContain('\\u202e');
 });
+
+test("an extension tool with plain ASCII arguments is not flagged as non-ASCII", async () => {
+  const { summarizeRequest }: any = await loadLocal.import('../packages/automode/src/dialog.ts');
+  expect(summarizeRequest({ tool: "ask_user", input: { questions: [] }, cwd: "/w" } as never)).toBe("ask_user: not checked by automode - questions");
+});

@@ -47,6 +47,13 @@ tools always ask outside Allow all.
 Shell commands are parsed (`;`, `&&`, pipes, `$(…)`, backticks, quoting, `sudo`/`env`/`bash -c`
 wrappers), so deny rules match every program a command starts.
 
+## In an editor (ACP)
+
+Run through [pi-acp](https://github.com/svkozak/pi-acp) (Zed and other ACP clients), Pi has no
+terminal UI. Automode then asks through Pi's plain choice dialog, which pi-acp shows as the editor's
+permission prompt: Allow once, Deny, Remember permission… or Allow all for this session…. Dismissing
+the prompt denies the call. Before, every call that needed you was denied there.
+
 ## Configuration
 
 `~/.pi/agent/pi-ano/automode.json`:

@@ -8,6 +8,7 @@ import { createAskRuntime, registerAskBackground } from "./background.js";
 import { loadAskConfig, notifyWaiting, saveAskConfig, type AskConfig } from "./config.js";
 import { findDuplicateAskTools } from "./guard.js";
 import { createPresenter } from "./presenter.js";
+import { presenterForContext } from "./dialog-presenter.js";
 import { createAskOwner } from "./settings.js";
 import { registerAskTools } from "./tools.js";
 
@@ -37,7 +38,7 @@ export default function ask(pi: ExtensionAPI): void {
     config = next;
     if (changed) syncLegacy();
   };
-  const presenterFor = (ctx: ExtensionContext) => (ctx.mode === "tui" && ctx.hasUI ? createPresenter(ctx.ui) : undefined);
+  const presenterFor = (ctx: ExtensionContext) => presenterForContext(ctx, createPresenter);
   const notify = (subject: string) => notifyWaiting(config.notify, subject);
   const runtime = createAskRuntime(pi, { presenterFor, notify });
   registerAskBackground(pi, runtime);

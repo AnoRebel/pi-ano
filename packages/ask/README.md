@@ -33,6 +33,13 @@ or `jsr:@anorebel/pi-ano-ask`.
 Keys in a form: `t` switches single/multi select, `Ctrl+L` answers later, Pi's paste key pastes
 files, images or text, `n` adds a note, `s` skips, `c` cancels with a reason.
 
+## In an editor (ACP)
+
+Under [pi-acp](https://github.com/svkozak/pi-acp) there is no terminal UI, so questions arrive as the
+editor's choice prompts: one per single-choice question, and for multi-choice one prompt per pick
+until you choose ✓ Done. pi-acp can't show text input yet, so free-text questions come back
+unanswered. Before, both tools failed there with `no_custom_ui`.
+
 ## Configuration
 
 `~/.pi/agent/pi-ano/ask.json` (applies on `/reload`):
