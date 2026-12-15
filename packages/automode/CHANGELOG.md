@@ -1,5 +1,20 @@
 # @anorebel/pi-ano-automode
 
+## 0.11.0
+
+### Minor Changes
+
+- 8a7c3a0: Work in editors over ACP (pi-acp): without the terminal UI, automode asks for approval and ask_user/ask_user_question ask their questions through Pi's plain choice dialogs, which pi-acp shows as the editor's prompts. Automode no longer flags its own summary of an extension tool call as non-ASCII.
+
+### Patch Changes
+
+- 2ec5bdb: `ask_user` and `ask_user_question` no longer open an approval dialog before asking their question, in any mode.
+- Updated dependencies [8a7c3a0]
+  - @anorebel/pi-ano-ask@0.11.0
+  - @anorebel/pi-ano-settings@0.11.0
+  - @anorebel/pi-ano-shared@0.11.0
+  - @anorebel/pi-ano-ui@0.11.0
+
 ## 0.10.1
 
 ### Patch Changes

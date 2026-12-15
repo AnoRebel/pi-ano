@@ -1,5 +1,15 @@
 # @anorebel/pi-ano
 
+## 0.11.0
+
+### Patch Changes
+
+- Updated dependencies [8a7c3a0]
+- Updated dependencies [2ec5bdb]
+  - @anorebel/pi-ano-automode@0.11.0
+  - @anorebel/pi-ano-search@0.11.0
+  - @anorebel/pi-ano-shared@0.11.0
+
 ## 0.10.1
 
 ### Patch Changes
