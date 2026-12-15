@@ -148,6 +148,11 @@ export function redact(text: string): string {
 const fingerprint = (call: ToolCall, request: Request): string =>
   `${request.cwd}\0${call.tool}:${call.tool === "write" || call.tool === "edit" || (!call.command && !call.path) ? JSON.stringify(request.input) : (call.command ?? call.path)}`;
 
+// question tools only put a question to the human, who answers it right there: asking first is noise
+// (still after the rules and protected paths, though those match commands and paths, which these lack).
+// ponytail: matched by name; a different extension registering these names would pass too.
+const HUMAN_TOOLS = new Set(["ask_user", "ask_user_question"]);
+
 // these read file contents across a directory (Pi's grep searches hidden files): never left to the classifier
 const CONTENT_SEARCH = new Set(["grep", "ast_grep_search"]);
 
@@ -183,6 +188,8 @@ export async function decide(call: ToolCall, request: Request, deps: HostDeps): 
   if (decision.action === "deny") return finish("deny", decision.reason);
 
   if (decision.action === "allow") return finish("allow", decision.reason);
+
+  if (HUMAN_TOOLS.has(call.tool) && !decision.human) return finish("allow", "asks the human");
 
   const key = fingerprint(call, request);
   // an unknown tool (MCP, extension) is never routine and never sent to the classifier: only a

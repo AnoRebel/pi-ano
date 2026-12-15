@@ -278,3 +278,12 @@ test("a shell prefix or shell path in Pi's settings turns routine commands off",
   await decide({ tool: "bash", command: "ls" }, request("bash", { command: "ls" }), deps);
   expect(dialogCalls).toEqual(["bash"]);
 });
+
+test("question tools pass without a dialog in every mode", async () => {
+  for (const mode of ["strict", "ask-risk"] as const) {
+    const { deps, dialogCalls } = harness({ config: { ...DEFAULT_GATE_CONFIG, enabled: true, mode } });
+    expect((await decide({ tool: "ask_user" }, { tool: "ask_user", input: {}, cwd: base.cwd }, deps)).action).toBe("allow");
+    expect((await decide({ tool: "ask_user_question" }, { tool: "ask_user_question", input: {}, cwd: base.cwd }, deps)).reason).toBe("asks the human");
+    expect(dialogCalls).toEqual([]);
+  }
+});

@@ -53,7 +53,9 @@ The gate reads the command or target of Pi's own tools (`bash`, `powershell`, `r
 extensions — is opaque to it. Such a call is never run by a rule, an Ask risky allowance or the
 classifier: in Strict and Ask risky it always opens the dialog (where it is labelled "not checked
 by automode"), and only **Allow all** or a remembered identical call runs it without asking.
-pi-automode blocks these tools outright; pi-ano asks instead so they stay usable. Calls a tool
+pi-automode blocks these tools outright; pi-ano asks instead so they stay usable. The one exception is
+`ask_user` and `ask_user_question`: they only put a question to you, so they run without a dialog
+first (asking permission to ask you something is just a second question). Calls a tool
 makes to other tools (codemode scripts) go through the gate like any other call.
 
 pi-mcp-adapter has its own approval step (`approveTools`), so an MCP call could be asked about
