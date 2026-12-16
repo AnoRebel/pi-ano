@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { setKittyProtocolActive, visibleWidth } from "@earendil-works/pi-tui";
 import { createQuestionForm, type QuestionFormOptions } from "../src/form";
 import type { FormDraft } from "../src/types";
 import type { AskQuestion, FormResult } from "../src/types";
@@ -189,4 +189,27 @@ test("the paste key puts clipboard contents into the answer", async () => {
   form.handleInput("\r");
   form.handleInput("\r");
   expect(results[0]?.answers.note?.customText).toBe("/tmp/shot.png");
+});
+
+test("Kitty keyboard protocol keys (CSI-u) move, cancel and submit", () => {
+  setKittyProtocolActive(true);
+  try {
+    const down = fixture([single]);
+    down.render();
+    down.form.handleInput("\x1b[1;1B"); // down with explicit modifiers
+    down.form.handleInput("\x1b[13u"); // enter
+    expect(down.results[0]?.answers.scope?.values).toEqual(["Core"]);
+
+    const esc = fixture([single]);
+    esc.render();
+    esc.form.handleInput("\x1b[27u");
+    expect(esc.results[0]?.status).toBe("cancelled");
+
+    const ctrlC = fixture([single]);
+    ctrlC.render();
+    ctrlC.form.handleInput("\x1b[99;5u");
+    expect(ctrlC.results[0]?.status).toBe("cancelled");
+  } finally {
+    setKittyProtocolActive(false);
+  }
 });

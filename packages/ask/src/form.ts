@@ -1,4 +1,4 @@
-import { Input, type Component, type TUI } from "@earendil-works/pi-tui";
+import { Input, matchesKey, type Component, type TUI } from "@earendil-works/pi-tui";
 import { createForm } from "./core.js";
 import { PASTE_KEY, readClipboardPaste } from "./paste.js";
 import type { AskQuestion, FormDraft, FormResult } from "./types.js";
@@ -33,7 +33,7 @@ export interface QuestionFormOptions {
 type Row = { kind: "option"; index: number } | { kind: "custom" } | { kind: "next" };
 type Mode = "options" | "custom" | "note" | "cancel";
 
-const CTRL_L = "\x0c";
+const enter = (data: string): boolean => matchesKey(data, "enter") || data === "\n";
 const PASTE_START = "\x1b[200~";
 const PASTE_END = "\x1b[201~";
 
@@ -183,18 +183,24 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
         paste();
         return;
       }
-      if (data === CTRL_L && options.allowDefer) {
+      if (matchesKey(data, "ctrl+l") && options.allowDefer) {
         finish(form.defer());
         return;
       }
 
+      // matchesKey, not raw bytes: with the Kitty keyboard protocol Esc, Ctrl+C and the arrows arrive as CSI-u
+      if (matchesKey(data, "ctrl+c")) {
+        finish(form.cancel());
+        return;
+      }
+
       if (mode !== "options") {
-        if (data === "\x1b") {
+        if (matchesKey(data, "escape")) {
           mode = "options";
           invalidateAll();
           return;
         }
-        if (data === "\r" || data === "\n") {
+        if (enter(data)) {
           const value = input.getValue().trim();
           if (mode === "note") form.setNote(question().id, value);
           else if (mode === "custom") {
@@ -215,28 +221,28 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
         return;
       }
 
-      if (data === "\x1b") {
+      if (matchesKey(data, "escape")) {
         finish(options.escapeDefers && options.allowDefer ? form.defer() : form.cancel());
         return;
       }
-      if (data === "\x1b[A") {
+      if (matchesKey(data, "up")) {
         cursor = Math.max(0, cursor - 1);
         invalidateAll();
         return;
       }
-      if (data === "\x1b[B") {
+      if (matchesKey(data, "down")) {
         cursor = Math.min(rows().length - 1, cursor + 1);
         invalidateAll();
         return;
       }
-      if (data === "\t" || data === "\x1b[C") {
+      if (matchesKey(data, "tab") || matchesKey(data, "right")) {
         index = (index + 1) % questions().length;
         cursor = 0;
         top = 0;
         invalidateAll();
         return;
       }
-      if (data === "\x1b[Z" || data === "\x1b[D") {
+      if (matchesKey(data, "shift+tab") || matchesKey(data, "left")) {
         index = (index - 1 + questions().length) % questions().length;
         cursor = 0;
         top = 0;
@@ -269,7 +275,7 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
       const row = rows()[cursor];
       if (!row) return;
 
-      if (data === " ") {
+      if (matchesKey(data, "space")) {
         if (row.kind === "option" && question().type === "multi") {
           const option = question().options?.[row.index];
           if (option) {
@@ -283,7 +289,7 @@ export function createQuestionForm(options: QuestionFormOptions): Component & { 
         return;
       }
 
-      if (data !== "\r" && data !== "\n") return;
+      if (!enter(data)) return;
 
       if (row.kind === "custom") {
         openInput("custom", form.draft(question().id)?.customText ?? "");
