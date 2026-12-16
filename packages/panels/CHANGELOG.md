@@ -1,5 +1,12 @@
 # @anorebel/pi-ano-panels
 
+## 0.11.1
+
+### Patch Changes
+
+- @anorebel/pi-ano-shared@0.11.1
+  - @anorebel/pi-ano-ui@0.11.1
+
 ## 0.11.0
 
 ### Patch Changes

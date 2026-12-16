@@ -1,5 +1,14 @@
 # @anorebel/pi-ano-ask
 
+## 0.11.1
+
+### Patch Changes
+
+- 0fcb1d1: The question form now reads keys through pi-tui, so Esc, Ctrl+C, arrows and Tab work in terminals using the Kitty keyboard protocol (kitty, Ghostty, WezTerm). Ctrl+C now cancels the form from any mode.
+- @anorebel/pi-ano-settings@0.11.1
+  - @anorebel/pi-ano-shared@0.11.1
+  - @anorebel/pi-ano-ui@0.11.1
+
 ## 0.11.0
 
 ### Minor Changes

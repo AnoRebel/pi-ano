@@ -1,5 +1,15 @@
 # @anorebel/pi-ano-automode
 
+## 0.11.1
+
+### Patch Changes
+
+- Updated dependencies [0fcb1d1]
+  - @anorebel/pi-ano-ask@0.11.1
+  - @anorebel/pi-ano-settings@0.11.1
+  - @anorebel/pi-ano-shared@0.11.1
+  - @anorebel/pi-ano-ui@0.11.1
+
 ## 0.11.0
 
 ### Minor Changes
