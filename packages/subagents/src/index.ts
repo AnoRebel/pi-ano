@@ -483,7 +483,8 @@ export default function subagents(pi: ExtensionAPI): void {
     return {
       runs: () => [...state.own.manager.list(), ...state.bg.runs()],
       chains: () => [...[...state.own.chains.values()].map(chain => chain.snapshot()), ...state.bg.chains()],
-      open: id => { void openThread(state.ctx, id); },
+      // Esc in the thread returns to the fleet it was opened from.
+      open: id => { void openThread(state.ctx, id).then(() => { if (host === state && !state.inspecting) void fleet(state.ctx); }); },
       stop: id => state.own.chains.has(id) ? state.own.chains.get(id)!.stop() : state.own.manager.has(id) ? state.own.manager.stop(id) : state.bg.send(id, { action: "stop" }),
       resume: async id => { await resumeAny(state, id); },
       subscribe: listener => { inspectors.add(listener); return () => { inspectors.delete(listener); }; },

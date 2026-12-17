@@ -5,8 +5,9 @@ import { errorText, isLive, type RunRecord } from "./types.ts";
 import { formatUsage } from "./usage.ts";
 import { formatContext, formatElapsed, plain } from "./ui.ts";
 import { HumanState, stateLabel } from "./presentation.ts";
-import { conversationText, readConversation, type ConversationMessage } from "./conversation.ts";
+import { conversationText, liveSession, readConversation, type ConversationMessage } from "./conversation.ts";
 import { threadOverlay } from "./fleet.ts";
+import { ChatLog, chatKit, type ChatKit } from "./chat.ts";
 
 export type HumanCommand = { action: "list" } | { action: "attach"; id: string } | { action: "stop"; id: string }
   | { action: "resume"; id: string }
@@ -68,21 +69,35 @@ export interface InspectActions {
   mail?(id: string): string[];
 }
 
-/** Threads always open as this package's own opaque full-viewport overlay; no host lends a workspace. */
+/** Keybinding lookup as Pi's keybindings manager offers it (absent or partial on older hosts). */
+export interface ViewKeys { matches?(data: string, id: string): boolean; getKeys?(id: string): string[] }
+export interface ViewOptions { kit?: ChatKit; keys?: ViewKeys }
+/** Every row of the terminal: the observer in Pi's fullscreen mode. */
+export const fullscreenOverlay = { anchor: "top-left" as const, width: "100%" as const, maxHeight: "100%" as const, margin: 0 };
+
+/**
+ * Threads open as this package's own opaque overlay: the main column in Pi's regular mode, the whole
+ * terminal in fullscreen mode. Pi's chat components draw the conversation where the host exports them.
+ */
 export async function attach(ctx: ExtensionContext, id: string, actions: InspectActions, state = new HumanState(), onView?: (close: () => void) => void): Promise<void> {
-  actions.status(id);
-  await ctx.ui.custom((tui, theme, _keys, done) => {
-    const view = new InspectView(tui, theme, id, actions, done, state);
+  const record = actions.status(id);
+  let fullscreen = false;
+  await ctx.ui.custom((tui, theme, keys, done) => {
+    fullscreen = (tui as { mode?: string }).mode === "fullscreen";
+    const kit = chatKit(record.cwd);
+    const view = new InspectView(tui, theme, id, actions, done, state, undefined, { ...(kit ? { kit } : {}), keys: keys as ViewKeys });
     onView?.(() => view.dispose());
     // The overlay host owns focus acquisition and its original restore target.
     return view;
   }, {
-    overlay: true, overlayOptions: threadOverlay,
+    overlay: true, overlayOptions: () => fullscreen ? fullscreenOverlay : threadOverlay(),
   });
 }
 
 export class InspectView implements Component, Focusable {
   focused = true;
+  /** Fullscreen viewport keys (PageUp/PageDown…) scroll this thread, not the transcript beneath. */
+  readonly capturesViewportInput = true;
   private readonly input: Editor;
   private readonly unsubscribe: () => void;
   private readonly draft;
@@ -110,7 +125,7 @@ export class InspectView implements Component, Focusable {
   private lastInputStart = 0;
   private inputCrop = 0;
   private contentRevision = 0;
-  private bodyCache?: { key: string; width: number; lines: string[] };
+  private bodyCache?: { key: string; width: number; lines: string[]; source?: readonly string[] };
   private lastActionsRow = 0;
   private buttonHits: Array<{ index: number; x0: number; x1: number }> = [];
   private inputOrigin = 0;
@@ -123,12 +138,20 @@ export class InspectView implements Component, Focusable {
   private readonly state: HumanState;
   private readonly markdownTheme = getMarkdownTheme();
   private readonly markdownCache = new Map<string, readonly string[]>();
+  /** Pi's own chat components, when the host exports them. */
+  private readonly chat?: ChatLog;
+  private readonly keys?: ViewKeys;
+  /** Messages shown when the reader scrolled away from the bottom. */
+  private leftAt = 0;
+  private dividerRow = -1;
+  private lastContent?: { width: number; length: number };
   constructor(tui: TUI, theme: Theme, id: string,
-    actions: InspectActions, done: (value?: void) => void, state = new HumanState(), notice?: string) {
-    this.tui = tui; this.theme = theme; this.id = id;
+    actions: InspectActions, done: (value?: void) => void, state = new HumanState(), notice?: string, options: ViewOptions = {}) {
+    this.tui = tui; this.theme = theme; this.id = id; this.keys = options.keys;
     this.actions = actions; this.done = done; this.state = state;
     if (notice) this.note = notice;
     const record = actions.status(id);
+    if (options.kit) { this.chat = new ChatLog(options.kit, tui, record.cwd); this.chat.onChange = () => { if (!this.closed) tui.requestRender(); }; }
     this.state.open = id;
     this.draft = state.draft(record);
     this.history = this.draft.pageEnd !== undefined;
@@ -154,7 +177,7 @@ export class InspectView implements Component, Focusable {
   }
   dispose(): void {
     if (this.closed) return;
-    this.closed = true; clearInterval(this.tick); this.unsubscribe();
+    this.closed = true; clearInterval(this.tick); this.unsubscribe(); this.chat?.dispose();
     this.state.open = undefined;
     this.done();
   }
@@ -164,7 +187,15 @@ export class InspectView implements Component, Focusable {
       ? ["Back", "Details", "Tools", "Older", "Latest", "Stop", "Resume"]
       : ["Back", "Details", "Tools", "Older", "Latest", "Stop", ...(this.actions.followUp ? [this.followUp ? "Send: follow-up" : "Send: steer"] : [])];
   }
-  invalidate(): void { this.input.invalidate(); this.markdownCache.clear(); this.bodyCache = undefined; }
+  invalidate(): void { this.input.invalidate(); this.markdownCache.clear(); this.bodyCache = undefined; this.chat?.invalidate(); }
+  private matches(data: string, id: string, fallback: Parameters<typeof matchesKey>[1]): boolean {
+    try { if (typeof this.keys?.matches === "function" && this.keys.getKeys?.(id)?.length) return this.keys.matches(data, id); }
+    catch { /* Older hosts: the default key. */ }
+    return matchesKey(data, fallback);
+  }
+  private expandKey(): string {
+    try { return this.keys?.getKeys?.("app.tools.expand")?.[0] ?? "ctrl+o"; } catch { return "ctrl+o"; }
+  }
   handleInput(data: string): void {
     if (this.closed) return;
     if (this.confirmStop) {
@@ -178,6 +209,8 @@ export class InspectView implements Component, Focusable {
       this.tui.requestRender(); return;
     }
     if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) { this.dispose(); return; }
+    if (this.chat && this.matches(data, "app.tools.expand", "ctrl+o")) { this.activate(2); return; }
+    if (matchesKey(data, "ctrl+end") || (this.zone === "transcript" && matchesKey(data, "end"))) { this.latest(); return; }
     if (matchesKey(data, "tab") || matchesKey(data, "shift+tab")) {
       const zones = ["message", "transcript", "actions"] as const;
       const next = zones.indexOf(this.zone) + (matchesKey(data, "shift+tab") ? -1 : 1);
@@ -214,7 +247,10 @@ export class InspectView implements Component, Focusable {
     const footer = [this.theme.fg("dim", truncateToWidth(this.note, inner)),
       this.theme.fg("accent", truncateToWidth(this.buttons.map((label, i) => `${this.zone === "actions" && this.action === i ? CURSOR_MARKER + "›" : ""}[${label}]`).join(" "), inner)),
       ...(this.details ? [] : [this.theme.fg("dim", truncateToWidth(record?.question ? "Reply to this question" : record && !isLive(record.state) ? "Settled · sending disabled · draft retained" : this.followUp ? "Follow-up (queued after its current work)" : "Message the sub-agent (steer)", inner)), ...editor])];
-    const content = this.body(inner, record);
+    const rich = Boolean(this.chat) && !this.details;
+    // Pi's chat lines leave one column for the scrollbar.
+    const bodyWidth = rich ? Math.max(1, inner - 1) : inner;
+    const content = this.body(bodyWidth, record);
     const keptFooter = footer.slice(-Math.max(1, height - 1));
     const keptHeader = header.slice(0, Math.max(0, height - keptFooter.length - 1));
     this.bodyHeight = Math.max(0, height - keptHeader.length - keptFooter.length);
@@ -224,6 +260,8 @@ export class InspectView implements Component, Focusable {
     const body = content.slice(from, from + this.bodyHeight);
     while (body.length < this.bodyHeight) body.push("");
     if (this.zone === "transcript" && this.focused && body.length) body[0] = CURSOR_MARKER + body[0];
+    this.dividerRow = -1;
+    if (rich && body.length) this.observerChrome(body, bodyWidth, content.length, from, clamped, keptHeader.length);
     const chrome = this.details ? footer.length : footer.length - editor.length;
     const footerFrom = footer.length - keptFooter.length;
     const buttonsVisible = 1 >= footerFrom && 1 < footerFrom + keptFooter.length;
@@ -244,9 +282,36 @@ export class InspectView implements Component, Focusable {
     // Every viewport row is painted: no parent transcript can show through.
     return [...keptHeader, ...body, ...keptFooter].slice(-height).map(line => truncateToWidth(line, inner));
   }
+  /** Scrollbar column and, while scrolled away, the jump-to-latest divider on the last body row. */
+  private observerChrome(body: string[], width: number, total: number, from: number, offset: number, top: number): void {
+    if (offset > 0) {
+      const fresh = Math.max(0, this.messageCount() - this.leftAt);
+      const label = `[ ↓ ${fresh ? `${fresh} new message${fresh === 1 ? "" : "s"}` : "Latest"} · Ctrl+End ]`;
+      const pad = Math.max(0, Math.floor((width - visibleWidth(label)) / 2));
+      body[body.length - 1] = this.theme.fg("accent", truncateToWidth(" ".repeat(pad) + label, width));
+      this.dividerRow = top + body.length - 1;
+    }
+    const height = body.length;
+    const thumb = total > height ? Math.max(1, Math.round(height * height / total)) : 0;
+    const at = thumb ? Math.round(from / (total - height) * (height - thumb)) : 0;
+    for (let i = 0; i < height; i++) {
+      const line = truncateToWidth(body[i]!, width);
+      const bar = !thumb ? " " : i >= at && i < at + thumb ? this.theme.fg("accent", "┃") : this.theme.fg("dim", "│");
+      body[i] = line + " ".repeat(Math.max(0, width - visibleWidth(line))) + bar;
+    }
+  }
+  private messageCount(): number { return this.chat ? this.chat.count() : this.messages.length; }
+  /** Back to the newest message: follow resumes. */
+  private latest(): void {
+    if (this.history && !this.details) { this.activate(4); return; }
+    if (this.details) this.detailsScroll = 0; else this.draft.scroll = 0;
+    this.tui.requestRender();
+  }
   handleMouse(event: TuiMouseEvent) {
     if (event.type === "wheel") { this.scroll(-(event.wheelDelta ?? 0)); return { handled: true, focus: true }; }
-    if (event.type !== "click" || event.button !== "left") return;
+    // Every pointer event is this overlay's: nothing reaches the view underneath.
+    if (event.type !== "click" || event.button !== "left") return { handled: true, render: false };
+    if (event.y === this.dividerRow) { this.zone = "transcript"; this.latest(); return { handled: true, focus: true }; }
     if (event.y >= this.lastInputStart && !this.details) {
       this.zone = "message"; this.input.handleMouse({ ...event, y: event.y - this.lastInputStart + this.inputCrop + this.inputOrigin });
     } else if (event.y === this.lastActionsRow) {
@@ -257,6 +322,7 @@ export class InspectView implements Component, Focusable {
   }
   private body(width: number, record?: RunRecord): string[] {
     const key = `${this.contentRevision}:${this.details}:${this.draft.expanded}:${this.history}:${record?.question?.id}:${record?.error}`;
+    if (this.chat && !this.details) return this.chatBody(width, key, record);
     if (!this.details && this.bodyCache?.key === key && this.bodyCache.width === width) return this.bodyCache.lines;
     if (this.details && record) return wrapTextWithAnsi(conversationText([
       `Run ID: ${record.id}`, `Native session ID: ${record.sessionId ?? "starting"}`, `Shared process PID: ${record.pid ?? "unknown"}`,
@@ -284,6 +350,27 @@ export class InspectView implements Component, Focusable {
     if (record?.question) lines.push(this.theme.fg("warning", "Question"), ...wrapTextWithAnsi(conversationText(record.question.message, 8192), width), "");
     const body = lines.length ? lines : ["Waiting for finalized conversation messages…"];
     this.bodyCache = { key, width, lines: body };
+    return body;
+  }
+  /** Pi's chat components; the flattened lines are rebuilt only when a block or the page changed. */
+  private chatBody(width: number, key: string, record?: RunRecord): string[] {
+    const chat = this.chat!;
+    chat.setExpanded(this.draft.expanded);
+    const drawn = chat.render(width);
+    if (this.bodyCache?.key === key && this.bodyCache.width === width && this.bodyCache.source === drawn) return this.bodyCache.lines;
+    const lines: string[] = [];
+    if (this.history) lines.push(this.theme.fg("dim", "Earlier conversation page · Latest returns to live messages"));
+    if (this.omitted) lines.push(this.theme.fg("dim", "Earlier/oversized/incomplete content omitted · Older loads a bounded page · Details has the original"));
+    if (drawn.length) lines.push(...drawn);
+    else if (this.history) lines.push("No finalized messages in this page · Details has the original");
+    else lines.push(...this.preview.flatMap(line => wrapTextWithAnsi(conversationText(line), width)));
+    if (record?.error) lines.push("", ...wrapTextWithAnsi(conversationText(record.error), width));
+    if (record?.question) lines.push("", this.theme.fg("warning", "Question"), ...wrapTextWithAnsi(conversationText(record.question.message, 8192), width));
+    const body = lines.length ? lines : ["Waiting for finalized conversation messages…"];
+    // Scrolled away: growth below keeps the reader's place. At the bottom the view follows.
+    if (this.draft.scroll > 0 && !this.history && this.lastContent?.width === width) this.draft.scroll += Math.max(0, body.length - this.lastContent.length);
+    this.lastContent = { width, length: body.length };
+    this.bodyCache = { key, width, lines: body, source: drawn };
     return body;
   }
   /** Native Pi markdown for finalized conversation text; plain fallback never breaks the thread. */
@@ -317,6 +404,7 @@ export class InspectView implements Component, Focusable {
     try { this.preview = this.actions.preview(this.id); } catch { this.preview = []; }
     this.contentRevision++;
     if (!this.draft.text) this.draft.questionId = record?.question?.id;
+    if (this.chat && !this.history) this.chat.follow(record && isLive(record.state) ? liveSession(record.sessionPath) : undefined);
     if (record?.sessionPath && (!this.history || !this.messages.length)) {
       if (this.reading) { if (!this.history) this.reread = true; }
       else void this.read(record.sessionPath, this.history);
@@ -334,8 +422,9 @@ export class InspectView implements Component, Focusable {
       this.messages = page.messages;
       this.before = page.before;
       this.omitted = page.omitted;
+      this.chat?.sync(page.entries, !older);
       this.contentRevision++;
-      if (this.draft.scroll > 0 && !older && hadMessages) this.draft.scroll += Math.max(0, this.body(this.lastWidth, this.safeStatus()).length - previousHeight);
+      if (!this.chat && this.draft.scroll > 0 && !older && hadMessages) this.draft.scroll += Math.max(0, this.body(this.lastWidth, this.safeStatus()).length - previousHeight);
       this.tui.requestRender();
     } catch (error) { if (!this.closed) { this.note = plain(errorText(error)); this.tui.requestRender(); } }
     finally {
@@ -344,9 +433,13 @@ export class InspectView implements Component, Focusable {
     }
   }
   private scroll(delta: number): void {
-    const max = Math.max(0, this.body(this.lastWidth, this.safeStatus()).length - this.bodyHeight);
+    const width = this.chat && !this.details ? Math.max(1, this.lastWidth - 1) : this.lastWidth;
+    const max = Math.max(0, this.body(width, this.safeStatus()).length - this.bodyHeight);
     if (this.details) this.detailsScroll = Math.max(0, Math.min(max, this.detailsScroll + delta));
-    else this.draft.scroll = Math.max(0, Math.min(max, this.draft.scroll + delta));
+    else {
+      if (this.draft.scroll === 0) this.leftAt = this.messageCount();
+      this.draft.scroll = Math.max(0, Math.min(max, this.draft.scroll + delta));
+    }
     this.tui.requestRender();
   }
   private activate(index: number): void {

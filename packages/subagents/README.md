@@ -389,7 +389,19 @@ checked. `/subagents doctor` shows which servers would start.
   (`subagent` in `dialogs.json`); in RPC mode it prints as text.
 - The **thread** shows a run's conversation live, with buttons for details (including messages,
   board, worktree and run guard), tool output, stop, resume, and whether a typed message steers
-  or follows up. It stays beside the pi-ano sidebar instead of covering it.
+  or follows up. It is drawn with Pi's own chat components, as the main chat is: your and the
+  sub-agent's messages (thinking shown or hidden as Pi's `hideThinkingBlock` says), each tool call
+  with its own result rendering (edit diffs, read previews, bash command, output and exit), and
+  compaction summaries. Streaming messages and running tools update as they happen (in-process
+  runs; detached runs show their saved transcript as it grows). Pi's tool-output key (`ctrl+o`
+  unless rebound) expands and collapses tool output. Agent output is stripped of terminal escape
+  and control sequences first.
+- In Pi's fullscreen mode the thread fills the terminal; in regular mode it stays beside the
+  pi-ano sidebar instead of covering it. A one-column scrollbar sits on the right. Scrolling up
+  (mouse wheel, PageUp, ↑ in the transcript) pauses following; reaching the bottom resumes it.
+  While scrolled away, `[ ↓ N new messages · Ctrl+End ]` counts what arrived; Ctrl+End or a click
+  on it jumps back. Esc returns to where you opened it (the fleet, or the roster). Mouse events
+  stay in the thread. Hosts that do not export Pi's chat components get the plain text thread.
 - Each `run` (and `wait`, `status <id>`, `resume`, `stop`) result in the conversation is drawn as one
   live card per sub-agent, updated every second while it runs:
 
