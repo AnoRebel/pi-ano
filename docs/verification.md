@@ -88,6 +88,20 @@ endpoint whose main agent calls `subagent run` with two inspect tasks and whose 
 - Not checked live: a Pi 1.7 host (Pi-Bolt 1.4.0). There the cards depend on `outputPad` in the
   render context; without it the tool keeps the plain `name · state` lines (unit-tested).
 
+## Todos panel and stale reminder (Pi 1.10 and Pi-Bolt 1.4.9)
+
+Temp `PI_CODING_AGENT_DIR` with packages/ui, packages/panels and the installed rpiv-todo 2.16.0 (by path,
+read-only), driven by a scripted OpenAI-compatible fake that creates two tasks, starts one, runs three
+`bash` calls, completes it, then on a second prompt completes the other:
+
+- The request after three quiet turns ended with the reminder (`#1 [in_progress] alpha`, `#2 [pending] beta`);
+  no other request did, and the session file has no `system-reminder` text. Same on `pi-bolt` 1.4.9.
+- The header read `1/2` with `✓ alpha ○ beta` after the first run; resuming that session (`pi -c`) kept both;
+  the next prompt dropped `alpha`; when the second run ended with every task done the panel read `no todos`,
+  and another `pi -c` kept it that way.
+- Not checked live: Pi-Bolt 1.4.0 (Pi 1.7). The hooks used (`context`, `before_agent_start`,
+  `agent_start`, `agent_end`) predate it; a host without `context` simply never adds the reminder.
+
 ## Live UI (fallback)
 
 The UI extension mounts the panel stack as a widget above the editor and the activity line under

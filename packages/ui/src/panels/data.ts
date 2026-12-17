@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { sep } from "node:path";
-import type { PanelData } from "./stack.js";
+import { MAX_BODY_ROWS, type PanelData } from "./stack.js";
 
 export interface TodoItem {
   text: string;
@@ -32,11 +32,28 @@ export function contextPanel(percent: number, used: string, total: string, cache
   };
 }
 
-export function todosPanel(items: readonly TodoItem[]): PanelData {
-  const open = items.filter((item) => item.status !== "completed");
+/** Which rows give way first when the list is longer than the panel: finished, then waiting, then active. */
+const KEEP: Record<TodoItem["status"], number> = { in_progress: 0, pending: 1, completed: 2 };
+const STATUS_LABEL: Record<TodoItem["status"], string> = { completed: "completed", in_progress: "in progress", pending: "pending" };
+
+/**
+ * `done/total` progress; past `limit` rows, completed rows are hidden first (then pending from the end)
+ * and the last row says what was hidden: `+3 more (2 completed, 1 pending)`.
+ */
+export function todosPanel(items: readonly TodoItem[], limit = MAX_BODY_ROWS): PanelData {
+  if (items.length === 0) return { summary: "no todos", lines: [] };
+  const done = items.filter((item) => item.status === "completed").length;
+  const row = (item: TodoItem): string => `${ICON[item.status]} ${item.text}`;
+  if (items.length <= limit) return { summary: `${done}/${items.length}`, lines: items.map(row) };
+  const keep = new Set([...items].sort((a, b) => KEEP[a.status] - KEEP[b.status]).slice(0, Math.max(0, limit - 1)));
+  const hidden = items.filter((item) => !keep.has(item));
+  const counts = (["completed", "in_progress", "pending"] as const)
+    .map((status) => [status, hidden.filter((item) => item.status === status).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([status, count]) => `${count} ${STATUS_LABEL[status]}`);
   return {
-    summary: `${open.length} open`,
-    lines: items.length > 0 ? items.map((item) => `${ICON[item.status]} ${item.text}`) : ["no todos"],
+    summary: `${done}/${items.length}`,
+    lines: [...items.filter((item) => keep.has(item)).map(row), `+${hidden.length} more (${counts.join(", ")})`],
   };
 }
 

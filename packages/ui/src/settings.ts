@@ -4,6 +4,7 @@ import { parseUiConfig, type UiConfig } from "./config.js";
 import { paletteChoices } from "./theme/palettes.js";
 
 const WIDTHS = [20, 24, 30, 40] as const;
+const REMINDER_TURNS = [2, 3, 5, 8] as const;
 
 /** UI tab rows; changed values are applied by the extension through `write`. */
 export function createUiOwner(read: () => UiConfig, write?: (next: UiConfig) => void): SettingsOwner {
@@ -252,11 +253,30 @@ export function createUiOwner(read: () => UiConfig, write?: (next: UiConfig) => 
           value: config.filesModified,
           help: "The files each run changed with edit or write (not bash), under the run. Never sent to the model.",
         },
+        {
+          id: "ui:todoReminder",
+          label: "Stale todo reminder",
+          group: "Todos",
+          scope: "Owner",
+          kind: "toggle",
+          value: config.todoReminder,
+          help: "With rpiv-todo and pi-ano-panels: when open tasks go untouched for the turns below, the next model request ends with a short list of them (~40 tokens plus ~10 per task, at most 10). Only while stale; never saved in the session.",
+        },
+        {
+          id: "ui:todoReminderTurns",
+          label: "Reminder after",
+          group: "Todos",
+          scope: "Owner",
+          kind: "choice",
+          value: String(config.todoReminderTurns),
+          choices: [...new Set([...REMINDER_TURNS, config.todoReminderTurns])].sort((a, b) => a - b).map((turns) => ({ label: `${turns} turns`, value: String(turns) })),
+          help: "Model turns without a todo update, while tasks are open, before the reminder is added.",
+        },
       ];
     },
     set(id, value: SettingsRowValue) {
       const key = id.replace(/^ui:/, "");
-      const patch = key === "width" ? { width: Number(value) } : { [key]: value };
+      const patch = key === "width" || key === "todoReminderTurns" ? { [key]: Number(value) } : { [key]: value };
       const next = parseUiConfig({ ...read(), ...patch });
       write?.(next);
     },

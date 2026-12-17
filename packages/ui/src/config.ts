@@ -51,10 +51,16 @@ export interface UiConfig {
   imageShelf: boolean;
   /** Pointing at an `[image-N]` token peeks it too (fullscreen terminals report pointer moves). */
   imageHover: boolean;
+  /** pi-ano-panels: remind the model of open rpiv-todo tasks after `todoReminderTurns` turns without a list update. */
+  todoReminder: boolean;
+  todoReminderTurns: number;
 }
 
-export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity", "thinkingFold", "callouts", "turnLog", "filesModified", "composerSelection", "imageShelf", "imageHover", "filesPanel"] as const;
+export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity", "thinkingFold", "callouts", "turnLog", "filesModified", "composerSelection", "imageShelf", "imageHover", "filesPanel", "todoReminder"] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
+
+export const MIN_REMINDER_TURNS = 1;
+export const MAX_REMINDER_TURNS = 20;
 
 export const MIN_SIDEBAR_WIDTH = 15;
 export const MAX_SIDEBAR_WIDTH = 40;
@@ -63,6 +69,7 @@ export const DEFAULT_UI_CONFIG: UiConfig = { version: 1, side: "right", width: 2
   toolCards: true, imageTokens: true, tokenRate: true, mcpActivity: true,
   thinkingFold: true, callouts: true, turnLog: true, filesModified: true,
   layout: "workbench", composer: "off", sidebarStyle: "slate", composerSelection: false, imageShelf: true, imageHover: false, filesPanel: true,
+  todoReminder: true, todoReminderTurns: 3,
 };
 
 const MODES: readonly LayoutMode[] = ["auto", "full", "focused", "wide"];
@@ -107,6 +114,11 @@ export function parseUiConfig(raw: unknown): UiConfig {
   const sidebarStyle = value.sidebarStyle ?? DEFAULT_UI_CONFIG.sidebarStyle;
   if (typeof sidebarStyle !== "string" || !(SIDEBAR_STYLES as readonly string[]).includes(sidebarStyle)) fail(`sidebarStyle must be one of ${SIDEBAR_STYLES.join(", ")}`);
 
+  const todoReminderTurns = value.todoReminderTurns ?? DEFAULT_UI_CONFIG.todoReminderTurns;
+  if (!Number.isInteger(todoReminderTurns) || (todoReminderTurns as number) < MIN_REMINDER_TURNS || (todoReminderTurns as number) > MAX_REMINDER_TURNS) {
+    fail(`todoReminderTurns must be a whole number from ${MIN_REMINDER_TURNS} to ${MAX_REMINDER_TURNS}`);
+  }
+
   const features = {} as Record<FeatureKey, boolean>;
   for (const key of FEATURE_KEYS) {
     const flag = value[key] ?? DEFAULT_UI_CONFIG[key];
@@ -115,7 +127,7 @@ export function parseUiConfig(raw: unknown): UiConfig {
   }
 
   return { version: 1, side: side as SidebarSide, width: width as number, mode: mode as LayoutMode, palette: palette as string, appearance: appearance as AppearanceMode, pane: pane as PaneStrategy,
-    layout: layout as LayoutPreset, composer: composer as ComposerStyle, sidebarStyle: sidebarStyle as SidebarStyle, ...features };
+    layout: layout as LayoutPreset, composer: composer as ComposerStyle, sidebarStyle: sidebarStyle as SidebarStyle, todoReminderTurns: todoReminderTurns as number, ...features };
 }
 
 export function loadUiConfig(): UiConfig {

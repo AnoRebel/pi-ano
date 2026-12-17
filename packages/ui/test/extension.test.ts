@@ -75,7 +75,7 @@ function fakeHost() {
 
 test("the owner reports side, width, mode, dialogs and palette", () => {
   const rows = createUiOwner(() => DEFAULT_UI_CONFIG).rows();
-  expect(rows.map((row) => row.id)).toEqual(["ui:side", "ui:width", "ui:mode", "ui:layout", "ui:sidebarStyle", "ui:pane", "ui:dialogs", "ui:palette", "ui:appearance", "ui:themes", "ui:filesPanel", "ui:toolCards", "ui:imageTokens", "ui:imageShelf", "ui:imageHover", "ui:composer", "ui:composerSelection", "ui:tokenRate", "ui:mcpActivity", "ui:thinkingFold", "ui:callouts", "ui:turnLog", "ui:filesModified"]);
+  expect(rows.map((row) => row.id)).toEqual(["ui:side", "ui:width", "ui:mode", "ui:layout", "ui:sidebarStyle", "ui:pane", "ui:dialogs", "ui:palette", "ui:appearance", "ui:themes", "ui:filesPanel", "ui:toolCards", "ui:imageTokens", "ui:imageShelf", "ui:imageHover", "ui:composer", "ui:composerSelection", "ui:tokenRate", "ui:mcpActivity", "ui:thinkingFold", "ui:callouts", "ui:turnLog", "ui:filesModified", "ui:todoReminder", "ui:todoReminderTurns"]);
   expect(rows[0]?.value).toBe("right");
   expect(rows[0]?.kind).toBe("choice");
   expect(rows[7]?.value).toBe("catppuccin-mocha");
@@ -201,7 +201,7 @@ test("registered panels replace the empty todos, subagents and diagnostics rende
   expect(text).toContain("DIAGNOSTICS");
   expect(text).toContain("2 files");
   todos.dispose();
-  expect(render()).toContain("0 open");
+  expect(render()).toContain("no todos");
 });
 
 test("without a diagnostics contribution the panel stays hidden", async () => {
