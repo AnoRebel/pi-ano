@@ -230,7 +230,7 @@ export function registerDelegation(pi: ExtensionAPI, host: () => CompatHost | un
       pi.events.emit(DELEGATION.started, identity);
       if (entry.cancelled) await owner.stop(entry.runId, false);
       const run = await owner.settled(entry.runId);
-      const usage = { ...{ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, ...measuredUsage(run.usage), turns: run.turns ?? 0, toolCalls: 0, durationMs: Date.now() - started };
+      const usage = { ...{ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, ...measuredUsage(run.usage), turns: run.turns ?? 0, toolCalls: run.toolUses ?? 0, durationMs: Date.now() - started };
       const base = { runId: run.id, agent: run.agent, model: run.model, thinking: run.thinking, usage };
       if (run.state !== "completed" || !run.reportPath) {
         respond({ ...base, status: run.state === "cancelled" ? "cancelled" : run.state === "interrupted" ? "interrupted" : run.watchdog?.startsWith("Run deadline") ? "timed_out" : "failed", error: run.error ?? run.watchdog ?? run.state });

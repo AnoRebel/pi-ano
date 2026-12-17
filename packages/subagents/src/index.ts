@@ -9,7 +9,7 @@ import {
   getAgentDir, SettingsManager, VERSION,
   type ExtensionAPI, type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
+import { Text, type Component } from "@earendil-works/pi-tui";
 import { loadTemplates, projectTrusted, STARTER } from "./templates.ts";
 import { FileArtifacts } from "./artifacts.ts";
 import { loadSubagentsConfig } from "./config.ts";
@@ -20,7 +20,7 @@ import {
 import { errorText, isLive, type Profile, type RunRecord, type Task } from "./types.ts";
 import { BoundaryEditor } from "./navigation.ts";
 import { batchSummary, HumanState, stateLabel } from "./presentation.ts";
-import { plain, syncWidget, type WidgetSlot } from "./ui.ts";
+import { frameLines, plain, runCards, selfFrame, syncWidget, type CardState, type WidgetSlot } from "./ui.ts";
 import { canonicalDirectory } from "./workspace.ts";
 import { backgroundTaskSnapshot } from "./dashboard.ts";
 import { liveIds, Owner, parked, PROTOCOL, type Link, type Wake } from "./owner.ts";
@@ -803,29 +803,47 @@ export default function subagents(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "subagent", label: "Sub-agent", description: DESCRIPTION, parameters: Parameters,
     outputSchema: OutputSchema, executionMode: "sequential", exposure: "direct",
-    renderCall(input, theme) {
+    // Self-framed so each sub-agent card carries its own tint (pending while live, success/error once settled).
+    // Hosts that predate outputPad get plain lines inside their own shell instead.
+    renderShell: "self",
+    renderCall(input, theme, renderContext) {
       const request = input as { action?: string; tasks?: unknown[]; name?: string };
-      return new Text(theme.fg("accent", `Sub-agents · ${plain(request.action ?? "action")}${request.name ? ` ${plain(request.name, 64)}` : ""}${request.tasks ? ` (${request.tasks.length})` : ""}`), 0, 0);
+      const text = new Text(theme.fg("accent", `Sub-agents · ${plain(request.action ?? "action")}${request.name ? ` ${plain(request.name, 64)}` : ""}${request.tasks ? ` (${request.tasks.length})` : ""}`), 0, 0);
+      const frame = selfFrame(theme, renderContext);
+      if (!frame) return text;
+      const state = renderContext!.state as CardState;
+      // The cards name each run, so the call line steps aside once they show.
+      return { invalidate() { text.invalidate(); }, render: width => state.cards ? [] : frameLines(text.render(Math.max(1, width - 2 * frame.pad)), width, frame.pad, frame.paint, 1, state.result ? 0 : 1) };
     },
     renderResult(result, { expanded, isPartial }, theme, renderContext) {
-      if (isPartial) return new Text(theme.fg("dim", "Sub-agent action in progress…"), 0, 0);
-      if (renderContext?.isError) return new Text(theme.fg("error", plain(result.content.filter(block => block.type === "text").map(block => block.text).join(" "), 600)), 0, 0);
-      if (expanded) return new Text(plain(JSON.stringify(result.details), 8192), 0, 0);
+      const frame = selfFrame(theme, renderContext);
+      if (frame) (renderContext!.state as CardState).result = true;
+      const box = (component: Text): Component => frame
+        ? { invalidate() { component.invalidate(); }, render: width => frameLines(component.render(Math.max(1, width - 2 * frame.pad)), width, frame.pad, frame.paint, 0, 1) }
+        : component;
+      if (isPartial) return box(new Text(theme.fg("dim", "Sub-agent action in progress…"), 0, 0));
+      if (renderContext?.isError) return box(new Text(theme.fg("error", plain(result.content.filter(block => block.type === "text").map(block => block.text).join(" "), 600)), 0, 0));
+      if (expanded) return box(new Text(plain(JSON.stringify(result.details), 8192), 0, 0));
       const data = result.details as { runs?: { id: string }[]; id?: string; templates?: { name: string }[]; chain?: ChainRecord; op?: string; message?: string } | undefined;
-      if (data?.chain) return new Text(theme.fg("accent", `${data.chain.mission ? "Mission" : data.chain.name === "council" ? "Council" : "Chain"} ${plain(data.chain.name)} · step ${data.chain.step}/${data.chain.steps} · ${data.chain.state}`), 0, 0);
+      if (data?.chain) return box(new Text(theme.fg("accent", `${data.chain.mission ? "Mission" : data.chain.name === "council" ? "Council" : "Chain"} ${plain(data.chain.name)} · step ${data.chain.step}/${data.chain.steps} · ${data.chain.state}`), 0, 0));
       const extra = result.details as { runner?: string; missions?: unknown[]; schedules?: unknown[]; schedule?: { label: string; every: string }; note?: string } | undefined;
-      if (extra?.runner) return new Text(theme.fg("accent", `Sub-agents · detached runner ${extra.runner.slice(0, 8)}`), 0, 0);
-      if (extra?.missions) return new Text(theme.fg("accent", `Missions: ${extra.missions.length}`), 0, 0);
-      if (extra?.schedules) return new Text(theme.fg("accent", `Schedules: ${extra.schedules.length}`), 0, 0);
-      if (extra?.schedule) return new Text(theme.fg("accent", `Scheduled ${plain(extra.schedule.label, 80)} · every ${plain(extra.schedule.every)}`), 0, 0);
-      if (extra?.note) return new Text(theme.fg("accent", plain(extra.note, 300)), 0, 0);
-      if (data?.op) return new Text(theme.fg("accent", plain(data.message ?? data.op, 600)), 0, 0);
+      if (extra?.runner) return box(new Text(theme.fg("accent", `Sub-agents · detached runner ${extra.runner.slice(0, 8)}`), 0, 0));
+      if (extra?.missions) return box(new Text(theme.fg("accent", `Missions: ${extra.missions.length}`), 0, 0));
+      if (extra?.schedules) return box(new Text(theme.fg("accent", `Schedules: ${extra.schedules.length}`), 0, 0));
+      if (extra?.schedule) return box(new Text(theme.fg("accent", `Scheduled ${plain(extra.schedule.label, 80)} · every ${plain(extra.schedule.every)}`), 0, 0));
+      if (extra?.note) return box(new Text(theme.fg("accent", plain(extra.note, 300)), 0, 0));
+      if (data?.op) return box(new Text(theme.fg("accent", plain(data.message ?? data.op, 600)), 0, 0));
       const refs = data?.templates ? [] : data?.runs ?? (data?.id ? [{ id: data.id }] : []);
+      const lookup = (id: string): RunRecord | undefined => { try { return host!.own.manager.status(id); } catch { return undefined; } };
+      if (frame && refs.length) {
+        (renderContext!.state as CardState).cards = true;
+        return runCards(refs.map(ref => ref.id), lookup, run => host!.widget.state!.name(run), theme, frame);
+      }
       const labels = refs.map(ref => {
-        try { const record = host!.own.manager.status(ref.id); return `${host!.widget.state!.title(record)} · ${stateLabel(record)}`; }
-        catch { return "Sub-agent · saved evidence (open expanded details for exact IDs)"; }
+        const record = lookup(ref.id);
+        return record ? `${host!.widget.state!.title(record)} · ${stateLabel(record)}` : "Sub-agent · saved evidence (open expanded details for exact IDs)";
       });
-      return new Text(theme.fg("accent", labels.join("\n") || (data?.templates ? `Templates: ${data.templates.map(template => plain(template.name)).join(" · ") || "none saved"}` : "Sub-agent action acknowledged")), 0, 0);
+      return box(new Text(theme.fg("accent", labels.join("\n") || (data?.templates ? `Templates: ${data.templates.map(template => plain(template.name)).join(" · ") || "none saved"}` : "Sub-agent action acknowledged")), 0, 0));
     },
     async execute(_id, input, signal, _onUpdate, ctx) {
       const request = parseRequest(input);

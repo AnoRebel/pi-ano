@@ -72,6 +72,22 @@ Not checked live: the TUI fleet and thread with detached rows, `/council`'s conf
 missions with a real planner, and `pi-bolt compile` with the runner (the runner is loaded with
 `-e` from the package's `dist/`, outside the compiled set).
 
+## Sub-agent cards and roster (Pi 1.10 and Pi-Bolt 1.4.9)
+
+Checked live on `pi` 1.10.0 and `pi-bolt` 1.4.9 (Pi 1.10; scratch `PIBOLT_HOME`), the package loaded
+from files with a temp `PI_CODING_AGENT_DIR` (`"theme": "dark"`) against a fake OpenAI-compatible
+endpoint whose main agent calls `subagent run` with two inspect tasks and whose sub-agents make three
+`ls` calls each, captured through a pty at 120 and 50 columns:
+
+- While the runs work, each card shows a spinner, `↻`, tool uses, tokens and a ticking elapsed time
+  on the pending background, with `⎿  Thinking…`; once they finish the same cards read `✓ … · 8s`
+  and `⎿  Done` on the success background. At 50 columns every line is truncated to the width.
+- The roster shows `● main` and both runs with right-aligned `elapsed · ↓ tokens`; Left in the
+  empty editor focuses it (hint switches to `↑↓ move · enter open · esc back`), Up reaches
+  `● main` and Enter there returns to the editor.
+- Not checked live: a Pi 1.7 host (Pi-Bolt 1.4.0). There the cards depend on `outputPad` in the
+  render context; without it the tool keeps the plain `name · state` lines (unit-tested).
+
 ## Live UI (fallback)
 
 The UI extension mounts the panel stack as a widget above the editor and the activity line under

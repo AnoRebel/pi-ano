@@ -247,7 +247,8 @@ test("widget shows human labels, hides diagnostic IDs, sanitizes and explicitly 
   const unsafe = { ...b, agent: "界\u001b]52;c;clipboard\u0007\u202e" + "界".repeat(25), state: "starting" as const };
   widget.update([a, unsafe], false);
   const full = widget.render(120).join("\n");
-  assert.match(full, /Worker 1 · private task · Running/);
+  assert.match(full, /● main/);
+  assert.match(full, /Worker 1  private task +\d+[smh]/);
   assert.match(full, /Starting/);
   for (const hidden of [a.id, b.id, a.sessionId!, b.sessionId!, String(a.pid)]) assert(!full.includes(hidden));
   for (const width of [1, 4, 10, 20, 30, 40, 80, 120]) {
@@ -257,13 +258,13 @@ test("widget shows human labels, hides diagnostic IDs, sanitizes and explicitly 
   }
   widget.render(80);
   const mouse = { type: "click" as const, button: "left" as const, x: 0, screenX: 0, screenY: 0, width: 80, height: 3, shift: false, alt: false, ctrl: false };
-  for (const y of [0, 1, 2, 3]) widget.handleMouse({ ...mouse, y });
+  for (const y of [0, 2, 3]) widget.handleMouse({ ...mouse, y });
   assert.equal(clicks.length, 0, "mouse selection alone never opens a thread");
   widget.handleInput("\r");
   assert.deepEqual(clicks, ["run-b"]);
   widget.update([a], false, id => clicks.push("updated:" + id));
   widget.render(80);
-  widget.handleMouse({ ...mouse, y: 1 });
+  widget.handleMouse({ ...mouse, y: 2 });
   widget.handleInput(" ");
   assert.equal(clicks.at(-1), "updated:run-a");
 });
