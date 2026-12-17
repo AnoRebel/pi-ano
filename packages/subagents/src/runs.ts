@@ -592,6 +592,7 @@ export class RunManager {
       failed ??= `Cannot collect sub-agent evidence: ${errorText(error)}`;
       run.record.error ??= failed;
     }
+    const resumable = run.subAgent?.resumable?.() !== false;
     try { await run.subAgent?.dispose(); } catch (error) { unclean = errorText(error); }
     run.cleaned = !unclean;
     if (run.cleaned) run.subAgent = undefined; // Do not retain SDK transcripts through settled wrappers.
@@ -600,14 +601,14 @@ export class RunManager {
     const interrupted = this.interrupting && run.controller.signal.aborted && !run.record.watchdog;
     if (interrupted) {
       // Pi is exiting or the session is closing: the transcript is intact, so this run can continue later.
-      run.record.resume = resumeState(attempts, Boolean(run.cleaned && run.record.sessionPath && attempts < MAX_RESUMES), "interrupted");
+      run.record.resume = resumeState(attempts, Boolean(resumable && run.cleaned && run.record.sessionPath && attempts < MAX_RESUMES), "interrupted");
     } else if (run.controller.signal.aborted && isLive(run.record.state)) {
       // Stopped by the person, the deadline or the run guard: the transcript is intact, so it can continue with its context.
-      run.record.resume = resumeState(attempts, Boolean(run.cleaned && run.record.sessionPath && attempts < MAX_RESUMES), "cancelled");
+      run.record.resume = resumeState(attempts, Boolean(resumable && run.cleaned && run.record.sessionPath && attempts < MAX_RESUMES), "cancelled");
     } else if (failed || failure) {
       run.record.resume = resumeState(
         attempts,
-        Boolean(failure === "transient_provider" && run.cleaned && run.record.sessionPath && !run.controller.signal.aborted && attempts < MAX_RESUMES),
+        Boolean(failure === "transient_provider" && resumable && run.cleaned && run.record.sessionPath && !run.controller.signal.aborted && attempts < MAX_RESUMES),
         failure,
       );
     } else if (resumeFrom) {

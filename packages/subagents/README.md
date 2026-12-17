@@ -136,6 +136,8 @@ Also:
   skipped. Children otherwise load no skills.
 - `extensions: [path, ...]`: extension files the child loads (edit agents only; refused under a
   capability ceiling).
+- `acp: <name>`: the agent runs through an external agent over ACP instead of Pi
+  ([ACP agents](#acp-agents)).
 - `memory: true`: the agent keeps notes across runs in this project. Its earlier notes (newest
   8 KB) are in its system prompt, and it gets a `remember` tool to add durable facts. Notes are kept
   per agent and project under `~/.pi/agent/pi-ano/subagents/memory/` (16 KB each, oldest dropped).
@@ -273,6 +275,54 @@ files in the runner's folder).
   than 7 days (keeping unmerged worktrees). `/subagents doctor` lists runners.
 - **How it starts Pi.** The same program as the running Pi (`node`/`bun` plus its script, or a
   compiled `pi`/`pi-bolt`), or `runner.command` from `subagents.json` (for example `["pi"]`).
+
+## ACP agents
+
+A template can run through an external agent that speaks the
+[Agent Client Protocol](https://agentclientprotocol.com) on its stdio, such as Claude Code
+(`claude-agent-acp`), OpenCode (`opencode acp`), Gemini CLI (`gemini --acp`) or Codex
+(`codex-acp`). Name the agents in `subagents.json`, then pick one in a template's frontmatter
+(`acp: claude`) or in a profile (`"agents": { "reviewer": { "acp": "claude" } }` runs the built-in
+`reviewer` through Claude Code):
+
+```json
+{
+  "acp": {
+    "claude": { "command": ["claude-agent-acp"] },
+    "opencode": { "command": ["opencode", "acp"], "env": { "OPENCODE_CONFIG": "/home/me/oc.json" }, "permissions": "deny" }
+  }
+}
+```
+
+Such a run is a sub-agent like any other: `run`, `chain`, `workflow`, `wait`, `status`, `stop`,
+`steer`, `resume`, cards, the roster, the thread viewer, the run guard, failure reports, wake-ups,
+worktrees and detached runs all work. No tool is added. What differs:
+
+- **It does its own work.** Pi offers it no file or terminal access (`fs` and `terminal` are not
+  declared), so it reads, edits and runs commands itself, under its own settings, in the run's
+  folder (or worktree). It starts with the environment Pi has plus `env`. The template's prompt,
+  then the task, go in as its first message; `model`, `thinking`, `tools`, `skills`, `extensions`
+  and `memory` do not apply. `mode: inspect` asks it to stay read-only and refuses its edit,
+  delete, move and execute permission requests, but it is not a sandbox: what the agent's own
+  settings let it do without asking, it does.
+- **Permissions.** Each `session/request_permission` opens a dialog in the owning session with the
+  agent's own choices ("allow once", "reject"; "always" choices are left out, so nothing changes
+  the agent's settings). Where no one can answer (print, JSON, RPC without a dialog, detached runs)
+  the request is rejected. `"permissions": "deny"` rejects every request without asking. Nothing is
+  ever allowed by default.
+- **Steer and follow-up** are queued: the agent gets the message as its next prompt when its
+  current turn ends. Nothing is cut off. **Stop** sends `session/cancel`, waits a second, then ends
+  the agent's process group.
+- **Resume** reloads the agent's session (`session/load`) when it supports that; otherwise the
+  run is reported as not resumable.
+- **Progress and cost.** Its messages, thinking, tool calls and plan show on the card and in the
+  thread (a message at a time, not streamed); usage and cost appear when the agent reports them (cost counts only in USD; tokens without
+  a cost show $0). The turn budget counts prompts, not the agent's internal turns.
+- **Failures.** If the agent exits mid-turn, the run fails with its exit code, the end of its
+  stderr and the text it had written so far. A command that is not installed stops the launch with
+  a message naming it; `/subagents doctor` lists each configured agent and where it was found.
+- Sign in with the agent's own CLI first; Pi passes no credentials. `context: "fork"` is not
+  available, and a capability ceiling on tools refuses ACP runs.
 
 ## Schedules
 
@@ -498,6 +548,7 @@ checked. `/subagents doctor` shows which servers would start.
   "council": { "members": ["anthropic/claude-sonnet-4-5", "openai/gpt-5", "oracle"], "synthesizer": "anthropic/claude-opus-4-1" },
   "forkMaxChars": 120000,
   "runner": { "command": ["pi"] },
+  "acp": { "claude": { "command": ["claude-agent-acp"], "permissions": "ask" } },
   "prompts": true,
   "backgroundKey": "ctrl+b",
   "mentions": true,
@@ -513,7 +564,9 @@ its own. `agents.<name>` profiles override a template's model, thinking, tools a
 `maxDiagnostics` (0–1,000) and `servers.<typescript|python|go|rust>`, a command (program, then
 arguments) that replaces the default, or `false` to skip that language. `council.members` is 2–4 `provider/model` ids or agent names;
 `forkMaxChars` 1,000–2,000,000; `runner.command` 1–8 strings (the program and arguments that start
-Pi for detached runs; by default the running Pi's own); `prompts: false` drops the prompt shortcuts;
+Pi for detached runs; by default the running Pi's own); `acp.<name>` (at most 16) is an external
+[ACP agent](#acp-agents): `command` (1–16 strings), `env` (at most 32 variables) and `permissions`
+(`"ask"`, the default, or `"deny"`), and `agents.<name>.acp` runs that agent through one; `prompts: false` drops the prompt shortcuts;
 `backgroundKey` is the key that ends a blocking `wait` (`"off"` disables it); `failureOutput: false`
 keeps a failed run's last text out of what the main agent receives; `mentions: false` turns
 off `@name` routing and completion.
@@ -607,7 +660,7 @@ breaks. `pi-ano migrate` removes `npm:pi-subagents` from `settings.json` (after 
 | Approvals in children (automode relay) | Yes, same registry; detached children follow automode without a dialog (ask → denied) |
 | `subagents:rpc:v1` (with `manage` for schedules), delegation API, runtime agents, capability ceilings | Yes |
 | Child skills/extensions selection, per-agent memory | Yes: `skills`, `extensions`, `memory` in frontmatter or profiles |
-| External CLI runners (other agent CLIs as children) | No: children are Pi sessions |
+| External CLI runners (other agent CLIs as children) | Yes, over ACP: Claude Code, OpenCode, Gemini CLI, Codex and others ([ACP agents](#acp-agents)) |
 | Print, RPC and headless modes | Yes (print and JSON wait for results) |
 | SUBAGENTS panel | Yes |
 

@@ -36,7 +36,7 @@ function executable(file: string): boolean {
   catch { return false; }
 }
 /** A program name found in the project's node_modules/.bin (when allowed) or PATH; a path is taken as given. */
-function locate(program: string, root: string, projectBin: boolean): string | undefined {
+export function locate(program: string, root: string, projectBin: boolean): string | undefined {
   if (program.includes("/") || program.includes("\\")) return executable(program) ? program : undefined;
   const names = process.platform === "win32" ? [program, `${program}.cmd`, `${program}.exe`] : [program];
   const dirs = [...(projectBin ? [path.join(root, "node_modules", ".bin")] : []), ...(process.env.PATH ?? "").split(path.delimiter).filter(Boolean)];

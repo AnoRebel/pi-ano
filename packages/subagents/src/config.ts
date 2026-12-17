@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { configPath, loadConfig } from "@anorebel/pi-ano-shared";
-import type { Config, Limits, LspConfig } from "./types.ts";
+import type { AcpAgent, Config, Limits, LspConfig } from "./types.ts";
 import { LANGUAGE_NAMES } from "./lsp.ts";
 import { keys, modelName, object, text, thinkingLevel } from "./validation.ts";
 
@@ -12,6 +12,7 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   maxConcurrent: 4, maxRuns: 32, timeoutMs: 1800000, maxDepth: 2,
   watchdog: Object.freeze({ idleMs: 600000, loopRepeats: 5 }),
   agents: Object.freeze({}),
+  acp: Object.freeze({}),
   council: Object.freeze({ members: [] as string[] }),
   forkMaxChars: 120000,
   prompts: true,
@@ -52,12 +53,12 @@ export function parseTools(value: unknown, label: string): string[] {
 }
 
 export function parseConfig(value: unknown, root = "subagents.json"): Config {
-  const result: Config = { ...DEFAULT_CONFIG, watchdog: { ...DEFAULT_CONFIG.watchdog }, agents: {}, council: { members: [] }, runner: {}, lsp: { ...DEFAULT_CONFIG.lsp, servers: {} } };
+  const result: Config = { ...DEFAULT_CONFIG, watchdog: { ...DEFAULT_CONFIG.watchdog }, agents: {}, acp: {}, council: { members: [] }, runner: {}, lsp: { ...DEFAULT_CONFIG.lsp, servers: {} } };
   if (value === undefined) return result;
   const source = object(value, root);
   // Accept the retired history limit without rewriting anyone's settings.
   const bounds = { maxConcurrent: [1, 4], maxRuns: [1, 256], timeoutMs: [1000, 21600000], historyLimit: [1, 200], maxDepth: [1, 4] } as const;
-  keys(source, [...Object.keys(bounds), "watchdog", "agents", "council", "forkMaxChars", "runner", "lsp", "prompts", "backgroundKey", "mentions", "failureOutput"], root);
+  keys(source, [...Object.keys(bounds), "watchdog", "agents", "acp", "council", "forkMaxChars", "runner", "lsp", "prompts", "backgroundKey", "mentions", "failureOutput"], root);
   if (source.failureOutput !== undefined) {
     if (typeof source.failureOutput !== "boolean") throw new Error(`${root}.failureOutput must be true or false`);
     result.failureOutput = source.failureOutput;
@@ -111,17 +112,55 @@ export function parseConfig(value: unknown, root = "subagents.json"): Config {
       const label = `${root}.agents.${name}`;
       if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) throw new Error(`${label}: agent names are lowercase letters, digits and hyphens`);
       const entry = object(raw, label);
-      keys(entry, ["model", "thinking", "tools", "skills", ...Object.keys(LIMITS)], label);
+      keys(entry, ["model", "thinking", "tools", "skills", "acp", ...Object.keys(LIMITS)], label);
       result.agents[name] = {
         ...(entry.model === undefined ? {} : { model: modelName(entry.model) }),
         ...(entry.thinking === undefined ? {} : { thinking: thinkingLevel(entry.thinking) }),
         ...(entry.tools === undefined ? {} : { tools: parseTools(entry.tools, `${label}.tools`) }),
         ...(entry.skills === undefined ? {} : { skills: parseSkills(entry.skills, `${label}.skills`) }),
+        ...(entry.acp === undefined ? {} : { acp: acpName(entry.acp, `${label}.acp`) }),
         ...parseLimits(entry, label),
       };
     }
   }
+  if (source.acp !== undefined) {
+    const agents = object(source.acp, `${root}.acp`);
+    if (Object.keys(agents).length > 16) throw new Error(`${root}.acp lists at most 16 agents`);
+    for (const [name, raw] of Object.entries(agents)) result.acp[acpName(name, `${root}.acp`)] = parseAcpAgent(raw, `${root}.acp.${name}`);
+  }
+  for (const [name, profile] of Object.entries(result.agents)) {
+    if (profile.acp && !result.acp[profile.acp]) throw new Error(`${root}.agents.${name}.acp: '${profile.acp}' is not defined under acp`);
+  }
   return result;
+}
+
+/** The name of an external ACP agent: lowercase letters, digits and hyphens. */
+export function acpName(value: unknown, label: string): string {
+  const name = text(value, label, 64);
+  if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) throw new Error(`${label}: '${name}' is not an ACP agent name (lowercase letters, digits and hyphens)`);
+  return name;
+}
+
+function parseAcpAgent(value: unknown, label: string): AcpAgent {
+  const source = object(value, label);
+  keys(source, ["command", "env", "permissions"], label);
+  if (!Array.isArray(source.command) || source.command.length < 1 || source.command.length > 16) throw new Error(`${label}.command must be a list: the program, then its arguments`);
+  const agent: AcpAgent = { command: source.command.map(part => text(part, `${label}.command`, 4096)), permissions: "ask" };
+  if (source.env !== undefined) {
+    const env = object(source.env, `${label}.env`);
+    if (Object.keys(env).length > 32) throw new Error(`${label}.env sets at most 32 variables`);
+    agent.env = {};
+    for (const [key, entry] of Object.entries(env)) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key)) throw new Error(`${label}.env: '${key}' is not a variable name`);
+      if (typeof entry !== "string" || entry.length > 8192 || entry.includes("\0")) throw new Error(`${label}.env.${key} must be text of at most 8192 characters`);
+      agent.env[key] = entry;
+    }
+  }
+  if (source.permissions !== undefined) {
+    if (source.permissions !== "ask" && source.permissions !== "deny") throw new Error(`${label}.permissions must be "ask" or "deny"`);
+    agent.permissions = source.permissions;
+  }
+  return agent;
 }
 
 /** Profile skills: names the session knows, or absolute or `~/` paths. They replace the agent's skills and preferred skills. */

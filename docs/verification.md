@@ -141,6 +141,20 @@ Changing side, width, mode or pane remounts the UI immediately; no restart neede
 The column mount is exercised by unit tests with a fake TUI; physical-terminal checks follow the
 checklist in `docs/ui-merge-map.md`.
 
+## ACP sub-agents (Pi 1.10 and Pi-Bolt 1.4.9)
+
+Checked headless on `pi` 1.10.0 and `pi-bolt` 1.4.9 with a temp `PI_CODING_AGENT_DIR`, the package
+loaded from files, and a fake OpenAI-compatible endpoint whose main agent calls `subagent run` with
+two templates that set `acp:`, both backed by the fake ACP agent in
+`packages/subagents/test/fixtures/fake-acp.ts`: the inspect run completes with its report, usage
+and cost; the edit run's permission request is rejected (print mode has no dialog) and the agent
+reports it. No agent process is left behind.
+
+Against the real agents, only the handshake was checked (`initialize` and `session/new`, no prompt,
+so no model use): `claude-agent-acp` and `opencode acp` both start, advertise `loadSession`, and
+exit when the run ends. Not checked live: a prompted turn with a real agent, and the permission
+dialog in the TUI (unit tests cover allow, reject, no UI and `permissions: "deny"`).
+
 ## Subagent package decision
 
 The subagent integration targets `pi-subagents` 0.90.0 (Nicobailon), not `@gagansd/pi-subagents`. The GaganSD package

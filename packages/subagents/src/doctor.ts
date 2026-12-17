@@ -7,6 +7,7 @@ import { typescriptLoads } from "./scripts.ts";
 import { git } from "./workspace.ts";
 import { loadTemplates, projectTrusted, skillListing, type LoadOptions } from "./templates.ts";
 import { lspServers } from "./lsp.ts";
+import { acpProgram } from "./acp.ts";
 import { loadWorkflows } from "./workflows.ts";
 import { errorText, isLive, type Config, type RunRecord } from "./types.ts";
 import { pidAlive, runnerRuns, STALE_MS, type Runner } from "./detached.ts";
@@ -52,6 +53,11 @@ export async function doctor(input: DoctorInput): Promise<string[]> {
       c.watchdog.maxCostUsd && `$${c.watchdog.maxCostUsd}`].filter(Boolean).join(", ");
     check("ok", `run guard: idle ${Math.round(c.watchdog.idleMs / 1000)}s, repeat ${c.watchdog.loopRepeats}× warns and ${c.watchdog.loopRepeats * 2}× stops${guard ? `, budgets ${guard}` : ", no budgets"}`);
     if (Object.keys(c.agents).length) check("ok", `profiles: ${Object.keys(c.agents).join(", ")}`);
+    for (const [name, agent] of Object.entries(c.acp)) {
+      let program: string | undefined;
+      try { program = acpProgram(name, agent, input.cwd); } catch (error) { check("warn", errorText(error)); continue; }
+      check("ok", `ACP agent ${name}: ${program} (permissions: ${agent.permissions})`);
+    }
     if (!c.lsp.enabled) check("ok", "LSP checks of edit runs: off (lsp.enabled)");
     else {
       const servers = lspServers(input.cwd, c.lsp);

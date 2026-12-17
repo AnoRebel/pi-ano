@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import * as pi from "@earendil-works/pi-coding-agent";
 import type { Config, Profile, Task } from "./types.ts";
 import { keys, modelName, object, text, thinkingLevel } from "./validation.ts";
-import { parseLimits, parseTools } from "./config.ts";
+import { acpName, parseLimits, parseTools } from "./config.ts";
 
 /** Starter for agent-authored templates. It is a guide to copy, never a launchable role. */
 export const STARTER = fileURLToPath(new URL("../skills/subagents/template.md", import.meta.url));
@@ -62,7 +62,7 @@ export function parseTemplate(contents: string, source: string): Profile {
     throw new Error(`Invalid YAML frontmatter: ${source}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   const data = object(raw, source);
-  keys(data, ["name", "description", "mode", "model", "thinking", "tools", "timeoutMs", "maxTurns", "maxTokens", "maxCostUsd", "skills", "preferredSkills", "extensions", "memory"], source);
+  keys(data, ["name", "description", "mode", "model", "thinking", "tools", "timeoutMs", "maxTurns", "maxTokens", "maxCostUsd", "skills", "preferredSkills", "extensions", "memory", "acp"], source);
   const name = text(data.name, "template name", 64);
   if (!NAME.test(name)) throw new Error(`Invalid template name: ${name}`);
   if (path.basename(source, ".md") !== name) throw new Error(`Template name must match filename: ${source}`);
@@ -82,6 +82,7 @@ export function parseTemplate(contents: string, source: string): Profile {
     thinking: data.thinking === undefined ? undefined : thinkingLevel(data.thinking),
     ...(tools ? { tools } : {}), ...parseLimits(data, name),
     ...(skills ? { skills } : {}), ...(preferredSkills ? { preferredSkills } : {}), ...(extensions ? { extensions } : {}), ...(data.memory ? { memory: true } : {}),
+    ...(data.acp === undefined ? {} : { acp: acpName(data.acp, `${name}.acp`) }),
     prompt: text(match[2], "role prompt", 30000).trim(), source,
   };
 }
@@ -162,7 +163,7 @@ export function resolveRole(task: Task, templates: ReadonlyMap<string, Profile>,
   const name = task.name ?? template?.name ?? (mode === "edit" ? "worker" : "inspector");
   // A settings profile, keyed by template (else run) name, overrides the template's model, thinking, tools and limits.
   const override = profiles[template?.name ?? name];
-  const { model, thinking, tools, timeoutMs, maxTurns, maxTokens, maxCostUsd } = { ...template, ...(override ?? {}) };
+  const { model, thinking, tools, timeoutMs, maxTurns, maxTokens, maxCostUsd, acp } = { ...template, ...(override ?? {}) };
   if (mode === "inspect" && tools?.some(tool => WRITE_TOOLS.includes(tool))) throw new Error(`Agent '${name}' lists bash, edit or write; run it in edit mode`);
   return {
     name, description: template?.description ?? "Inline role", mode, prompt,
@@ -174,6 +175,7 @@ export function resolveRole(task: Task, templates: ReadonlyMap<string, Profile>,
     }),
     ...(template?.extensions ? { extensions: template.extensions } : {}),
     ...(template?.memory ? { memory: true } : {}),
+    ...(acp ? { acp } : {}),
     source: template?.source ?? "inline",
   };
 }

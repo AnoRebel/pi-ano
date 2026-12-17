@@ -7,6 +7,7 @@ import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { ProviderBridge } from "./models.ts";
 import { RunManager } from "./runs.ts";
 import { prepareNative, type Delegate } from "./session.ts";
+import { prepareAcp } from "./acp.ts";
 import { childSkills, loadTemplates, projectTrusted, resolveRole } from "./templates.ts";
 import type { LensLookup } from "./lsp.ts";
 import { TOOL_NAMES } from "./config.ts";
@@ -139,6 +140,27 @@ export class Owner {
         throw new Error(`Agent '${task.template ?? "inline role"}' is outside the capability ceiling set by ${ceiling.sources.join(", ")}`);
       }
       if (ceiling?.allowedTools) profile = { ...profile, tools: (profile.tools ?? TOOL_NAMES).filter(tool => ceiling.allowedTools!.includes(tool)) };
+      let worktree, runCwd = cwd, runWorkspace = workspace;
+      if (task.worktree) {
+        if (profile.mode !== "edit") throw new Error("worktree applies only to edit tasks");
+        worktree = await planWorktree(path.join(this.agentDir, "pi-ano", "subagents"), workspace, signal);
+        runCwd = path.join(worktree.path, path.relative(workspace, cwd));
+        runWorkspace = worktree.path;
+      }
+      if (profile.acp) {
+        const agent = this.config.acp[profile.acp];
+        if (!agent) throw new Error(`Agent '${profile.name}' runs through ACP agent '${profile.acp}', which subagents.json does not define under acp`);
+        if (ceiling?.allowedTools) throw new Error(`Agent '${profile.name}' runs through ACP agent '${profile.acp}', whose own tools the capability ceiling set by ${ceiling.sources.join(", ")} does not cover`);
+        if (task.context === "fork") throw new Error(`context: "fork" is not available for ACP agents ('${profile.acp}')`);
+        return prepareAcp({
+          name: profile.acp, agent, task, profile, cwd: runCwd, workspace: runWorkspace, ...(worktree ? { worktree } : {}),
+          // The person in the owning session decides; where no one can (print, JSON, detached), the request is denied.
+          approve: (question, options, signal) => {
+            if (!this.hooks?.ask) return Promise.reject(new Error("No one can answer here"));
+            return this.hooks.ask(question, options, signal);
+          },
+        });
+      }
       const extensions = [...this.link.extensions];
       if (profile.tools?.includes("search")) {
         if (!this.link.search) throw new Error(`Agent '${profile.name}' needs web search: install @anorebel/pi-ano-search (pi install npm:@anorebel/pi-ano-search)`);
@@ -151,13 +173,6 @@ export class Owner {
       if (task.context === "fork" && !fork) throw new Error("context: \"fork\" needs the agent's conversation, which this runtime does not have");
       const model = task.model ?? profile.model ?? this.link.agentModel;
       if (model?.includes("/")) bridge.ensure(model.slice(0, model.indexOf("/")));
-      let worktree, runCwd = cwd, runWorkspace = workspace;
-      if (task.worktree) {
-        if (profile.mode !== "edit") throw new Error("worktree applies only to edit tasks");
-        worktree = await planWorktree(path.join(this.agentDir, "pi-ano", "subagents"), workspace, signal);
-        runCwd = path.join(worktree.path, path.relative(workspace, cwd));
-        runWorkspace = worktree.path;
-      }
       const parent: { id?: string } = {};
       const plan = prepareNative({
         agentDir: this.agentDir, runtime: bridge.runtime, checkAuth: bridge.checkAuth, task, profile,

@@ -20,6 +20,8 @@ export interface Profile extends Limits {
   extensions?: string[];
   /** Keeps notes across runs: injected at start, appended with the `remember` tool. */
   memory?: boolean;
+  /** Runs through this external agent (a key of `acp` in settings) instead of Pi. */
+  acp?: string;
   prompt: string;
   source: string;
 }
@@ -41,6 +43,15 @@ export interface Task {
   /** "fork": the child starts with a copy of the agent's conversation (capped). */
   context?: "fresh" | "fork";
 }
+/** An external agent spoken to over ACP (JSON-RPC on its stdio). */
+export interface AcpAgent {
+  /** The program, then its arguments. */
+  command: string[];
+  /** Added to the environment Pi has. */
+  env?: Record<string, string>;
+  /** "ask": the person decides each permission request (denied where no one can answer); "deny": all are denied. */
+  permissions: "ask" | "deny";
+}
 export interface Watchdog extends Limits { idleMs: number; loopRepeats: number }
 /** Language-server checks of an edit run's changed files; `servers.<language>` replaces the command, false turns it off. */
 export interface LspConfig { enabled: boolean; timeoutMs: number; maxFiles: number; maxDiagnostics: number; servers: Record<string, string[] | false> }
@@ -50,7 +61,9 @@ export interface Config {
   maxDepth: number;
   watchdog: Watchdog;
   /** Per-agent profiles, keyed by template name. */
-  agents: Record<string, Partial<Pick<Profile, "model" | "thinking" | "tools" | "skills"> & Limits>>;
+  agents: Record<string, Partial<Pick<Profile, "model" | "thinking" | "tools" | "skills" | "acp"> & Limits>>;
+  /** External agents templates can run through (`acp: <name>`). */
+  acp: Record<string, AcpAgent>;
   lsp: LspConfig;
   /** /council members (provider/model or agent names) and the model that writes the synthesis. */
   council: { members: string[]; synthesizer?: string };
@@ -141,6 +154,8 @@ export interface SubAgent {
   followUp(message: string): Promise<string>;
   abort(): Promise<void>;
   failure?(): FailureKind | undefined;
+  /** False when this sub-agent's session cannot be continued later (an ACP agent without loadSession). */
+  resumable?(): boolean;
   evidence?(): Pick<SubAgentResult, "usage" | "toolErrors"> | undefined;
   dispose(): void | Promise<void>;
 }
