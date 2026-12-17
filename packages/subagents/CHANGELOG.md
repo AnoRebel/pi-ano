@@ -1,5 +1,12 @@
 # @anorebel/pi-ano-subagents
 
+## 0.13.1
+
+### Patch Changes
+
+- 249dd06: Docs: the skill covers ACP templates and the optional partial output of failed runs; the settings hub README lists the Subagents tab.
+- @anorebel/pi-ano-shared@0.13.1
+
 ## 0.13.0
 
 ### Minor Changes
