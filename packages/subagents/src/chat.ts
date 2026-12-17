@@ -6,7 +6,7 @@
  * Hosts without these exports (the Pi 1.7 API floor) get no kit, and the viewer keeps its text view.
  */
 import * as Pi from "@earendil-works/pi-coding-agent";
-import { wrapTextWithAnsi, type Component, type TUI } from "@earendil-works/pi-tui";
+import { wrapTextWithAnsi, type Component, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { conversationText, type ConversationEntry, type LiveSession } from "./conversation.ts";
 
 type Ctor = new (...args: any[]) => Component & Record<string, any>;
@@ -233,6 +233,29 @@ export class ChatLog {
     }
     this.flat = { width, lines: out };
     return out;
+  }
+
+  /**
+   * A click on line `line` of the last render goes to the block drawn there, as Pi's chat does:
+   * tool output, thinking, compaction and summaries toggle. True when a block handled it.
+   */
+  click(line: number, event: TuiMouseEvent): boolean {
+    let start = 0;
+    for (const block of this.blocks) {
+      // the same blank row render() puts before a user or compaction block
+      if ((block.kind === "user" || block.kind === "compaction") && start) start++;
+      const height = block.lines?.length ?? 0;
+      if (line >= start && line < start + height) {
+        let result: { handled?: boolean } | undefined;
+        try { result = block.component.handleMouse?.({ ...event, y: line - start, height }); }
+        catch { return false; }
+        if (!result?.handled) return false;
+        block.dirty = true; this.flat = undefined;
+        return true;
+      }
+      start += height;
+    }
+    return false;
   }
 
   private order(): void {

@@ -144,6 +144,9 @@ export class InspectView implements Component, Focusable {
   /** Messages shown when the reader scrolled away from the bottom. */
   private leftAt = 0;
   private dividerRow = -1;
+  /** Where Pi's chat lines sit, for routing clicks to them: body rows on screen, and the chat span within the body. */
+  private hitBody = { top: 0, from: 0, width: 0 };
+  private chatSpan?: { prefix: number; count: number };
   private lastContent?: { width: number; length: number };
   constructor(tui: TUI, theme: Theme, id: string,
     actions: InspectActions, done: (value?: void) => void, state = new HumanState(), notice?: string, options: ViewOptions = {}) {
@@ -261,6 +264,7 @@ export class InspectView implements Component, Focusable {
     while (body.length < this.bodyHeight) body.push("");
     if (this.zone === "transcript" && this.focused && body.length) body[0] = CURSOR_MARKER + body[0];
     this.dividerRow = -1;
+    this.hitBody = { top: keptHeader.length, from, width: bodyWidth };
     if (rich && body.length) this.observerChrome(body, bodyWidth, content.length, from, clamped, keptHeader.length);
     const chrome = this.details ? footer.length : footer.length - editor.length;
     const footerFrom = footer.length - keptFooter.length;
@@ -317,7 +321,15 @@ export class InspectView implements Component, Focusable {
     } else if (event.y === this.lastActionsRow) {
       const hit = this.buttonHits.find(item => event.x >= item.x0 && event.x < item.x1);
       if (hit) { this.zone = "actions"; this.action = hit.index; this.activate(hit.index); }
-    } else this.zone = "transcript";
+    } else {
+      this.zone = "transcript";
+      // a click on a Pi block toggles it as in the main chat (tool output, thinking, summaries)
+      const { top, from, width } = this.hitBody, span = this.chatSpan;
+      if (this.chat && !this.details && span && event.y >= top && event.y < top + this.bodyHeight && event.x < width) {
+        const line = from + (event.y - top) - span.prefix;
+        if (line >= 0 && line < span.count) this.chat.click(line, { ...event, width });
+      }
+    }
     this.tui.requestRender(); return { handled: true, focus: true };
   }
   private body(width: number, record?: RunRecord): string[] {
@@ -357,6 +369,7 @@ export class InspectView implements Component, Focusable {
     const chat = this.chat!;
     chat.setExpanded(this.draft.expanded);
     const drawn = chat.render(width);
+    this.chatSpan = drawn.length ? { prefix: (this.history ? 1 : 0) + (this.omitted ? 1 : 0), count: drawn.length } : undefined;
     if (this.bodyCache?.key === key && this.bodyCache.width === width && this.bodyCache.source === drawn) return this.bodyCache.lines;
     const lines: string[] = [];
     if (this.history) lines.push(this.theme.fg("dim", "Earlier conversation page · Latest returns to live messages"));

@@ -394,7 +394,7 @@ checked. `/subagents doctor` shows which servers would start.
   with its own result rendering (edit diffs, read previews, bash command, output and exit), and
   compaction summaries. Streaming messages and running tools update as they happen (in-process
   runs; detached runs show their saved transcript as it grows). Pi's tool-output key (`ctrl+o`
-  unless rebound) expands and collapses tool output. Agent output is stripped of terminal escape
+  unless rebound) expands and collapses tool output, and clicking a tool, thinking, compaction or summary block toggles just that block, as in the main chat. Agent output is stripped of terminal escape
   and control sequences first.
 - In Pi's fullscreen mode the thread fills the terminal; in regular mode it stays beside the
   pi-ano sidebar instead of covering it. A one-column scrollbar sits on the right. Scrolling up

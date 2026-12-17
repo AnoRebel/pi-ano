@@ -163,3 +163,28 @@ test("fullscreen Pi fills the terminal; regular mode keeps the main-column overl
     else assert.notEqual(options, fullscreenOverlay);
   }
 });
+
+test("clicking a block toggles it as in Pi's chat: tool output, thinking and the compaction summary", () => {
+  const chat = new ChatLog(chatKit("/tmp")!, tui(), "/tmp");
+  chat.sync(transcript());
+  const click = (match: RegExp) => {
+    const lines = strip(chat.render(80));
+    const at = lines.findIndex(line => match.test(line));
+    assert(at >= 0, `${match} is drawn`);
+    return chat.click(at, { type: "click", button: "left", x: 2, y: at, width: 80 } as never);
+  };
+  const before = chat.render(80).length;
+  assert(click(/line 40/), "the bash output handles the click");
+  assert(chat.render(80).length > before, "and expands");
+  assert(click(/line 1\b/), "the full output, line 1 included, is drawn now");
+  assert.equal(chat.render(80).length, before, "a second click collapses it");
+
+  assert(!strip(chat.render(80)).join("\n").includes("Earlier work was summarized"));
+  assert(click(/Compacted from/), "the compaction row handles the click");
+  assert.match(strip(chat.render(80)).join("\n"), /Earlier work was summarized/);
+
+  assert(click(/secret plan/), "the thinking block handles the click");
+  assert(!strip(chat.render(80)).join("\n").includes("secret plan"), "and hides its text");
+
+  assert.equal(chat.click(10_000, { type: "click", button: "left", x: 0, y: 0, width: 80 } as never), false, "past the end: nothing");
+});
