@@ -29,6 +29,7 @@ export function braveProvider(options: { apiKey?: string; fetcher?: typeof fetch
   return {
     name: "brave",
     scopes: ["web"],
+    recency: true,
     async search(query, { signal, recency, domains }) {
       const url = new URL(BRAVE_SEARCH_URL);
       const site = includeDomains(domains);

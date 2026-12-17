@@ -36,6 +36,8 @@ export interface SearchResponse {
   failures?: SearchFailure[];
   error?: string;
   fromCache?: boolean;
+  /** One-line limits of this answer (capped, filtered, cut, undated); absent when none apply. */
+  notes?: string[];
 }
 
 export interface ProviderSearchOptions {
@@ -50,6 +52,8 @@ export interface Provider {
   search(query: string, options: ProviderSearchOptions): Promise<SearchHit[]>;
   /** Tried first for queries it is made for, such as Context7 for `library:/owner/name`. */
   prefers?(query: string): boolean;
+  /** True when the provider applies `recency` itself; others return undated results. */
+  recency?: boolean;
 }
 
 export interface Reader {

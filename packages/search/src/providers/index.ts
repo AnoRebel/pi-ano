@@ -350,6 +350,7 @@ export function duckDuckGoProvider(fetcher: typeof fetch = fetch): Provider {
   return {
     name: "duckduckgo",
     scopes: ["web"],
+    recency: true,
     async search(query, { signal, recency, domains }) {
       const url = new URL("https://html.duckduckgo.com/html/");
       const site = includeDomains(domains);

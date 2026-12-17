@@ -119,6 +119,13 @@ pi-web-search reports a median of 1,014 tokens on its own inputs. A three-page U
 all three pages in 1,819 tokens; before, the joined text was cut at 8,000 characters and only the
 first page was visible.
 
+Limit notes (one `note:` line each, after the hits, only when the limit applied) cost 8 to 25
+tokens per line: 8 for merged duplicates, about 20 for the 10-result cap, 25 for a page cut at
+fetch or an unknown `recency`. An empty answer's error grows by 25 tokens for the "not proof of
+absence" hint. A fast search that returns 3 to 10 unique hits with no failures, filters or
+`recency` adds 0 tokens: the fixture result above is byte-identical. `test/notes.test.ts`
+checks every note and the empty case.
+
 ## Data handling
 
 Each provider receives only the query the tool sends to it. The tool never sends workspace

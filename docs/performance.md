@@ -73,7 +73,9 @@ not the parent's.
   query and packs whole records into `maxInlineChars` (default 8,000 characters); each URL read gets
   its own share and ends with the call that fetches more. On the test fixture, 10 hits went from
   ~2,000 tokens (7 visible) to ~1,100 (all 10). Full responses stay in the tool's details, which the
-  model doesn't see.
+  model doesn't see. A `note:` line (8–25 tokens) is added only when a limit applied (results
+  capped, deduplicated or filtered, a thin or partial answer, recency not applied, a page cut at
+  fetch); an ordinary search adds none.
 - **Messages you trigger.** `/diff` "explain", feedback comments and background `ask_user`
   answers arrive as ordinary follow-up messages, sized by what you wrote.
 

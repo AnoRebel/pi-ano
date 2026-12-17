@@ -3,7 +3,7 @@ import { passages } from "./previews.js";
 import { createRefs, type Refs } from "./refs.js";
 import { validateSearchInput } from "./tool.js";
 import { DEFAULT_TIMEOUT_MS, withTimeout } from "./providers/index.js";
-import { matchesDomains } from "./providers/util.js";
+import { matchesDomains, recencyCode } from "./providers/util.js";
 import type { OffTopicCheck, Provider, Ranker, Reader, SearchFailure, SearchHit, SearchResponse } from "./types.js";
 
 export interface SearchOptions {
@@ -25,6 +25,10 @@ export interface SearchOptions {
 const PAGE_OVERHEAD = 200;
 /** Thorough searches combine at most this many providers per query. */
 const THOROUGH_PROVIDERS = 2;
+/** Fewer hits than this get a note that the answer is thin. */
+const THIN = 3;
+/** Ends every empty answer, so it is not read as proof of absence. */
+const EMPTY_HINT = 'no results is not proof it does not exist: try a broader query, scope "both" or effort "thorough"';
 
 /** Settles with the promise, or rejects when the signal aborts even if the provider ignores it. */
 function race<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -91,12 +95,14 @@ export function createSearch(options: SearchOptions) {
         if (signal?.aborted) return aborted();
         const hits: SearchHit[] = [];
         const failures: SearchFailure[] = [];
+        const notes: string[] = [];
         for (const entry of pages) {
           if (!entry.page) {
             failures.push({ provider: entry.url, reason: entry.reason ?? "read failed" });
             continue;
           }
           const text = entry.page.content;
+          if (entry.page.truncated) notes.push(`${entry.url} was cut at fetch (${text.length} chars kept); the rest cannot be read here`);
           const ref = refs.next({ id: entry.url, title: entry.url, url: entry.url, source: entry.page.source, kind: "doc" });
           refs.putContent(ref, text);
           const { part, next } = window(text, 0, share);
@@ -112,7 +118,7 @@ export function createSearch(options: SearchOptions) {
           });
         }
         if (hits.length === 0) return { hits: [], failures, error: `cannot read ${failures.map((failure) => `${failure.provider}: ${failure.reason}`).join("; ")}` };
-        return { hits, ...(failures.length ? { failures } : {}), truncated: pages.some((entry) => entry.page?.truncated) };
+        return { hits, ...(failures.length ? { failures } : {}), ...(notes.length ? { truncated: true, notes } : {}) };
       }
 
       const key = JSON.stringify(input);
@@ -124,6 +130,9 @@ export function createSearch(options: SearchOptions) {
       const failures: SearchFailure[] = [];
       const found: SearchHit[] = [];
       const limit = input.effort === "thorough" ? THOROUGH_PROVIDERS : 1;
+      const notes: string[] = [];
+      const answeredBy = new Set<Provider>();
+      let outside = 0;
 
       const timeoutMs = options.providerTimeoutMs ?? DEFAULT_TIMEOUT_MS;
       for (const query of input.queries) {
@@ -135,16 +144,16 @@ export function createSearch(options: SearchOptions) {
           if (signal?.aborted) return aborted();
           const attempt = withTimeout(signal, timeoutMs);
           try {
-            const result = (
-              await race(
-                provider.search(query, {
-                  ...(input.recency ? { recency: input.recency } : {}),
-                  ...(input.domains ? { domains: input.domains } : {}),
-                  signal: attempt,
-                }),
-                attempt,
-              )
-            ).filter((hit) => hit.kind === "code" || matchesDomains(hit.url, input.domains));
+            const raw = await race(
+              provider.search(query, {
+                ...(input.recency ? { recency: input.recency } : {}),
+                ...(input.domains ? { domains: input.domains } : {}),
+                signal: attempt,
+              }),
+              attempt,
+            );
+            const result = raw.filter((hit) => hit.kind === "code" || matchesDomains(hit.url, input.domains));
+            outside += raw.length - result.length;
             if (result.length === 0) {
               failures.push({ provider: provider.name, reason: "no results" });
               continue;
@@ -163,6 +172,7 @@ export function createSearch(options: SearchOptions) {
               }
             }
             found.push(...result);
+            answeredBy.add(provider);
             answered += 1;
           } catch (cause) {
             if (signal?.aborted) return aborted();
@@ -171,25 +181,38 @@ export function createSearch(options: SearchOptions) {
           }
         }
         // Every provider off-topic: the first answer is still better than none.
-        if (answered === 0 && offTopic) found.push(...offTopic);
+        if (answered === 0 && offTopic) {
+          found.push(...offTopic);
+          notes.push(`every provider's results for "${query}" were judged off-topic; showing the first anyway`);
+        } else if (answered > 0 && answered < limit && providers.length >= limit) notes.push(`thorough: only ${answered} of ${limit} providers answered "${query}"; coverage is partial`);
       }
 
       const seen = new Set<string>();
-      const deduped = found
-        .filter((hit) => {
-          if (seen.has(hit.url)) return false;
-          seen.add(hit.url);
-          return true;
-        })
-        .slice(0, options.maxResults ?? 10);
+      const unique = found.filter((hit) => {
+        if (seen.has(hit.url)) return false;
+        seen.add(hit.url);
+        return true;
+      });
+      const maxResults = options.maxResults ?? 10;
+      const deduped = unique.slice(0, maxResults);
+      if (outside > 0) notes.push(`${outside} result${outside === 1 ? "" : "s"} outside the requested domains dropped`);
+      if (found.length > unique.length) notes.push(`${found.length - unique.length} duplicate URL${found.length - unique.length === 1 ? "" : "s"} merged`);
+      if (unique.length > maxResults) notes.push(`showing ${maxResults} of ${unique.length} results; narrow the query or set domains to see others`);
+      else if (deduped.length > 0 && deduped.length < THIN) notes.push(`only ${deduped.length} result${deduped.length === 1 ? "" : "s"}; few results are not proof of absence, a broader query may find more`);
+      if (input.recency) {
+        const undated = [...answeredBy].filter((provider) => !provider.recency).map((provider) => provider.name);
+        if (!recencyCode(input.recency)) notes.push(`recency "${input.recency}" not understood (use day, week, month or year); results are not date-filtered`);
+        else if (undated.length) notes.push(`recency "${input.recency}" not applied by ${undated.join(", ")}; check dates`);
+      }
 
       if (deduped.length === 0) {
         return {
           hits: [],
           ...(failures.length > 0 ? { failures } : {}),
+          ...(notes.length > 0 ? { notes } : {}),
           error: failures.length > 0
-            ? `all providers failed: ${failures.map((failure) => `${failure.provider} (${failure.reason})`).join(", ")}`
-            : "no results",
+            ? `all providers failed: ${failures.map((failure) => `${failure.provider} (${failure.reason})`).join(", ")}; ${EMPTY_HINT}`
+            : `no results; ${EMPTY_HINT}`,
         };
       }
 
@@ -206,7 +229,12 @@ export function createSearch(options: SearchOptions) {
         const ref = refs.next(hit);
         return { ...hit, ref, id: hit.id || ref };
       });
-      const response: SearchResponse = { hits, query: input.queries.join(" "), ...(failures.length > 0 ? { failures } : {}) };
+      const response: SearchResponse = {
+        hits,
+        query: input.queries.join(" "),
+        ...(failures.length > 0 ? { failures } : {}),
+        ...(notes.length > 0 ? { notes } : {}),
+      };
       // Partial answers are not cached so a recovered provider gets another chance.
       if (failures.length === 0) cache.set(key, response);
       return response;

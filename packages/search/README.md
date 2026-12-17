@@ -34,6 +34,14 @@ or `jsr:@anorebel/pi-ano-search`, with subpath `./migrate`.
 { "ref": "3", "find": "timeout" }
 ```
 
+Results say where they stop. When a limit applied, one `note:` line per limit follows the hits:
+results capped at 10 (with the total found), duplicates merged, results outside `domains`
+dropped, a thin answer (under 3 hits), a thorough search where a provider failed, every provider
+judged off-topic, `recency` not applied by the provider that answered (only Brave and DuckDuckGo
+filter by date) or not understood, and a page cut at `readerLimit` when fetched. An empty answer
+adds that it is not proof of absence. The same lines are in the tool's `details.notes` and
+`structuredContent.notes`. A plain search that hit no limit adds nothing.
+
 ## Configuration
 
 `~/.pi/agent/pi-ano/search.json` (all keys optional):
