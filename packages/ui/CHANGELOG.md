@@ -1,5 +1,17 @@
 # @anorebel/pi-ano-ui
 
+## 0.12.0
+
+### Minor Changes
+
+- 8198580: The TODOS panel shows progress (`2/5`), hides completed rows first when the list is longer than the panel (`+3 more (2 completed, 1 pending)`), and clears finished tasks at run boundaries: an all-done list as the run ends, leftover completed rows at your next prompt, consistently after `/reload`, resume and compaction. New stale todo reminder (on, Settings → UI → Todos): when rpiv-todo tasks stay open with no `todo` call for 3 turns, the next model request ends with a short list of them (~40 tokens plus ~10 per task, only while stale, never saved).
+
+### Patch Changes
+
+- 64c8a6c: Expanded sidebar panels no longer repeat their header summary in the body (Activity, Context, Workspace, Usage, Files when clean), and a summary too long for the header wraps instead of being cut off.
+- Updated dependencies [845bed6]
+  - @anorebel/pi-ano-shared@0.12.0
+
 ## 0.11.1
 
 ### Patch Changes

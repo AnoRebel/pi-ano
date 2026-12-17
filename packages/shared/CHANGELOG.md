@@ -1,5 +1,11 @@
 # @anorebel/pi-ano-shared
 
+## 0.12.0
+
+### Patch Changes
+
+- 845bed6: A Subagents tab in `/settings-hub`: whether failed runs pass their last text to the main agent (`failureOutput`, on by default), `@name` mentions, and the stop-waiting key.
+
 ## 0.11.1
 
 No changes in this release.

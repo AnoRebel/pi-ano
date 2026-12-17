@@ -1,5 +1,26 @@
 # @anorebel/pi-ano-subagents
 
+## 0.12.0
+
+### Minor Changes
+
+- db89331: The sub-agent thread draws the conversation with Pi's own chat components, as the main chat does: user and assistant messages (thinking follows Pi's `hideThinkingBlock`), every tool call with its own result rendering (edit diffs, read previews, bash output and exit), and compaction summaries. Streaming messages and running tools update live for in-process runs, and Pi's tool-output key (`ctrl+o`) expands tool output. Agent output is stripped of escape and control sequences, and each message's lines are cached so scrolling never re-renders. In Pi's fullscreen mode the thread fills the terminal, with mouse-wheel scrolling that pauses following, a one-column scrollbar, and a clickable `[ ↓ N new messages · Ctrl+End ]` divider to jump back; Esc returns to the fleet when the thread was opened from it. Hosts without these components keep the text thread.
+- 845bed6: A Subagents tab in `/settings-hub`: whether failed runs pass their last text to the main agent (`failureOutput`, on by default), `@name` mentions, and the stop-waiting key.
+- f3ac895: Sub-agents now show as live cards in the conversation, one per run: name and task, a spinner (then ✓ or ✗), model, thinking level, turns, tool uses, tokens and elapsed time, and a `⎿` line with what the run is doing. Live cards use the theme's pending background, finished ones the success or error background. The roster below the editor starts with a `● main` row, right-aligns each run's elapsed time and tokens, and can also be reached with Left from an empty editor; its hint line lists the keys. The RPC `toolCalls` count is now the run's real tool-call count. Hosts without `outputPad` in the render context keep the previous plain lines.
+- 745315f: A blocking `wait` now draws live cards for the runs it waits on, and in the TUI `ctrl+b` ends the wait early with each run's status (nothing is stopped; the runs still wake the agent). The key is `backgroundKey` in `subagents.json` (`"off"` disables it) and is only taken while a wait blocks and the editor has focus. Detached runs get the same live cards, read from their runner's status file.
+  
+  A run that fails, is stopped, hits its deadline or run guard, or is interrupted now reaches the agent as an error result (in wake-ups, `wait`, `status` and `resume`) with its last assistant text (`Partial output before the failure:`), why it ended, its transcript path and a ready resume hint. Stopped runs (by the person, the deadline or the run guard) can now be resumed with their context, and a finished run takes `resume` with a `message` as a follow-up.
+  
+  A prompt starting with `@<name> ` (a run's name such as `@scout-2`, a template name, or an ID) goes to that sub-agent: steered while it works, answering its question, or resumed with the message. `@` completion offers the names next to file completion. `"mentions": false` turns it off.
+  
+  Malformed tool arguments from weaker models (a single item for a list, lists as JSON strings, `null` optional fields, booleans and numbers as strings, the whole object inside one string field) are repaired before validation, and the result says so. A missing required field is never invented.
+
+### Patch Changes
+
+- 4c98fa2: In the sub-agent conversation viewer, clicking a block toggles it as in the main chat: tool output, thinking, compaction and branch summaries, skill blocks.
+- Updated dependencies [845bed6]
+  - @anorebel/pi-ano-shared@0.12.0
+
 ## 0.11.1
 
 ### Patch Changes
