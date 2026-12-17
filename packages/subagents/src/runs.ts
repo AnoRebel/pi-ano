@@ -214,6 +214,7 @@ export class RunManager {
       if (limits.maxTurns && guard.turns >= limits.maxTurns) this.trip(run, `turn limit ${limits.maxTurns} reached`);
       return;
     }
+    run.record.toolUses = (run.record.toolUses ?? 0) + 1;
     guard.repeats = detail && detail === guard.last ? guard.repeats + 1 : 1;
     guard.last = detail;
     if (guard.repeats >= limits.loopRepeats * 2) this.trip(run, `the same tool call repeated ${guard.repeats} times`);

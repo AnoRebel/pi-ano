@@ -390,8 +390,27 @@ checked. `/subagents doctor` shows which servers would start.
 - The **thread** shows a run's conversation live, with buttons for details (including messages,
   board, worktree and run guard), tool output, stop, resume, and whether a typed message steers
   or follows up. It stays beside the pi-ano sidebar instead of covering it.
-- Below the editor a roster shows live runs; Down at the editor edge moves into it (when no
-  other extension owns the editor).
+- Each `run` (and `wait`, `status <id>`, `resume`, `stop`) result in the conversation is drawn as one
+  live card per sub-agent, updated every second while it runs:
+
+  ```
+  ▸ Explore 1  Check format rounding edge cases
+  ✓ deepseek-v4.1-flash · thinking: low · ↻3 · 4 tool uses · 7.6k tokens · 8s
+    ⎿  Done
+  ```
+
+  The glyph is a spinner while live, `✓` finished, `✗` failed or stopped, `?` waiting for your reply;
+  `↻` counts turns, tokens are input plus output, and the `⎿` line says what the run is doing
+  (`Thinking…`, `Running grep…`, `Done`, the error). Live cards have the theme's pending tool
+  background, finished ones the success background and failed ones the error background. Hosts
+  that do not give tool renderers `outputPad` (older than `renderShell: "self"`) keep the plain
+  `name · state` lines.
+- Below the editor a roster lists `● main` and then each live run with its task and, right-aligned,
+  elapsed time and `↓ tokens` (plus its state when it is not simply running). Down at the editor's
+  last line, or Left in an empty editor, moves into it (when no other extension owns the editor);
+  ↑/↓ move, Enter or Space opens a run's thread (on `● main` it returns to the editor), Esc or
+  typing returns to the editor, and a click selects a row (double-click opens it). Runs are always
+  asynchronous, so there is no "move to background" key: the agent is woken when they finish.
 - `/subagents <id>`, `stop|resume <id>`, `steer|followUp|reply <id> <text>`,
   `merge <id> diff|apply|discard`, `cost` (tokens and cost per run), `doctor` (settings, agents,
   preferred skills found and missing, LSP servers, workflows, git, artifacts, relay, capability ceiling, unmerged worktrees, resumable runs,

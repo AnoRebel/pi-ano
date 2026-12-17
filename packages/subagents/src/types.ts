@@ -118,6 +118,8 @@ export interface RunRecord {
   group?: string;
   worktree?: WorktreeInfo;
   turns?: number;
+  /** Tool calls the run has started (display only). */
+  toolUses?: number;
   /** Why the run guard stopped the run. */
   watchdog?: string;
   /** Runs in a detached runner process (outlives Pi); its ID. */

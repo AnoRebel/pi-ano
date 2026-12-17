@@ -22,10 +22,11 @@ export function usageTotals(records: readonly RunRecord[]) {
   return { runs: records.length, measuredRuns, ...(partialRuns ? { partialRuns } : {}), ...(usage ? { usage } : {}) };
 }
 
+/** 7612 -> "7.6k". */
+export const compact = (n: number) => n >= 999_950 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Number((n / 1000).toFixed(1))}k` : String(n);
 export function formatUsage(usage: Usage | undefined, partial = false): string {
   const measured = measuredUsage(usage);
   if (!measured) return "Usage unknown";
-  const compact = (n: number) => n >= 999_950 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Number((n / 1000).toFixed(1))}k` : String(n);
   const cost = measured.cost > 0 && measured.cost < 0.01 ? "<$0.01" : `$${measured.cost.toFixed(2)}`;
   return `${compact(measured.input)} in · ${compact(measured.output)} out · ${cost}${partial ? " (partial)" : ""}`;
 }

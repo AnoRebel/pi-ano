@@ -107,7 +107,10 @@ test("Down focuses and selects without activating; Enter and Space activate exac
   widget.focusRoster("a"); widget.handleInput(" "); assert.equal(opened.at(-1), "a");
   widget.focusRoster("b"); widget.handleInput("\x1b[32u"); assert.equal(opened.at(-1), "b", "Kitty space must activate");
   widget.handleInput("z"); assert.equal(returned.at(-1), "z"); assert.equal(state.selected, undefined);
-  widget.focusRoster("a"); widget.handleInput("\x1b[A"); assert.equal(returned.at(-1), undefined);
+  widget.focusRoster("a"); widget.handleInput("\x1b[A"); assert.equal(state.selected, undefined, "Up from the first run selects the main row");
+  assert.equal(returned.at(-1), "z", "the main row keeps focus in the roster");
+  widget.handleInput("\r"); assert.equal(returned.at(-1), undefined, "Enter on main returns to the editor");
+  assert.equal(opened.at(-1), "b", "main never opens a run");
 });
 
 test("idle roster stays bounded and lists only live rows", () => {
