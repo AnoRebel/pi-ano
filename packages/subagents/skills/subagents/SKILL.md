@@ -60,6 +60,9 @@ child loads), `extensions` (extension files; edit agents only) and `memory: true
 agent keeps notes across runs in this project with a `remember` tool). The user can
 also set these per agent in settings (`agents.<name>` in `pi-ano/subagents.json`);
 settings win.
+A template the user mapped to an external agent (`acp: claude`) runs through that agent
+(Claude Code, OpenCode, Gemini CLI): its own model and tools apply, `context: "fork"` is
+refused, and its permission requests go to the user.
 
 ## 3. Write the brief
 
@@ -144,7 +147,8 @@ Review the diff before applying. Apply one at a time and rerun the tests in betw
   interrupted, stopped or transiently failed run from its transcript, with an optional
   `message`; a finished run continues with a `message` as a follow-up. A chain ID
   resumes the whole chain from its unfinished step. A run that did not finish comes
-  back as an error with its partial output, why it ended and the exact resume call.
+  back as an error with why it ended and the exact resume call, and its partial output
+  unless the user turned that off.
 - **Run guard**: runs stop with a report when they hit their deadline, turn, token or
   cost budget, go idle, or repeat the same tool call (a warning comes first).
 

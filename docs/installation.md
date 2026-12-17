@@ -1,6 +1,6 @@
 # Installation
 
-Requirements: Pi 1.8.x or Pi-Bolt 1.4.0 (Pi 1.7 API floor), with `pi` on your `PATH`. The CLI
+Requirements: Pi 1.x from 1.7 (tested on Pi 1.10) or Pi-Bolt 1.4 (tested on 1.4.9, built on Pi 1.10), with `pi` on your `PATH`. The CLI
 and a checkout build need Bun ≥ 1.4 (Node ≥ 22 works as a fallback for the built CLI).
 
 ## From npm

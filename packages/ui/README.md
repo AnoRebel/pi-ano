@@ -147,14 +147,14 @@ light or dark, and the sidebar and diff cards paint with Pi's theme, so all thre
 together (Pi-Bolt too). On an older Pi whose theme doesn't report concrete colors, diff cards
 fall back to the Latte/Tokyo Night tints for the reported appearance.
 
-Pi 1.8 and Pi-Bolt 1.4 (Pi 1.7 API) both have every API used here. Each one is checked before
+Pi 1.8+ (1.10 today) and Pi-Bolt 1.4 (Pi 1.7 API in 1.4.0, Pi 1.10 from 1.4.9) all have every API used here. Each one is checked before
 use: without `getTheme` there is no live preview, without `setTheme` the theme stays as it is,
 without terminal light/dark reports Pi's pair still switches on the next start. Nothing is added
 to the model's context.
 
 ### Tool cards add no context
 
-The cards are installed with Pi's `registerToolRenderer` (Pi 1.8+): only how Pi's `read`, `edit`
+The cards are installed with Pi's `registerToolRenderer` (Pi 1.8+, so Pi-Bolt 1.4.9 too; older Pi-Bolt builds on Pi 1.7 keep Pi's own cards): only how Pi's `read`, `edit`
 and `write` rows are drawn changes. No tool is re-registered, so names, descriptions, parameters,
 prompt text and `execute` stay Pi's, and an extension that overrides one of these tools keeps its
 own definition. A test loads a real Pi session with and without the UI and compares the system

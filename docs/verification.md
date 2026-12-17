@@ -7,9 +7,10 @@ bun run ci        # build + packaging + tests + render budget
 bun run pi-ano doctor
 ```
 
-Last run: build clean, packaging clean, **456 tests pass, 1 skipped / 69 files**, perf inside budget
-(transcript p95 0.21 ms, panels 0.29 ms, pane 0.75 ms). Doctor: workspace, host floor,
-settings and configs pass on Pi 1.8.0.
+Last run (0.13.0): build clean, packaging clean, **1105 tests pass, 1 skipped / 144 files**, every
+render inside its budget (`docs/performance.md`). Doctor: workspace, host floor (Pi 1.7.0),
+settings and configs pass on Pi 1.10.0. Hosts in current use: Pi 1.10.0 and Pi-Bolt 1.4.9
+(Pi 1.10.0); the sections below record what was checked on the hosts of their time.
 
 ## Pi-Bolt 1.4.0 (Pi 1.7.0)
 

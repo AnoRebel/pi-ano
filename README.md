@@ -8,7 +8,7 @@
 ![pi-ano sidebar and status row](docs/images/ui-default.png)
 
 A toolkit of extensions for Pi Coding Agent: one package per capability (UI, settings hub, ask,
-automode, search and more). Runs on Pi 1.8 and Pi-Bolt 1.4 (Pi 1.7 API floor). Nothing here
+automode, search and more). Runs on Pi 1.10 and Pi-Bolt 1.4.9 (Pi 1.7 API floor). Nothing here
 patches Pi.
 
 Each package has its own README; [packages/README.md](packages/README.md) shows how they fit together.
@@ -50,7 +50,7 @@ See [docs/installation.md](docs/installation.md); coming from other Pi extension
 | `@anorebel/pi-ano-ask` | `ask_user`, legacy `ask_user_question`, forms and queue |
 | `@anorebel/pi-ano-automode` | rule gate, protected paths, classifier, approval dialog, relay, audit |
 | `@anorebel/pi-ano-search` | `search` tool: web, code, URL reader, cache, ranking |
-| `@anorebel/pi-ano-subagents` | `subagent` tool: parallel runs, chains and saved workflows, built-in agents (web research too), `/council`, missions, detached and scheduled runs, forked context, worktrees, messages between agents, run guard; `/subagents` fleet; pi-subagents' extension API; inactive while pi-subagents is installed |
+| `@anorebel/pi-ano-subagents` | `subagent` tool: parallel runs, chains and saved workflows, built-in agents (web research too), `/council`, missions, detached and scheduled runs, forked context, worktrees, messages between agents, run guard, external agents over ACP (Claude Code, OpenCode, Gemini CLI); live cards and `@name` mentions; `/subagents` fleet; pi-subagents' extension API; inactive while pi-subagents is installed |
 | `@anorebel/pi-ano-panels` | todo/workers/lens panel adapters |
 | `@anorebel/pi-ano-misc` | queue status key, session defaults |
 | `@anorebel/pi-ano-clipboard` | clipboard image preview |

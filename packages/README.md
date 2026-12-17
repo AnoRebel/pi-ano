@@ -15,7 +15,7 @@ JSR.
 | [`@anorebel/pi-ano-ask`](ask/README.md) | Extension + library | `ask_user_question` and `ask_user` tools: question forms, background questions, timeouts with a fallback. |
 | [`@anorebel/pi-ano-automode`](automode/README.md) | Extension + library | Permission gate on every tool call: rules, protected paths, optional classifier, approval dialog, audit log, `shift+tab` mode cycling, subagent relay. |
 | [`@anorebel/pi-ano-search`](search/README.md) | Extension + library | `search` tool for the web, public code and URLs, with fallback providers, a cache, result references and optional ranking. |
-| [`@anorebel/pi-ano-subagents`](subagents/README.md) | Extension | `subagent` tool: fresh sessions, inspect or edit, run in parallel (1–4), chained, or as saved workflows with acceptance gates; built-in agents (including web `researcher` and `evidence-auditor` through pi-ano-search); `/council`; missions; detached runs that outlive Pi and schedules; forked-context children; per-agent memory, skills and extensions; background runs that survive `/reload`; worktree isolation with merge-back; nesting; messages between agents; a run guard; a fleet view; pi-subagents' `subagents:rpc:v1` and delegation API. Stays inactive when pi-subagents is installed. |
+| [`@anorebel/pi-ano-subagents`](subagents/README.md) | Extension | `subagent` tool: fresh sessions, inspect or edit, run in parallel (1–4), chained, or as saved workflows with acceptance gates; built-in agents (including web `researcher` and `evidence-auditor` through pi-ano-search); `/council`; missions; detached runs that outlive Pi and schedules; forked-context children; per-agent memory, skills and extensions; background runs that survive `/reload`; worktree isolation with merge-back; nesting; messages between agents; a run guard; templates run by external agents over ACP (Claude Code, OpenCode, Gemini CLI); live cards, `@name` mentions and a Pi-style conversation viewer; a fleet view; pi-subagents' `subagents:rpc:v1` and delegation API. Stays inactive when pi-subagents is installed. |
 | [`@anorebel/pi-ano-panels`](panels/README.md) | Extension | Todos, subagents and diagnostics sidebar panels, fed by rpiv-todo, pi-ano-subagents or pi-subagents, and pi-lens. |
 | [`@anorebel/pi-ano-misc`](misc/README.md) | Extension | Queue status key and opt-in environment defaults (`session-defaults.json`). |
 | [`@anorebel/pi-ano-clipboard`](clipboard/README.md) | Extension | Preview of a pasted clipboard image above the composer. |
@@ -77,7 +77,7 @@ flowchart LR
   panels -. "pi-ano:panel:register:v1" .-> ui
   piasub -. "pi-ano:subagents:runs:v1" .-> panels
   automode -. "required child extension registry" .-> piasub
-  ui & ask & automode & search & pringled & memory -. "pi-ano:settings-owner:register:v1" .-> settings
+  ui & ask & automode & search & pringled & memory & piasub -. "pi-ano:settings-owner:register:v1" .-> settings
   diff & stash & pringled & memory -. "local-permissions:ui-lease" .-> settings
   automode -. "relayed ask_user_question" .-> ask
   automode -. "required child extension registry" .-> subagents
