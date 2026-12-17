@@ -54,6 +54,12 @@ per-action branches). The skill body (~2,400 tokens, ~1,600 before) loads only w
 opens the skill, and carries the guidance for the new actions. Sub-agent sessions get `message` and `board` tools (~120 tokens) in their own context,
 not the parent's.
 
+- **Stale todo reminder (panels, on).** With rpiv-todo loaded, when tasks are open and the model
+  has gone `todoReminderTurns` turns (default 3) without a `todo` call, each request ends with a
+  short reminder listing the open tasks: ~40 tokens plus ~10 per task (at most 10 listed, subjects cut
+  at 80 characters), so ~60–140 tokens, and only while the list is stale. It is added through Pi's
+  per-request `context` hook at the end of the messages, so the cached prefix is untouched and
+  nothing is saved in the session. Off with `"todoReminder": false` in `ui.json` (UI tab → Todos).
 - **Tool cards add nothing.** The UI draws Pi's `read`, `edit` and `write` through Pi's
   `registerToolRenderer` and registers no tools; `packages/ui/test/context-cost.test.ts` loads a
   real Pi session with and without the UI and checks the system prompt and tool schemas are

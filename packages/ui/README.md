@@ -37,7 +37,7 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Composer | Hover preview (`imageHover`, off) | Pointing at a token peeks it in the sidebar and shelf without moving the caret; typing puts the peek back on the caret. Needs pointer-move reports (Pi fullscreen). |
 | Composer | Framed composer (`composer`, off) | `comfortable` or `compact`: a box around whichever editor is mounted, a `›` prompt mark (comfortable), the project, model and thinking level on the bottom edge, Pi's working status kept on the top edge, at least four rows, wheel scrolling for long prompts, and the caret's `[image-N]` painted as one object. |
 | Composer | Prompt selection (`composerSelection`, off) | `Ctrl+A` selects the prompt, `Ctrl+C` copies a non-empty prompt, typing or Backspace replaces the selection, a click on `[paste #N]` expands or collapses that paste. |
-| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, panel style (slate or boxed), mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, image shelf, token rate, MCP activity, thinking fold, callouts, turn log, files modified, files panel (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only). Changes apply immediately (tool cards: to new tool rows). |
+| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, panel style (slate or boxed), mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, image shelf, token rate, MCP activity, thinking fold, callouts, turn log, files modified, files panel (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only); Todos: stale todo reminder (on) and after how many turns (3), used by [pi-ano-panels](https://github.com/AnoRebel/pi-ano/tree/main/packages/panels#stale-todo-reminder). Changes apply immediately (tool cards: to new tool rows). |
 
 Layout modes: `full` is the default; `focused` drops the sidebar and keeps only the status line;
 `wide` widens the sidebar to 40% (beyond 40 columns on wide terminals); `auto` picks `focused` below 100 columns, `wide` from 240 columns,
@@ -200,11 +200,14 @@ not files changed by `bash`.
   "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "appearance": "auto", "pane": "column",
   "layout": "workbench", "sidebarStyle": "slate", "composer": "off", "composerSelection": false,
   "toolCards": true, "imageTokens": true, "imageShelf": true, "imageHover": false, "tokenRate": true, "mcpActivity": true,
-  "thinkingFold": true, "callouts": true, "turnLog": true, "filesModified": true, "filesPanel": true
+  "thinkingFold": true, "callouts": true, "turnLog": true, "filesModified": true, "filesPanel": true,
+  "todoReminder": true, "todoReminderTurns": 3
 }
 ```
 
-These are the defaults. A file that fails to parse is ignored with one warning, and the defaults are used.
+`todoReminder` and `todoReminderTurns` (1–20) are read by pi-ano-panels' stale todo reminder: it
+adds ~40 tokens plus ~10 per open task to a request, only while rpiv-todo tasks sit untouched that many
+turns. These are the defaults. A file that fails to parse is ignored with one warning, and the defaults are used.
 
 Dialog placement is read from `~/.pi/agent/pi-ano/dialogs.json` (see
 [`@anorebel/pi-ano-shared`](https://github.com/AnoRebel/pi-ano/tree/main/packages/shared#readme)):

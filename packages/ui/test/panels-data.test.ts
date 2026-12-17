@@ -7,14 +7,29 @@ test("contextBar clamps and fills to the requested width", () => {
   expect(contextBar(-5, 4)).toBe("░░░░ 0%");
 });
 
-test("todos count only open items in the summary", () => {
+test("the todos header shows progress as done/total", () => {
   const panel = todosPanel([
     { text: "port ask", status: "completed" },
     { text: "port search", status: "in_progress" },
     { text: "port ui", status: "pending" },
   ]);
-  expect(panel.summary).toBe("2 open");
-  expect(panel.lines?.[0]).toContain("port ask");
+  expect(panel.summary).toBe("1/3");
+  expect(panel.lines?.[0]).toBe("✓ port ask");
+  expect(todosPanel([])).toEqual({ summary: "no todos", lines: [] });
+});
+
+test("an overlong todo list hides completed rows first and says what it hid", () => {
+  const item = (text: string, status: "pending" | "in_progress" | "completed") => ({ text, status });
+  const panel = todosPanel(
+    [item("a", "completed"), item("b", "completed"), item("c", "in_progress"), item("d", "pending"), item("e", "pending"), item("f", "pending"), item("g", "pending")],
+    4,
+  );
+  expect(panel.summary).toBe("2/7");
+  // order is kept; the active row and the first pending rows stay
+  expect(panel.lines).toEqual(["● c", "○ d", "○ e", "+4 more (2 completed, 2 pending)"]);
+  expect(todosPanel([item("a", "completed"), item("b", "pending")], 4).lines).toEqual(["✓ a", "○ b"]);
+  // the default limit is the sidebar's row budget
+  expect(todosPanel(Array.from({ length: 7 }, (_, i) => item(`t${i}`, "completed"))).lines?.at(-1)).toBe("+2 more (2 completed)");
 });
 
 test("subagents report active runs with elapsed and cost", () => {

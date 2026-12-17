@@ -50,6 +50,9 @@ export interface PanelTheme {
   fg(role: string, text: string): string;
 }
 
+/** Body rows an expanded panel shows before it scrolls (the summary counts when it is not on the header). */
+export const MAX_BODY_ROWS = 6;
+
 /** `slate`: plain section headers beside one thin rail; `boxed`: a complete frame per panel. */
 export const SIDEBAR_STYLES = ["slate", "boxed"] as const;
 export type SidebarStyle = (typeof SIDEBAR_STYLES)[number];
@@ -99,7 +102,7 @@ export interface PanelStack {
  * a blank row between panels and one thin rail on the inner edge; boxed draws a complete frame per panel.
  */
 export function createPanelStack(options: PanelStackOptions = {}): PanelStack {
-  const maxBodyRows = options.maxBodyRows ?? 6;
+  const maxBodyRows = options.maxBodyRows ?? MAX_BODY_ROWS;
   const theme = options.theme;
   const slate = (options.style ?? "slate") === "slate";
   const left = options.side === "left";
