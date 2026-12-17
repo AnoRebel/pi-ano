@@ -247,7 +247,7 @@ export default function ui(pi: ExtensionAPI): void {
       // hidden when off or outside a git repo
       panelStack.setVisible("files", filesOn && git !== undefined);
       return {
-        activity: { summary: statusLine(model.snapshot(), width), lines: [statusLine(model.snapshot(), width)] },
+        activity: { summary: statusLine(model.snapshot(), width), lines: [] },
         context: contextPanel(percent, used, total),
         todos: contributed("todos") ?? todosPanel([]),
         subagents: contributed("subagents") ?? subagentsPanel([]),

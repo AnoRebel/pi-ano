@@ -41,3 +41,12 @@ test("workspace paths under home are shown with ~", () => {
   expect(tildify("/home/user2/x", "/home/u")).toBe("/home/user2/x");
   expect(tildify("/opt/x", "/")).toBe("/opt/x");
 });
+
+test("expanded panels never repeat their summary in the body", () => {
+  const { contextPanel, usagePanel, workspacePanel } = require("../src/panels/data");
+  const panels = [contextPanel(12, "119k", "1000k"), contextPanel(12, "119k", "1000k", "90k"), workspacePanel("/srv/app", "main"), usagePanel("12k", "$0.01", "40 tok/s")];
+  for (const panel of panels) {
+    for (const line of panel.lines ?? []) expect(panel.summary.includes(line)).toBe(false);
+  }
+  expect(contextPanel(12, "119k", "1000k", "90k").lines).toEqual(["cache 90k"]);
+});

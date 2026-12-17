@@ -217,7 +217,7 @@ export function createPanelStack(options: PanelStackOptions = {}): PanelStack {
         } else {
           // The summary heads the body and counts against the panel's row budget.
           const summary = !summaryOnHeader && panel.available !== false && usable(panel.summary) ? panel.summary : undefined;
-          if (summary) push(line(muted(truncateWithMarker(summary, text)), false, width), id, -1);
+          if (summary) for (const row of wrapCell(summary, text)) push(line(muted(row), false, width), id, -1);
           const budget = Math.max(1, maxBodyRows - (summary ? 1 : 0));
           const unavailable = panel.available === false;
           const body = unavailable ? [panel.unavailableReason ?? "not available"] : [...(panel.lines ?? [])];

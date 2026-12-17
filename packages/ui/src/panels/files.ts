@@ -92,7 +92,7 @@ function tail(text: string, width: number): string {
 export function filesPanel(snapshot: GitSnapshot, width = 4096): PanelData {
   if (!snapshot) return { summary: "-", available: false, unavailableReason: "not a git repo" };
   const { files } = snapshot;
-  if (files.length === 0) return { summary: "clean", lines: ["no changes"] };
+  if (files.length === 0) return { summary: "clean", lines: [] };
   let added = 0;
   let removed = 0;
   for (const file of files) {

@@ -27,7 +27,8 @@ export function contextBar(percent: number, width = 20): string {
 export function contextPanel(percent: number, used: string, total: string, cache?: string): PanelData {
   return {
     summary: `${contextBar(percent)} · ${used}/${total}`,
-    lines: [`${contextBar(percent)}`, `${used} / ${total}${cache ? ` · cache ${cache}` : ""}`],
+    // the summary already says the bar and the totals; the body only adds what it lacks
+    lines: cache ? [`cache ${cache}`] : [],
   };
 }
 
@@ -48,11 +49,11 @@ export function tildify(path: string, home = homedir()): string {
 
 export function workspacePanel(rawCwd: string, branch?: string): PanelData {
   const cwd = tildify(rawCwd);
-  return { summary: branch ? `${cwd} · ${branch}` : cwd, lines: [cwd, ...(branch ? [branch] : [])] };
+  return { summary: branch ? `${cwd} · ${branch}` : cwd, lines: [] };
 }
 
 export function usagePanel(tokens: string, cost: string, speed?: string): PanelData {
-  return { summary: `${tokens} · ${cost}`, lines: [tokens, cost, ...(speed ? [speed] : [])] };
+  return { summary: `${tokens} · ${cost}`, lines: speed ? [speed] : [] };
 }
 
 export function subagentsPanel(runs: readonly SubagentRun[]): PanelData {
