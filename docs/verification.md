@@ -88,6 +88,31 @@ endpoint whose main agent calls `subagent run` with two inspect tasks and whose 
 - Not checked live: a Pi 1.7 host (Pi-Bolt 1.4.0). There the cards depend on `outputPad` in the
   render context; without it the tool keeps the plain `name · state` lines (unit-tested).
 
+## Sub-agent waits, failures, `@name` and argument repair (Pi 1.10 and Pi-Bolt 1.4.9)
+
+Checked live on `pi` 1.10.0 and `pi-bolt` 1.4.9 with the same setup (temp `PI_CODING_AGENT_DIR`,
+fake endpoint, pty capture at 120 columns):
+
+- A main agent blocked in `wait` shows the waited run's live card, and after two seconds
+  `(ctrl+b to stop waiting)`. `ctrl+b` returns the wait with the run still `running` and the note
+  that nothing was stopped; the agent replies, and the run wakes it when it finishes.
+- A detached launch (`detach: true`) shows the same live card, read from the runner's
+  `runner.json`, instead of the `detached runner` line.
+- A sub-agent that wrote text and then hit a provider error (HTTP 400) wakes the agent with
+  `Sub-agent did not finish`, `error: 400 …`, `Partial output before the failure:` (its text),
+  the transcript and evidence paths and a resume hint; the wake-up title is drawn in the error color.
+- `@ex` at the start of the prompt offers `@explore-1  sub-agent · working · …` above file
+  completion; Tab completes it. `@explore-1 <text>` while it works reports `Explore 1: steered` and
+  the text reaches the sub-agent's next request, not the agent; after it finished, the same prompt
+  reports `continuing with your message` and the run answers again in the same conversation.
+- A call with `tasks` as one object, `worktree: "false"` and `null` fields runs, and its result ends
+  with `Note: the arguments were malformed and repaired (…)` (the `prepareArguments` notes reach
+  `execute`). Arguments sent as a bare JSON string are rejected by Pi itself before any tool hook
+  (`Tool arguments must be a JSON object`), on both hosts.
+- Not run live: a Pi 1.7 host. The hooks used (`prepareArguments`, `onTerminalInput`,
+  `addAutocompleteProvider`, the `input` event with `handled`) are in Pi 1.7's extension types;
+  each is feature-probed and skipped when missing.
+
 ## Live UI (fallback)
 
 The UI extension mounts the panel stack as a widget above the editor and the activity line under

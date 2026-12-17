@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
-  atomicWrite, claim, control, listRunners, readJson, runnerChains, runnerRuns, startRunner, piCommand,
+  atomicWrite, claim, control, listRunners, readJson, readRunner, runnerChains, runnerRuns, runnersRoot, startRunner, piCommand,
   type Control, type Job, type Runner,
 } from "./detached.ts";
 import type { Mail } from "./mail.ts";
@@ -57,6 +57,15 @@ export class Background {
     return undefined;
   }
   has(id: string): boolean { return Boolean(this.find(id)); }
+  /** The runs one detached runner reported (by runner ID), or undefined before it reported any. */
+  runsOf(runnerId: string): RunRecord[] | undefined {
+    if (!/^[a-f0-9-]{36}$/.test(runnerId)) return undefined;
+    const runner = readRunner(path.join(runnersRoot(this.host.agentDir), runnerId));
+    const runs = runner?.status ? runnerRuns(runner) : [];
+    return runs.length ? runs : undefined;
+  }
+  /** True while a poll timer watches live runners. */
+  get watching(): boolean { return Boolean(this.timer); }
 
   launch(job: Job): string {
     const dir = startRunner(this.host.agentDir, job, piCommand(this.host.config()));

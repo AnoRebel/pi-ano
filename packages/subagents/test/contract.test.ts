@@ -31,10 +31,15 @@ test("exact-ID status presents cached context and current tool inside the closed
 
 test("config is bounded and rejects unknown or unsafe limits", () => {
   assert.deepEqual(parseConfig(undefined), { maxConcurrent: 4, maxRuns: 32, timeoutMs: 1_800_000, maxDepth: 2,
-    watchdog: { idleMs: 600_000, loopRepeats: 5 }, agents: {}, council: { members: [] }, forkMaxChars: 120_000, prompts: true, runner: {},
+    watchdog: { idleMs: 600_000, loopRepeats: 5 }, agents: {}, council: { members: [] }, forkMaxChars: 120_000, prompts: true, runner: {}, backgroundKey: "ctrl+b", mentions: true,
     lsp: { enabled: true, timeoutMs: 5000, maxFiles: 20, maxDiagnostics: 50, servers: {} } });
   const council = parseConfig({ council: { members: ["fixture/a", "oracle"], synthesizer: "fixture/b" }, forkMaxChars: 5000, runner: { command: ["pi"] }, prompts: false });
   assert.equal(council.prompts, false);
+  assert.equal(parseConfig({ backgroundKey: "Alt+B", mentions: false }).backgroundKey, "alt+b");
+  assert.equal(parseConfig({ backgroundKey: "off" }).backgroundKey, "off");
+  assert.equal(parseConfig({ mentions: false }).mentions, false);
+  assert.throws(() => parseConfig({ backgroundKey: "ctrl b" }), /backgroundKey/);
+  assert.throws(() => parseConfig({ mentions: "yes" }), /mentions must be true or false/);
   assert.throws(() => parseConfig({ prompts: "no" }), /prompts must be true or false/);
   assert.deepEqual(council.council, { members: ["fixture/a", "oracle"], synthesizer: "fixture/b" });
   assert.equal(council.forkMaxChars, 5000);

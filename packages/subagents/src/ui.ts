@@ -1,6 +1,6 @@
 // Adapted from pi-subagents (MIT, GaganSD): https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-subagents
 import type { ExtensionContext, Theme, ThemeBg } from "@earendil-works/pi-coding-agent";
-import { CURSOR_MARKER, getKeybindings, matchesKey, truncateToWidth, visibleWidth, type Component, type Focusable, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { CURSOR_MARKER, getKeybindings, matchesKey, type KeyId, truncateToWidth, visibleWidth, type Component, type Focusable, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { isLive, type RunRecord } from "./types.ts";
 import { HumanState, safeText, stateLabel, taskTitle } from "./presentation.ts";
 import { compact, measuredUsage } from "./usage.ts";
@@ -136,6 +136,52 @@ export function runCards(ids: string[], lookup: (id: string) => RunRecord | unde
     },
   };
 }
+/**
+ * Takes `key` from the terminal while `focused()` holds (interactive mode only), calling `onPress`;
+ * every other key, and this one when not focused, goes on to Pi. Returns the release, or undefined
+ * when the key is off or the host offers no terminal input hook.
+ */
+export function holdKey(ui: { onTerminalInput?: (handler: (data: string) => { consume?: boolean } | undefined) => () => void }, key: string, focused: () => boolean, onPress: () => void): (() => void) | undefined {
+  if (key === "off" || typeof ui.onTerminalInput !== "function") return undefined;
+  try {
+    return ui.onTerminalInput(data => {
+      try { if (!matchesKey(data, key as KeyId) || !focused()) return undefined; } catch { return undefined; }
+      onPress();
+      return { consume: true };
+    });
+  } catch { return undefined; }
+}
+/** Shows a dim hint below `inner` once `since` is `after` ms old (e.g. "(ctrl+b to stop waiting)"). */
+export function withHint(inner: Component, hint: string, since: number, theme: Pick<Theme, "fg">, pad: number, after = 2000): Component {
+  return {
+    invalidate() { inner.invalidate(); },
+    render(width: number): string[] {
+      const lines = inner.render(width);
+      return Date.now() - since < after ? [...lines] : [...lines, truncateToWidth(" ".repeat(pad) + theme.fg("dim", hint), Math.max(1, width))];
+    },
+  };
+}
+/**
+ * Cards for a detached runner's runs, read from what the runner persists (at most once a second);
+ * `fallback` draws until the runner has reported its runs, or when it cannot be read.
+ */
+export function runnerCards(read: () => RunRecord[] | undefined, name: (run: RunRecord) => string, theme: Theme, frame: Frame, fallback: Component): Component & { live(): boolean } {
+  let at = 0, runs: RunRecord[] | undefined;
+  const current = () => {
+    if (Date.now() - at >= 1000) { at = Date.now(); try { runs = read(); } catch { runs = undefined; } }
+    return runs;
+  };
+  return {
+    live: () => { const known = current(); return !known || known.some(run => isLive(run.state)); },
+    invalidate() { at = 0; fallback.invalidate(); },
+    render(width: number): string[] {
+      const known = current();
+      if (!known?.length) return [...fallback.render(width)];
+      const byId = new Map(known.map(run => [run.id, run]));
+      return [...runCards([...byId.keys()], id => byId.get(id), name, theme, frame).render(width)];
+    },
+  };
+}
 function keyMatches(data: string, binding: "tui.editor.cursorDown" | "tui.editor.cursorUp" | "tui.select.down" | "tui.select.up" | "tui.select.pageDown" | "tui.select.pageUp" | "tui.select.confirm" | "tui.select.cancel"): boolean {
   try { return getKeybindings().matches(data, binding); } catch { return false; }
 }
@@ -222,6 +268,12 @@ export class SubagentWidget implements Component, Focusable {
     if (!this.selectedId) { this.leave(); return; }
     if (!this.canFocus && !this.restoreEditor) return;
     this.focused = true; this.tui.setFocus(this); this.tui.requestRender();
+  }
+  /** False when the TUI says something other than an editor has focus (a dialog, an overlay, this roster). */
+  editorFocused(): boolean {
+    if (this.focused) return false;
+    const focused = (this.tui as TUI & { getFocusedComponent?(): Component | null }).getFocusedComponent?.();
+    return focused === undefined || typeof (focused as { getText?: unknown } | null)?.getText === "function";
   }
   restoreOrigin(data?: string): void { if (this.origin) this.focusMain(this.origin, data); }
   focusMain(editor: Component, data?: string): void {

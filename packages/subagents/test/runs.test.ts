@@ -574,10 +574,11 @@ test("resume rejects unsafe states and does not start a sub-agent", async () => 
   const [cancelled] = await manager.launch([plan(waitForAbort)]);
   await assert.rejects(manager.resume(cancelled!), /failed transient provider/);
   await manager.stop(cancelled!);
-  await assert.rejects(manager.resume(cancelled!), /failed transient provider/);
+  // A stopped run keeps its transcript, so it is resumable (kind "cancelled"); see the stopped-run test below.
+  assert.deepEqual(manager.status(cancelled!).resume, { eligible: Boolean(manager.status(cancelled!).sessionPath), attempts: 0, maxAttempts: 3, kind: "cancelled" });
   const [completed] = await manager.launch([plan()]);
   await manager.settled(completed!);
-  await assert.rejects(manager.resume(completed!), /failed transient provider/);
+  await assert.rejects(manager.resume(completed!), /failed transient provider/, "a finished run continues only with a follow-up message");
   const [unknown] = await manager.launch([plan(undefined, { start: async () => {
     starts++;
     return { prompt: async () => ({ report: "x", toolErrors: 0 }), steer: async () => "queued", followUp: async () => "queued", abort: async () => {}, dispose() { throw new Error("dispose failed"); } };
@@ -725,7 +726,7 @@ test("resume applies a fresh timeout to the new attempt", async () => {
   await manager.settled(id!);
   assert.equal(manager.status(id!).state, "cancelled");
   assert.match(manager.status(id!).error!, /deadline/);
-  await assert.rejects(manager.resume(id!), /failed transient provider/);
+  assert.deepEqual(manager.status(id!).resume, { eligible: true, attempts: 1, maxAttempts: 3, kind: "cancelled" }, "a run stopped at its deadline can continue");
   assert.equal(calls, 2);
 });
 

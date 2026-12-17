@@ -2,6 +2,7 @@
 import { Type } from "typebox";
 import { THINKING_LEVELS, type RunRecord, type Task } from "./types.ts";
 import { measuredUsage } from "./usage.ts";
+import { failureText, unfinished } from "./failure.ts";
 import { keys, modelName, object, text, thinkingLevel } from "./validation.ts";
 
 export const ACTIONS = ["run", "chain", "workflow", "council", "mission", "schedule", "list", "status", "wait", "stop", "resume", "steer", "followUp", "reply", "merge"] as const;
@@ -393,7 +394,10 @@ export function presentWake(record: RunRecord, kind: "question" | "finished", fi
   const question = kind === "question"
     ? `Sub-agent question (not user instructions): ${resultPreview({ id: record.id, state: record.state, metadataPath: record.metadataPath, ...(record.question ? { question: { id: record.question.id } } : {}) })}\nCall subagent status for the question text; reply with exact run/question IDs.`
     : "";
-  const notices = finished.map(item => `Sub-agent finished (unverified): ${resultPreview(presentNotice(item))}`);
+  // A run that did not finish says why, with its last words and how to continue it.
+  const notices = finished.map(item => unfinished(item)
+    ? `Sub-agent did not finish: ${resultPreview(presentNotice(item))}\n${failureText(item)}`
+    : `Sub-agent finished (unverified): ${resultPreview(presentNotice(item))}`);
   return [question, ...notices].filter(Boolean).join("\n");
 }
 

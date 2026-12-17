@@ -73,7 +73,7 @@ export async function runJob(dir: string, ctx: Pick<ExtensionCommandContext, "mo
         { ...(job.chainId ? { id: job.chainId } : {}), ...(job.gate ? { gate: job.gate } : {}), ...(job.goal ? { goal: job.goal } : {}), ...(job.mission ? { mission: job.mission } : {}), ...(job.script ? { script: job.script } : {}) }).started;
       else if (job.kind === "resume") {
         own.manager.restore(job.records ?? [], true);
-        for (const record of job.records ?? []) await own.manager.resume(record.id);
+        for (const record of job.records ?? []) await own.manager.resume(record.id, undefined, job.input);
       } else if (job.kind === "chain-resume") {
         const chain = job.chainFile ? own.restoreChain(job.chainFile) : undefined;
         if (!chain) throw new Error("The chain to resume could not be read");
