@@ -21,6 +21,7 @@ import { modelChoices } from "../../packages/settings/src/editors";
 import { Editor } from "@earendil-works/pi-tui";
 import { decorateComposer } from "../../packages/ui/src/input/composer";
 import { AssistantMessageComponent, initTheme } from "@earendil-works/pi-coding-agent";
+import { ChatLog, chatKit } from "../../packages/subagents/src/chat";
 import { HIDDEN_THINKING_LABEL, installThoughtRows, ThinkingDurations } from "../../packages/ui/src/transcript/thinking";
 
 const BUDGET_MS = 12;
@@ -140,6 +141,20 @@ const thoughtMessages = Array.from({ length: 200 }, (_, index) => {
 const thoughtStyled = thoughtMessages[0]!.render(200)[1]!.trim();
 const unhookThought = installThoughtRows(AssistantMessageComponent, { durations: thoughtDurations, live: () => false, styled: () => thoughtStyled })!;
 
+// A sub-agent thread drawn with Pi's chat components: 200 turns of text and a bash call, then one streaming message.
+const threadUi = { requestRender() {}, terminal: { rows: 50, columns: 200 } };
+const thread = new ChatLog(chatKit("/work")!, threadUi as never, "/work");
+let emitThread: (event: { type: string; [key: string]: unknown }) => void = () => {};
+thread.sync(Array.from({ length: 200 }, (_, index) => [
+  { offset: index * 3, message: { role: "user", content: `Step ${index}` } },
+  { offset: index * 3 + 1, message: { role: "assistant", timestamp: index, stopReason: "toolUse", content: [{ type: "text", text: `Checking **step ${index}**.` }, { type: "toolCall", id: `b${index}`, name: "bash", arguments: { command: `ls ${index}` } }] } },
+  { offset: index * 3 + 2, message: { role: "toolResult", toolCallId: `b${index}`, isError: false, content: [{ type: "text", text: "a\nb\nc" }] } },
+]).flat());
+thread.follow({ subscribe: (listener) => { emitThread = listener; return () => {}; } });
+emitThread({ type: "message_start", message: { role: "assistant", timestamp: 9999, content: [] } });
+thread.render(200);
+let streamed = "";
+
 const results = [
   measure("settings hub render(200), 60 rows", () => { hubView.invalidate(); hubView.render(200); }),
   measure("settings hub, 300-model picker render(200)", () => { hubPicker.invalidate(); hubPicker.render(200); }),
@@ -154,6 +169,12 @@ const results = [
   measure("callouts, 200-line reply, uncached", () => decorateCallouts(reply, plainPalette, 120)),
   measure("turn receipt, 100 calls expanded, cold render(200)", () => receiptRenderer!({ data: receiptData }, { expanded: true }, receiptTheme).render(200)),
   measure("framed composer render(200), 40-line prompt", () => composer.render(200)),
+  measure("sub-agent thread, 200 turns render(200), cached", () => thread.render(200)),
+  measure("sub-agent thread, 200 turns, streaming delta + render(200)", () => {
+    streamed += "word ";
+    emitThread({ type: "message_update", message: { role: "assistant", timestamp: 9999, content: [{ type: "text", text: streamed }] } });
+    thread.render(200);
+  }),
   measure("thought rows, 200 messages render(200), cached", () => { for (const view of thoughtMessages) view.render(200); }),
   // a run ending bumps the store's revision, so every message relabels once
   measure("thought rows, 200 messages render(200), after a run ends", () => {

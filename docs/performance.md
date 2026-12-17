@@ -16,6 +16,8 @@ Render budget for the UI hot paths, and what pi-ano adds to the model context ([
 | `callouts, 200-line reply, uncached` | 0.088 |
 | `turn receipt, 100 calls expanded, cold render(200)` | 0.298 |
 | `framed composer render(200), 40-line prompt` | 0.083 |
+| `sub-agent thread, 200 turns render(200), cached` | 0.049 |
+| `sub-agent thread, 200 turns, streaming delta + render(200)` | 0.857 |
 | `thought rows, 200 messages render(200), cached` | 0.118 |
 | `thought rows, 200 messages render(200), after a run ends` | 1.421 |
 

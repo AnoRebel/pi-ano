@@ -10,6 +10,7 @@ import {
 import { Type } from "typebox";
 import { captureHead, diffTool } from "./diff.ts";
 import { formatMessage } from "./transcript.ts";
+import { registerLiveSession, type LiveSession } from "./conversation.ts";
 import { measuredUsage } from "./usage.ts";
 import { createWorktree } from "./worktree.ts";
 import { FORK_NOTE, projectedBrief, type ForkSeed } from "./fork.ts";
@@ -338,6 +339,10 @@ export function wrapSession(session: AgentSession, task: string, context: RunCon
     else return;
     context.progress([...tools.values()].at(-1));
   });
+  // Viewers follow streaming messages and running tools through the transcript's live session.
+  let file: string | undefined;
+  try { file = session.sessionManager?.getSessionFile?.(); } catch { file = undefined; }
+  const release = file ? registerLiveSession(file, session as unknown as LiveSession) : () => {};
   const abort = () => { void session.abort().catch(() => { /* Manager independently awaits and checks abort. */ }); };
   if (context.signal.aborted) abort(); // An already-aborted signal never fires a listener.
   else context.signal.addEventListener("abort", abort, { once: true });
@@ -379,6 +384,7 @@ export function wrapSession(session: AgentSession, task: string, context: RunCon
     abort: () => session.abort(),
     dispose() {
       disposed = true;
+      release();
       context.signal.removeEventListener("abort", abort);
       unsubscribe();
       return session.dispose(); // The manager awaits teardown before confirming cleanup.
