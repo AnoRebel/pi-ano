@@ -1,5 +1,15 @@
 # @anorebel/pi-ano-subagents
 
+## 0.13.0
+
+### Minor Changes
+
+- 61e9fe5: Sub-agents can run through external agents over the Agent Client Protocol (Claude Code, OpenCode, Gemini CLI, Codex, any ACP command): name them under `acp` in `subagents.json` and pick one with `acp:` in a template or profile. Runs keep cards, the thread, the run guard, stop, steer, resume (when the agent can load sessions) and failure reports. Their permission requests go to you in a dialog and are rejected where no one can answer; nothing is allowed by default.
+
+### Patch Changes
+
+- @anorebel/pi-ano-shared@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes

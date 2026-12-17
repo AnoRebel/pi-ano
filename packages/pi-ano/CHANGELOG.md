@@ -1,5 +1,13 @@
 # @anorebel/pi-ano
 
+## 0.13.0
+
+### Patch Changes
+
+- @anorebel/pi-ano-automode@0.13.0
+  - @anorebel/pi-ano-search@0.13.0
+  - @anorebel/pi-ano-shared@0.13.0
+
 ## 0.12.0
 
 ### Patch Changes
