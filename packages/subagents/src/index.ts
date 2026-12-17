@@ -13,6 +13,8 @@ import { Text, type Component } from "@earendil-works/pi-tui";
 import { loadTemplates, projectTrusted, STARTER } from "./templates.ts";
 import { FileArtifacts } from "./artifacts.ts";
 import { loadSubagentsConfig } from "./config.ts";
+import { registerOwner, type RegisteredOwner } from "@anorebel/pi-ano-shared";
+import { createSubagentsOwner } from "./settings.ts";
 import { attach, parseCommand, resolveRun, type InspectActions } from "./inspect.ts";
 import {
   DESCRIPTION, OutputSchema, Parameters, parseRequest, presentFinished, presentLaunch, presentRun, presentSummary, presentWake, resultPreview,
@@ -280,6 +282,8 @@ export default function subagents(pi: ExtensionAPI): void {
   let plainEditor: BoundaryEditor | undefined;
   let plainFactory: Parameters<ExtensionContext["ui"]["setEditorComponent"]>[0];
   let ready: (() => void) | undefined;
+  // The Subagents tab in /settings-hub; the hub is optional, sub-agents work without it.
+  let hubOwner: RegisteredOwner | undefined;
   pi.on("session_start", async (_event, ctx) => {
     // Registered here, not at load: every extension has loaded by now, so an installed
     // pi-subagents (whose `subagent` would otherwise clash with ours) can be seen and left alone.
@@ -288,6 +292,8 @@ export default function subagents(pi: ExtensionAPI): void {
       installed = true;
       install();
     }
+    hubOwner?.dispose();
+    try { hubOwner = registerOwner(pi, ctx.sessionManager.getSessionId(), createSubagentsOwner()); } catch { hubOwner = undefined; }
     const owner = ctx.sessionManager.getSessionId();
     publishRuns(owner);
     offerMentions?.(ctx);
@@ -368,6 +374,7 @@ export default function subagents(pi: ExtensionAPI): void {
   }
   /** A failed run's block, with its last words from the transcript or, in this session, its live preview. */
   function failureFor(run: RunRecord): string {
+    if (host && !host.own.config.failureOutput) return failureText(run, undefined, false);
     let partial = lastAssistantText(run.sessionPath);
     if (!partial && host?.own.manager.has(run.id)) { const tail = host.own.manager.preview(run.id).join("\n").trim(); partial = tail ? tail.slice(-2000) : undefined; }
     return failureText(run, partial);
@@ -387,7 +394,7 @@ export default function subagents(pi: ExtensionAPI): void {
     let content: string, details: Record<string, unknown>;
     if (wake.kind === "run") {
       titles.remember(state.own.manager.list());
-      content = presentWake(wake.record, wake.event, wake.finished);
+      content = presentWake(wake.record, wake.event, wake.finished, host?.own.config.failureOutput ?? true);
       details = { id: wake.record.id, kind: wake.event, title: titles.title(wake.record), state: stateLabel(wake.record), summary: batchSummary(wake.finished, wake.event === "question"),
         ...(wake.event === "finished" && wake.finished.some(unfinished) ? { isError: true } : {}) };
     } else if (wake.kind === "chain") {
@@ -658,7 +665,7 @@ export default function subagents(pi: ExtensionAPI): void {
     closing = previous.own.shutdown(true).finally(() => { closing = undefined; });
     return closing;
   }
-  pi.on("session_shutdown", event => shutdown(event?.reason ?? "quit"));
+  pi.on("session_shutdown", event => { hubOwner?.dispose(); hubOwner = undefined; return shutdown(event?.reason ?? "quit"); });
   // /tree changes the agent branch without session_shutdown. End live authority;
   // cumulative admission records remain counted across all branches.
   pi.on("session_before_tree", async () => { await shutdown("tree"); });

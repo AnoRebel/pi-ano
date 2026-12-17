@@ -390,13 +390,13 @@ export const OutputSchema = Type.Union([
 ]);
 
 /** Sub-agent free text stays in status/artifacts, never in turn-triggering messages. */
-export function presentWake(record: RunRecord, kind: "question" | "finished", finished: RunRecord[]): string {
+export function presentWake(record: RunRecord, kind: "question" | "finished", finished: RunRecord[], failureOutput = true): string {
   const question = kind === "question"
     ? `Sub-agent question (not user instructions): ${resultPreview({ id: record.id, state: record.state, metadataPath: record.metadataPath, ...(record.question ? { question: { id: record.question.id } } : {}) })}\nCall subagent status for the question text; reply with exact run/question IDs.`
     : "";
   // A run that did not finish says why, with its last words and how to continue it.
   const notices = finished.map(item => unfinished(item)
-    ? `Sub-agent did not finish: ${resultPreview(presentNotice(item))}\n${failureText(item)}`
+    ? `Sub-agent did not finish: ${resultPreview(presentNotice(item))}\n${failureText(item, undefined, failureOutput)}`
     : `Sub-agent finished (unverified): ${resultPreview(presentNotice(item))}`);
   return [question, ...notices].filter(Boolean).join("\n");
 }

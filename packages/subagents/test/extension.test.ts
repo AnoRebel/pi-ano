@@ -230,6 +230,6 @@ test("no other extension is asked to lend its editor or chat workspace", async t
   } as unknown as ExtensionToolContext;
   await hooks.get("session_start")!({}, ctx);
   await tools[0]!.execute("list", { action: "list" }, undefined, undefined, ctx);
-  assert.deepEqual([...new Set(emitted)].sort(), ["pi-ano:subagents:runs:v1", "pi:background-tasks", "subagent:jobs-changed"], "only display-only events are published (jobs-changed is pi-subagents' display signal)");
+  assert.deepEqual([...new Set(emitted)].sort(), ["pi-ano:settings-owner:register:v1", "pi-ano:subagents:runs:v1", "pi:background-tasks", "subagent:jobs-changed"], "only display-only events and the settings-hub tab are published (jobs-changed is pi-subagents' display signal)");
   await hooks.get("session_shutdown")!({}, ctx);
 });

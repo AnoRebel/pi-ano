@@ -14,9 +14,9 @@ const ownerRow = (id: string, tabLabel: string): HubRow => ({
 });
 
 test("the hub lists only tabs a native or registered owner can fill", () => {
-  for (const tab of ["appearance", "ask", "search", "automode", "helpers"] as const) expect(HUB_TABS).toContain(tab);
+  for (const tab of ["appearance", "ask", "search", "automode", "subagents", "helpers"] as const) expect(HUB_TABS).toContain(tab);
   // No package registers these; listing them only produced empty, unreachable tabs.
-  for (const tab of ["ui", "subagents"]) expect(HUB_TABS as readonly string[]).not.toContain(tab);
+  for (const tab of ["ui"]) expect(HUB_TABS as readonly string[]).not.toContain(tab);
 });
 
 test("handoffs to commands no pi-ano package or documented companion provides are refused", () => {

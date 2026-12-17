@@ -307,7 +307,9 @@ A run that ends without completing (an error, a stop by the person, the run dead
 or Pi ending while it worked) reaches the agent as an error result, in its wake-up and in `wait`,
 `status` and `resume`, with:
 
-- `Partial output before the failure:` the run's last assistant text, from its transcript;
+- `Partial output before the failure:` the run's last assistant text, from its transcript, marked as
+  the sub-agent's text and not instructions (`"failureOutput": false` in `subagents.json`, or
+  `/settings-hub` → Subagents, leaves it out so no sub-agent text reaches the agent this way);
 - why it ended (`error: …`, `stopped by the user`, `stopped by the run guard: …`,
   `interrupted because Pi ended or reloaded while it was working`);
 - the transcript path and evidence file;
@@ -498,7 +500,8 @@ checked. `/subagents doctor` shows which servers would start.
   "runner": { "command": ["pi"] },
   "prompts": true,
   "backgroundKey": "ctrl+b",
-  "mentions": true
+  "mentions": true,
+  "failureOutput": true
 }
 ```
 
@@ -511,7 +514,8 @@ its own. `agents.<name>` profiles override a template's model, thinking, tools a
 arguments) that replaces the default, or `false` to skip that language. `council.members` is 2–4 `provider/model` ids or agent names;
 `forkMaxChars` 1,000–2,000,000; `runner.command` 1–8 strings (the program and arguments that start
 Pi for detached runs; by default the running Pi's own); `prompts: false` drops the prompt shortcuts;
-`backgroundKey` is the key that ends a blocking `wait` (`"off"` disables it); `mentions: false` turns
+`backgroundKey` is the key that ends a blocking `wait` (`"off"` disables it); `failureOutput: false`
+keeps a failed run's last text out of what the main agent receives; `mentions: false` turns
 off `@name` routing and completion.
 Without that file, the same object under the legacy `minimalSubagents` key in Pi's `settings.json`
 is still read, and `/subagents doctor` asks you to move it. Reports, transcripts and metadata are

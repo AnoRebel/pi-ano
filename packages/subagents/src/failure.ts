@@ -55,8 +55,9 @@ export function resumeHint(run: RunRecord): string {
   return "It cannot resume (this kind of failure would repeat); fix the cause, then start a new run, pointing it at the transcript if useful.";
 }
 
-/** The failure block for one run; `partial` defaults to the run's transcript. */
-export function failureText(run: RunRecord, partial = lastAssistantText(run.sessionPath)): string {
+/** The failure block for one run; `partial` defaults to the run's transcript, `withOutput` false leaves it out. */
+export function failureText(run: RunRecord, partial?: string, withOutput = true): string {
+  partial = withOutput ? partial ?? lastAssistantText(run.sessionPath) : undefined;
   return [
     `Sub-agent ${run.agent} (${run.id}) did not finish: ${endReason(run)}.`,
     ...(partial ? ["Partial output before the failure:", partial.replace(/^/gm, "  ")] : []),

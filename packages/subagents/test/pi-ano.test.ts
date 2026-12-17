@@ -92,11 +92,12 @@ test("with pi-subagents loaded this package registers no tool, command or skill"
 test("the SUBAGENTS panel can ask for runs before the first run and is told at session_start", () => {
   const h = host({ getCommands: () => [], getAllTools: () => [] });
   h.start("s1");
-  assert.deepEqual(h.emitted.at(-1), { name: RUNS_EVENT, data: { version: 1, sessionId: "s1", runs: [], hint: "ctrl+alt+s fleet" } });
+  const runs = () => h.emitted.filter(event => event.name === RUNS_EVENT);
+  assert.deepEqual(runs().at(-1), { name: RUNS_EVENT, data: { version: 1, sessionId: "s1", runs: [], hint: "ctrl+alt+s fleet" } });
   h.bus.get(RUNS_REQUEST)!({ version: 1, sessionId: "s1" });
-  assert.equal(h.emitted.length, 2);
+  assert.equal(runs().length, 2);
   h.bus.get(RUNS_REQUEST)!({ version: 2, sessionId: "s1" });
-  assert.equal(h.emitted.length, 2, "unknown request versions are ignored");
+  assert.equal(runs().length, 2, "unknown request versions are ignored");
 });
 
 // Approximate tokens as chars/4 (Pi's own estimate). The model sees the tool's name, description and

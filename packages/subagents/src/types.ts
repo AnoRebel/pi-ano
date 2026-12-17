@@ -62,6 +62,8 @@ export interface Config {
   backgroundKey: string;
   /** `@name message` in the prompt goes to that sub-agent instead of the agent. */
   mentions: boolean;
+  /** A failed run's last assistant text goes to the main agent (result and wake-up); off keeps sub-agent text out. */
+  failureOutput: boolean;
   /** How to start the detached runner: the Pi command (defaults to the running Pi). */
   runner: { command?: string[] };
 }
