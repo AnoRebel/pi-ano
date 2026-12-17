@@ -58,6 +58,10 @@ export interface Config {
   forkMaxChars: number;
   /** Offer the prompt shortcuts (/parallel-review, /review-loop, ...). */
   prompts: boolean;
+  /** Key that ends a blocking `wait` early (runs keep going); "off" disables it. */
+  backgroundKey: string;
+  /** `@name message` in the prompt goes to that sub-agent instead of the agent. */
+  mentions: boolean;
   /** How to start the detached runner: the Pi command (defaults to the running Pi). */
   runner: { command?: string[] };
 }
@@ -140,6 +144,7 @@ export interface SubAgent {
 }
 export const PREVIEW_LINES = 24;
 export const RESUME_PROMPT = "Continue the original task from this saved conversation. A transient provider failure interrupted the previous attempt. Do not repeat completed tool calls; inspect the current state and finish the original task.";
+export const STOPPED_PROMPT = "Continue the original task from this saved conversation. You were stopped before you finished (by the person, the deadline or the run guard). Do not repeat completed tool calls; inspect the current state and finish the original task.";
 export const INTERRUPTED_PROMPT = "Continue the original task from this saved conversation. Pi stopped or reloaded while you were working. Do not repeat completed tool calls; inspect the current state and finish the original task.";
 export interface RunContext {
   signal: AbortSignal;

@@ -141,9 +141,10 @@ Review the diff before applying. Apply one at a time and rerun the tests in betw
 - **Corrections**: `steer` lands after the current turn; `followUp` after its work.
   Both work on background runs.
 - **Stop / resume**: `stop` cancels a run or a chain. `resume` continues an
-  interrupted run (Pi quit or the session changed) or one that failed transiently,
-  from its transcript, with an optional `message`. A chain ID resumes the whole chain
-  from its unfinished step.
+  interrupted, stopped or transiently failed run from its transcript, with an optional
+  `message`; a finished run continues with a `message` as a follow-up. A chain ID
+  resumes the whole chain from its unfinished step. A run that did not finish comes
+  back as an error with its partial output, why it ended and the exact resume call.
 - **Run guard**: runs stop with a report when they hit their deadline, turn, token or
   cost budget, go idle, or repeat the same tool call (a warning comes first).
 

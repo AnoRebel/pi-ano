@@ -50,13 +50,13 @@ agent calls the tool with an `action`:
 | `workflow` | a saved chain by `name`; `input` fills `{input}` |
 | `list` | agents and workflows, with their sources and folders |
 | `status` | one run (with its board) or chain, or all live and recent runs with usage totals |
-| `wait` | block on runs or chains (all live ones by default) until they settle, one asks a question, or `timeoutMs` |
+| `wait` | block on runs or chains (all live ones by default) until they settle, one asks a question, or `timeoutMs`; in the TUI, `ctrl+b` ends the wait early ([Waiting](#waiting-and-failed-runs)) |
 | `steer`, `followUp` | message a running sub-agent (after its current turn / after its work) |
 | `reply` | answer a sub-agent's question |
 | `council` | `input` to several models in parallel, then one synthesis ([Council](#council)) |
 | `mission` | `input` (a goal): plan, then each step worked and reviewed; `op` `list`, `pause`, `resume`, `remove` ([Missions](#missions)) |
 | `schedule` | `every` (interval or cron) with `tasks` or a workflow `name`; `op` `list`, `pause`, `resume`, `remove` ([Schedules](#schedules)) |
-| `stop`, `resume` | cancel a run or chain; continue an interrupted or transiently failed run from its transcript, or a chain from its unfinished step |
+| `stop`, `resume` | cancel a run or chain; continue an interrupted, stopped or transiently failed run from its transcript (with an optional `message`), a finished run with a follow-up `message`, or a chain from its unfinished step |
 | `merge` | for a worktree run: `diff`, `apply` (squash into the checkout, staged) or `discard` |
 
 `detach: true` on `run`, `chain`, `workflow`, `council` or `mission` runs the work in a separate
@@ -295,6 +295,46 @@ and its brief is the last message. A copy larger than `forkMaxChars` (120,000 ch
 becomes a text projection of the newest turns, given with the brief, with a note of how much was
 left out. Detached runs take the copy with their job; schedules start fresh.
 
+## Waiting and failed runs
+
+While the agent is blocked in `wait`, its tool row shows a live card for each run it waits on, and
+after two seconds a dim `(ctrl+b to stop waiting)` hint. `ctrl+b` (TUI only, and only while the
+editor has focus) ends the wait at once with each run's current status; nothing is stopped, and the
+runs wake the agent when they finish. Outside a blocking wait the key belongs to the editor. Set
+another key, or `"off"`, with `backgroundKey` in `subagents.json`.
+
+A run that ends without completing (an error, a stop by the person, the run deadline or run guard,
+or Pi ending while it worked) reaches the agent as an error result, in its wake-up and in `wait`,
+`status` and `resume`, with:
+
+- `Partial output before the failure:` the run's last assistant text, from its transcript;
+- why it ended (`error: …`, `stopped by the user`, `stopped by the run guard: …`,
+  `interrupted because Pi ended or reloaded while it was working`);
+- the transcript path and evidence file;
+- how to continue: `subagent {"action":"resume","id":"…"}` when it can, keeping its context.
+
+Interrupted, stopped and transiently failed runs resume from their transcripts (at most 3 times);
+a finished run takes `resume` with a `message` as a follow-up in the same conversation.
+
+## Talking to a sub-agent: `@name`
+
+A prompt that starts with `@<name> ` goes to that sub-agent of this session instead of the agent:
+a steer while it works, the answer to its pending question, or a resume (finished runs: a
+follow-up) with your message once it settled. A notice says which. `<name>` is a run's display name
+as a slug (`@scout-2`, `@security-reviewer-1`), a template name (`@scout`, its latest run, live
+first), or a run ID or 8+ character prefix. Anything else (`@src/file.ts …`) reaches the agent as
+usual. In the TUI, `@` at the start of the prompt also offers these names next to Pi's file
+completion. `"mentions": false` in `subagents.json` turns both off.
+
+## Malformed arguments
+
+Before validation, the tool repairs what weak models often get wrong: a list sent as one item or as
+a JSON string (`tasks`, `ids`), `null` for optional fields (dropped), `"true"`/`"false"` and numeric
+strings for booleans and integers, and the whole object stuffed into one string field. It never
+invents a missing field such as a task's text. The result then says what was repaired. A bare
+string instead of an object is rejected by Pi's provider layer before any tool sees it (Pi 1.10),
+so that case gets Pi's own error.
+
 ## Background runs, reload and restarts
 
 Launches return receipts at once; the agent keeps working and is woken by results. On `/reload`
@@ -402,8 +442,10 @@ checked. `/subagents doctor` shows which servers would start.
   While scrolled away, `[ ↓ N new messages · Ctrl+End ]` counts what arrived; Ctrl+End or a click
   on it jumps back. Esc returns to where you opened it (the fleet, or the roster). Mouse events
   stay in the thread. Hosts that do not export Pi's chat components get the plain text thread.
-- Each `run` (and `wait`, `status <id>`, `resume`, `stop`) result in the conversation is drawn as one
-  live card per sub-agent, updated every second while it runs:
+- Each `run` (and `wait`, also while it blocks, `status <id>`, `resume`, `stop`) result in the
+  conversation is drawn as one live card per sub-agent, updated every second while it runs.
+  Detached runs get the same cards, read from their runner's status file (a plain
+  `detached runner` line until the runner reports):
 
   ```
   ▸ Explore 1  Check format rounding edge cases
@@ -422,7 +464,8 @@ checked. `/subagents doctor` shows which servers would start.
   last line, or Left in an empty editor, moves into it (when no other extension owns the editor);
   ↑/↓ move, Enter or Space opens a run's thread (on `● main` it returns to the editor), Esc or
   typing returns to the editor, and a click selects a row (double-click opens it). Runs are always
-  asynchronous, so there is no "move to background" key: the agent is woken when they finish.
+  asynchronous: the agent is woken when they finish. Only a blocking `wait` holds the agent, and
+  `ctrl+b` ends it.
 - `/subagents <id>`, `stop|resume <id>`, `steer|followUp|reply <id> <text>`,
   `merge <id> diff|apply|discard`, `cost` (tokens and cost per run), `doctor` (settings, agents,
   preferred skills found and missing, LSP servers, workflows, git, artifacts, relay, capability ceiling, unmerged worktrees, resumable runs,
@@ -453,7 +496,9 @@ checked. `/subagents doctor` shows which servers would start.
   "council": { "members": ["anthropic/claude-sonnet-4-5", "openai/gpt-5", "oracle"], "synthesizer": "anthropic/claude-opus-4-1" },
   "forkMaxChars": 120000,
   "runner": { "command": ["pi"] },
-  "prompts": true
+  "prompts": true,
+  "backgroundKey": "ctrl+b",
+  "mentions": true
 }
 ```
 
@@ -465,7 +510,9 @@ its own. `agents.<name>` profiles override a template's model, thinking, tools a
 `maxDiagnostics` (0–1,000) and `servers.<typescript|python|go|rust>`, a command (program, then
 arguments) that replaces the default, or `false` to skip that language. `council.members` is 2–4 `provider/model` ids or agent names;
 `forkMaxChars` 1,000–2,000,000; `runner.command` 1–8 strings (the program and arguments that start
-Pi for detached runs; by default the running Pi's own); `prompts: false` drops the prompt shortcuts.
+Pi for detached runs; by default the running Pi's own); `prompts: false` drops the prompt shortcuts;
+`backgroundKey` is the key that ends a blocking `wait` (`"off"` disables it); `mentions: false` turns
+off `@name` routing and completion.
 Without that file, the same object under the legacy `minimalSubagents` key in Pi's `settings.json`
 is still read, and `/subagents doctor` asks you to move it. Reports, transcripts and metadata are
 kept under `~/.pi/agent/pi-ano/subagents/`; an old `~/.pi/agent/minimal-subagents/` directory is no

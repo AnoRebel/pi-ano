@@ -20,7 +20,10 @@ import {
 import { errorText, isLive, type Profile, type RunRecord, type Task } from "./types.ts";
 import { BoundaryEditor } from "./navigation.ts";
 import { batchSummary, HumanState, stateLabel } from "./presentation.ts";
-import { frameLines, plain, runCards, selfFrame, syncWidget, type CardState, type WidgetSlot } from "./ui.ts";
+import { frameLines, holdKey, plain, runCards, runnerCards, selfFrame, syncWidget, withHint, type CardState, type WidgetSlot } from "./ui.ts";
+import { failureText, lastAssistantText, unfinished } from "./failure.ts";
+import { prepare, takeRepairs } from "./repair.ts";
+import { registerMentions } from "./mentions.ts";
 import { canonicalDirectory } from "./workspace.ts";
 import { backgroundTaskSnapshot } from "./dashboard.ts";
 import { liveIds, Owner, parked, PROTOCOL, type Link, type Wake } from "./owner.ts";
@@ -206,6 +209,8 @@ export default function subagents(pi: ExtensionAPI): void {
   let refresh: ReturnType<typeof setTimeout> | undefined;
   let clock: ReturnType<typeof setInterval> | undefined;
   const inspectors = new Set<() => void>();
+  /** Tool rows whose cards read state no in-session run ticks (detached runs, a blocking wait): redrawn by the clock. */
+  const pulses = new Map<string, () => void>();
   const agentDir = getAgentDir();
   const runtimeAgents = new Map<string, Profile>();
   let dashboardKey = "";
@@ -285,6 +290,7 @@ export default function subagents(pi: ExtensionAPI): void {
     }
     const owner = ctx.sessionManager.getSessionId();
     publishRuns(owner);
+    offerMentions?.(ctx);
     if (ctx.mode === "tui" && typeof ctx.ui.getEditorComponent === "function" && !ctx.ui.getEditorComponent()) {
       plainFactory = (tui, theme, keys) => {
         plainEditor = new BoundaryEditor(tui, theme, keys);
@@ -324,11 +330,11 @@ export default function subagents(pi: ExtensionAPI): void {
   });
 
   pi.registerMessageRenderer?.("minimal-subagent", (message, { expanded }, theme) => {
-    const details = message.details as { title?: string; state?: string; kind?: string; summary?: string } | undefined;
+    const details = message.details as { title?: string; state?: string; kind?: string; summary?: string; isError?: boolean } | undefined;
     const title = details?.summary && details.kind !== "question" ? "Sub-agents" : details?.title ?? "Sub-agent";
     const status = details?.kind === "question" ? `Needs reply${details.summary ? ` · ${details.summary}` : ""}`
       : details?.summary ?? details?.state ?? "Finished · report saved (unverified)";
-    return new Text(`${theme.fg("accent", plain(title, 180))} · ${plain(status)}${expanded ? `\n${plain(typeof message.content === "string" ? message.content : JSON.stringify(message.content), 4096)}` : ""}`, 0, 0);
+    return new Text(`${theme.fg(details?.isError ? "error" : "accent", plain(title, 180))} · ${plain(status)}${expanded ? `\n${plain(typeof message.content === "string" ? message.content : JSON.stringify(message.content), 4096)}` : ""}`, 0, 0);
   });
 
   function draw(publish = false): void {
@@ -337,9 +343,34 @@ export default function subagents(pi: ExtensionAPI): void {
     if (publish) publishDashboard();
     const runs = host.own.manager.list();
     try { syncWidget(host.ctx, runs, Boolean(health[HEALTH]), id => { void openThread(host!.ctx, id); }, host.widget); } catch { /* Terminal availability is not run evidence. */ }
-    const ticking = runs.some(run => isLive(run.state));
-    if (ticking && !clock && host.ctx.mode === "tui") clock = setInterval(() => draw(false), 1000);
+    // A snapshot: each invalidate re-renders its row, which may delete and re-add its entry (a live Map iteration would revisit it forever).
+    for (const invalidate of [...pulses.values()]) { try { invalidate(); } catch { /* A closed row stops pulsing on its next render. */ } }
+    const ticking = runs.some(run => isLive(run.state)) || pulses.size > 0;
+    if (ticking) tick();
     else if (!ticking && clock) { clearInterval(clock); clock = undefined; }
+  }
+  /** Starts the one-second clock (TUI only); draw() stops it once nothing ticks. */
+  function tick(): void {
+    if (!clock && host?.ctx.mode === "tui") clock = setInterval(() => draw(false), 1000);
+  }
+  /** A run by exact ID or prefix: this session's, else a detached one (read from its runner at most once a second). */
+  const farCache = new Map<string, { at: number; run?: RunRecord }>();
+  function lookupAny(id: string): RunRecord | undefined {
+    if (!host) return undefined;
+    try { return host.own.manager.status(id); } catch { /* Not in this session. */ }
+    const cached = farCache.get(id);
+    if (cached && Date.now() - cached.at < 1000) return cached.run;
+    let run: RunRecord | undefined;
+    try { run = host.bg.find(id)?.run; } catch { run = undefined; }
+    farCache.set(id, { at: Date.now(), run });
+    while (farCache.size > 64) farCache.delete(farCache.keys().next().value!);
+    return run;
+  }
+  /** A failed run's block, with its last words from the transcript or, in this session, its live preview. */
+  function failureFor(run: RunRecord): string {
+    let partial = lastAssistantText(run.sessionPath);
+    if (!partial && host?.own.manager.has(run.id)) { const tail = host.own.manager.preview(run.id).join("\n").trim(); partial = tail ? tail.slice(-2000) : undefined; }
+    return failureText(run, partial);
   }
   function changed(): void {
     if (!host) return;
@@ -357,7 +388,8 @@ export default function subagents(pi: ExtensionAPI): void {
     if (wake.kind === "run") {
       titles.remember(state.own.manager.list());
       content = presentWake(wake.record, wake.event, wake.finished);
-      details = { id: wake.record.id, kind: wake.event, title: titles.title(wake.record), state: stateLabel(wake.record), summary: batchSummary(wake.finished, wake.event === "question") };
+      details = { id: wake.record.id, kind: wake.event, title: titles.title(wake.record), state: stateLabel(wake.record), summary: batchSummary(wake.finished, wake.event === "question"),
+        ...(wake.event === "finished" && wake.finished.some(unfinished) ? { isError: true } : {}) };
     } else if (wake.kind === "chain") {
       const what = wake.chain.mission ? "mission" : "chain";
       content = `Sub-agent ${what} ${wake.chain.state === "interrupted" && wake.chain.error === "Paused" ? "paused" : wake.chain.state} (unverified): ${resultPreview(wake.chain)}\n`
@@ -510,8 +542,9 @@ export default function subagents(pi: ExtensionAPI): void {
       return { id: found.chain.id, runner: job.id };
     }
     const run = found.run!;
-    if (!run.resume?.eligible) throw new Error("This run cannot resume: it needs an interrupted or transiently failed run with a saved transcript and resumes left");
-    const job = detachedJob(state, { kind: "resume", cwd: found.runner.job.cwd, records: [run] });
+    const followUp = run.state === "completed" && Boolean(message) && Boolean(run.sessionPath) && !run.worktree?.merged;
+    if (!run.resume?.eligible && !followUp) throw new Error("This run cannot resume: it needs an interrupted, stopped or transiently failed run with a saved transcript and resumes left (or a finished one and a message)");
+    const job = detachedJob(state, { kind: "resume", cwd: found.runner.job.cwd, records: [run], ...(message ? { input: message } : {}) });
     state.bg.launch(job);
     return { id: run.id, runner: job.id };
   }
@@ -613,7 +646,7 @@ export default function subagents(pi: ExtensionAPI): void {
     if (previous) emit("pi:background-tasks", backgroundTaskSnapshot(previous.owner, []));
     host = undefined; // Hooks check host, so nothing reaches this runtime any more.
     clearTimeout(refresh); refresh = undefined;
-    clearInterval(clock); clock = undefined;
+    clearInterval(clock); clock = undefined; pulses.clear();
     try { previous?.closeThread?.(); previous?.ctx.ui.setWidget("pi-ano-subagents", undefined); } catch { /* UI may already be disposed. */ }
     inspectors.clear();
     if (!previous) return;
@@ -795,7 +828,35 @@ export default function subagents(pi: ExtensionAPI): void {
     return { ok: true as const, note: `Schedule ${schedule.id} ${paused ? "paused" : `resumed`}` };
   }
 
+  /** Routes `@name message` prompts to a run of this session (see mentions.ts). */
+  async function mention(state: Host, run: RunRecord, message: string): Promise<string> {
+    const manager = state.own.manager, local = manager.has(run.id);
+    const now = local ? manager.status(run.id) : state.bg.find(run.id)?.run ?? run;
+    if (now.question) {
+      if (local) await manager.reply(run.id, now.question.id, message); else await state.bg.send(run.id, { action: "reply", requestId: now.question.id, message });
+      return "answered its question";
+    }
+    if (now.state === "running") {
+      if (local) await manager.steer(run.id, message); else await state.bg.send(run.id, { action: "steer", message });
+      return "steered";
+    }
+    if (isLive(now.state)) throw new Error(`it is ${stateLabel(now).toLowerCase()}; try again in a moment`);
+    const resumed = await resumeAny(state, run.id, message);
+    draw();
+    return resumed.runner ? "continuing with your message in a detached runner" : now.state === "completed" ? "continuing with your message" : "resumed with your message";
+  }
+  let offerMentions: ((ctx: ExtensionContext) => void) | undefined;
+
   function install(): void {
+  offerMentions = registerMentions(pi, () => {
+    const state = host;
+    return state && {
+      enabled: () => state.own.config.mentions,
+      runs: () => [...state.own.manager.list(), ...state.bg.runs()],
+      name: run => state.widget.state!.name(run),
+      send: (run, message) => mention(state, run, message),
+    };
+  });
   const announce = registerRpc(pi, compatHost);
   ready = () => announce();
   registerDelegation(pi, compatHost);
@@ -807,6 +868,8 @@ export default function subagents(pi: ExtensionAPI): void {
     // Self-framed so each sub-agent card carries its own tint (pending while live, success/error once settled).
     // Hosts that predate outputPad get plain lines inside their own shell instead.
     renderShell: "self",
+    // Weak models' malformed arguments are repaired before validation (hosts without this hook repair in execute).
+    prepareArguments: input => prepare(input) as never,
     renderCall(input, theme, renderContext) {
       const request = input as { action?: string; tasks?: unknown[]; name?: string };
       const text = new Text(theme.fg("accent", `Sub-agents · ${plain(request.action ?? "action")}${request.name ? ` ${plain(request.name, 64)}` : ""}${request.tasks ? ` (${request.tasks.length})` : ""}`), 0, 0);
@@ -822,23 +885,50 @@ export default function subagents(pi: ExtensionAPI): void {
       const box = (component: Text): Component => frame
         ? { invalidate() { component.invalidate(); }, render: width => frameLines(component.render(Math.max(1, width - 2 * frame.pad)), width, frame.pad, frame.paint, 0, 1) }
         : component;
+      const named = (run: RunRecord) => host?.widget.state?.name(run) ?? run.agent;
+      // Keeps this row redrawn by the clock while `live()` holds; hosts without invalidate redraw on their own events.
+      const pulse = (component: Component, live: () => boolean): Component => {
+        const key = renderContext?.toolCallId, invalidate = renderContext?.invalidate;
+        if (!key || typeof invalidate !== "function") return component;
+        if (live()) { pulses.set(key, invalidate); tick(); } else pulses.delete(key);
+        return { invalidate() { component.invalidate(); }, render: width => { const lines = component.render(width); if (!live()) pulses.delete(key); return lines; } };
+      };
+      const waiting = isPartial ? (result.details as { waiting?: string[]; since?: number; hint?: string } | undefined) : undefined;
+      if (isPartial && frame && waiting?.waiting?.length) {
+        (renderContext!.state as CardState).cards = true;
+        const cards = runCards(waiting.waiting, lookupAny, named, theme, frame);
+        return pulse(waiting.hint ? withHint(cards, waiting.hint, waiting.since ?? Date.now(), theme, frame.pad) : cards, () => true);
+      }
       if (isPartial) return box(new Text(theme.fg("dim", "Sub-agent action in progress…"), 0, 0));
-      if (renderContext?.isError) return box(new Text(theme.fg("error", plain(result.content.filter(block => block.type === "text").map(block => block.text).join(" "), 600)), 0, 0));
+      if (renderContext) pulses.delete(renderContext.toolCallId);
+      const failedRuns = (result.details as { runs?: { id?: string }[] } | undefined)?.runs;
+      if (renderContext?.isError && !(frame && failedRuns?.some(run => typeof run.id === "string"))) return box(new Text(theme.fg("error", plain(result.content.filter(block => block.type === "text").map(block => block.text).join(" "), 600)), 0, 0));
       if (expanded) return box(new Text(plain(JSON.stringify(result.details), 8192), 0, 0));
       const data = result.details as { runs?: { id: string }[]; id?: string; templates?: { name: string }[]; chain?: ChainRecord; op?: string; message?: string } | undefined;
       if (data?.chain) return box(new Text(theme.fg("accent", `${data.chain.mission ? "Mission" : data.chain.name === "council" ? "Council" : "Chain"} ${plain(data.chain.name)} · step ${data.chain.step}/${data.chain.steps} · ${data.chain.state}`), 0, 0));
       const extra = result.details as { runner?: string; missions?: unknown[]; schedules?: unknown[]; schedule?: { label: string; every: string }; note?: string } | undefined;
-      if (extra?.runner) return box(new Text(theme.fg("accent", `Sub-agents · detached runner ${extra.runner.slice(0, 8)}`), 0, 0));
+      if (extra?.runner) {
+        const line = box(new Text(theme.fg("accent", `Sub-agents · detached runner ${extra.runner.slice(0, 8)}`), 0, 0));
+        if (!frame || !host) return line;
+        (renderContext!.state as CardState).cards = true;
+        const runnerId = extra.runner, bg = host.bg;
+        const cards = runnerCards(() => bg.runsOf(runnerId), named, theme, frame, line);
+        return pulse(cards, () => cards.live());
+      }
       if (extra?.missions) return box(new Text(theme.fg("accent", `Missions: ${extra.missions.length}`), 0, 0));
       if (extra?.schedules) return box(new Text(theme.fg("accent", `Schedules: ${extra.schedules.length}`), 0, 0));
       if (extra?.schedule) return box(new Text(theme.fg("accent", `Scheduled ${plain(extra.schedule.label, 80)} · every ${plain(extra.schedule.every)}`), 0, 0));
-      if (extra?.note) return box(new Text(theme.fg("accent", plain(extra.note, 300)), 0, 0));
+      if (extra?.note && !(frame && data?.runs?.length)) return box(new Text(theme.fg("accent", plain(extra.note, 300)), 0, 0));
       if (data?.op) return box(new Text(theme.fg("accent", plain(data.message ?? data.op, 600)), 0, 0));
       const refs = data?.templates ? [] : data?.runs ?? (data?.id ? [{ id: data.id }] : []);
-      const lookup = (id: string): RunRecord | undefined => { try { return host!.own.manager.status(id); } catch { return undefined; } };
+      const lookup = lookupAny;
       if (frame && refs.length) {
         (renderContext!.state as CardState).cards = true;
-        return runCards(refs.map(ref => ref.id), lookup, run => host!.widget.state!.name(run), theme, frame);
+        const ids = refs.map(ref => ref.id);
+        const runs = runCards(ids, lookup, named, theme, frame);
+        const cards = extra?.note ? withHint(runs, plain(extra.note, 300), 0, theme, frame.pad, 0) : runs;
+        // In-session runs tick with the owner's clock; detached ones need this row redrawn.
+        return pulse(cards, () => ids.some(id => !host?.own.manager.has(id) && isLive(lookup(id)?.state ?? "completed")));
       }
       const labels = refs.map(ref => {
         const record = lookup(ref.id);
@@ -846,8 +936,9 @@ export default function subagents(pi: ExtensionAPI): void {
       });
       return box(new Text(theme.fg("accent", labels.join("\n") || (data?.templates ? `Templates: ${data.templates.map(template => plain(template.name)).join(" · ") || "none saved"}` : "Sub-agent action acknowledged")), 0, 0));
     },
-    async execute(_id, input, signal, _onUpdate, ctx) {
-      const request = parseRequest(input);
+    async execute(_id, input, signal, onUpdate, ctx) {
+      const repairs = takeRepairs(input);
+      const request = parseRequest(repairs.value);
       const state = await current(ctx);
       const own = state.own;
       const manager = own.manager;
@@ -861,6 +952,9 @@ export default function subagents(pi: ExtensionAPI): void {
       const remote = (id: string) => !local(id) && bg.has(id);
       let result: unknown;
       let details: unknown;
+      /** Runs that ended without completing: the result is an error that says why and how to continue. */
+      const failed: RunRecord[] = [];
+      const failedAmong = (runs: RunRecord[]) => { failed.push(...runs.filter(unfinished)); };
       const trusted = () => { if (!ctx.isProjectTrusted()) throw new Error("Trust the agent project in Pi before delegating"); assertHealthy(); };
       // Headless Pi exits when the prompt resolves, so launches there return results, not receipts.
       const settle = async (ids: string[]) => {
@@ -897,12 +991,14 @@ export default function subagents(pi: ExtensionAPI): void {
             const found = bg.find(request.id)!;
             details = found.run ?? found.chain;
             result = found.run ? presentRun(found.run) : { chain: found.chain! };
+            if (found.run) failedAmong([found.run]);
             break;
           }
           if (request.id) {
             const record = manager.status(resolve(request.id));
             const board = own.mail.boardOf(record);
             details = record; result = { ...presentRun(record), ...(Object.keys(board).length ? { board } : {}) };
+            failedAmong([record]);
           } else {
             const all = [...manager.list(), ...bg.runs()];
             const recent = all.filter(run => !isLive(run.state)).sort((a, b) => Date.parse(b.endedAt ?? b.startedAt) - Date.parse(a.endedAt ?? a.startedAt)).slice(0, 6);
@@ -922,9 +1018,28 @@ export default function subagents(pi: ExtensionAPI): void {
           const near = ids.filter(id => !remote(id)), far = ids.filter(id => remote(id));
           const timeout = request.timeoutMs ?? 600_000;
           if (!ids.length) { result = { runs: [], note: "Nothing is running." }; break; }
-          const [a, b] = await Promise.all([near.length ? own.wait(near, timeout, signal) : undefined, far.length ? bg.wait(far, timeout, signal) : undefined]);
-          result = waitResult({ runs: [...a?.runs ?? [], ...b?.runs ?? []], chains: [...a?.chains ?? [], ...b?.chains ?? []],
-            timedOut: Boolean(a?.timedOut || b?.timedOut), question: Boolean(a?.question || b?.question) });
+          // The person can stop waiting (TUI): runs go on and wake the agent when done. Nothing is stopped.
+          const early = new AbortController(), key = own.config.backgroundKey;
+          const release = ctx.mode === "tui" && !headless(ctx)
+            ? holdKey(ctx.ui, key, () => !state.inspecting && !state.fleetOpen && state.widget.instance?.editorFocused() !== false, () => early.abort())
+            : undefined;
+          const runIds = ids.filter(id => !own.chains.has(id) && !bg.find(id)?.chain);
+          try { onUpdate?.({ content: [{ type: "text", text: "Waiting for sub-agents…" }], details: { waiting: runIds, since: Date.now(), ...(release ? { hint: `(${key} to stop waiting)` } : {}) } as never }); }
+          catch { /* Progress display never decides the wait. */ }
+          const until = signal ? AbortSignal.any([signal, early.signal]) : early.signal;
+          try {
+            const [a, b] = await Promise.all([near.length ? own.wait(near, timeout, until) : undefined, far.length ? bg.wait(far, timeout, until) : undefined]);
+            result = waitResult({ runs: [...a?.runs ?? [], ...b?.runs ?? []], chains: [...a?.chains ?? [], ...b?.chains ?? []],
+              timedOut: Boolean(a?.timedOut || b?.timedOut), question: Boolean(a?.question || b?.question) });
+            failedAmong([...a?.runs ?? [], ...b?.runs ?? []]);
+          } catch (error) {
+            if (!early.signal.aborted || signal?.aborted) throw error;
+            const runs = ids.flatMap(id => { const run = lookupAny(id); return run ? [run] : []; });
+            const chains = ids.flatMap(id => { const chain = own.chains.get(id)?.snapshot() ?? bg.find(id)?.chain; return chain ? [chain] : []; });
+            result = { runs: runs.map(presentFinished), ...(chains.length ? { chains } : {}),
+              note: `The person stopped the wait (${key}). Nothing was stopped: these runs keep working and wake you when they finish. Do not wait on them again unless asked.` };
+            failedAmong(runs);
+          } finally { release?.(); }
           break;
         }
         case "steer":
@@ -946,10 +1061,15 @@ export default function subagents(pi: ExtensionAPI): void {
         }
         case "resume": {
           const id = resolve(request.id);
-          const resumed = await resumeAny(state, id, request.message, signal);
+          let resumed: Awaited<ReturnType<typeof resumeAny>>;
+          try { resumed = await resumeAny(state, id, request.message, signal); }
+          catch (error) {
+            const record = lookupAny(id);
+            throw record && unfinished(record) ? new Error(`${errorText(error)}\n${failureFor(record)}`) : error;
+          }
           if (resumed.runner) { result = { ok: true, note: `Continuing in detached runner ${resumed.runner}; results wake you here` }; break; }
           if (own.chains.has(id)) { result = { chain: own.chains.get(id)!.snapshot(), note: "Receipt only. The chain wakes you once when it settles." }; break; }
-          if (headless(ctx)) { result = await settle([id]); break; }
+          if (headless(ctx)) { result = await settle([id]); failedAmong([manager.status(id)]); break; }
           details = manager.status(id); result = presentRun(manager.status(id));
           break;
         }
@@ -989,6 +1109,7 @@ export default function subagents(pi: ExtensionAPI): void {
           const ids = await own.start(request.tasks, ctx.cwd, signal, { quiet: headless(ctx) });
           if (host !== state) throw new Error("Agent runtime ended during launch");
           result = headless(ctx) ? await settle(ids) : presentLaunch(ids.map(id => manager.status(id)));
+          if (headless(ctx)) failedAmong(ids.map(id => manager.status(id)));
           break;
         }
         case "chain":
@@ -1044,7 +1165,12 @@ export default function subagents(pi: ExtensionAPI): void {
         }
       }
       draw();
-      return { content: [{ type: "text", text: resultPreview(result) }], details: details ?? result, structuredContent: result as JsonValue };
+      const notes = [
+        ...failed.map(failureFor),
+        ...(repairs.notes.length ? [`Note: the arguments were malformed and repaired (${repairs.notes.join("; ")}). Send them as one JSON object matching the schema.`] : []),
+      ];
+      return { content: [{ type: "text", text: [resultPreview(result), ...notes].join("\n\n") }], details: details ?? result, structuredContent: result as JsonValue,
+        ...(failed.length ? { isError: true } : {}) };
     },
   });
 

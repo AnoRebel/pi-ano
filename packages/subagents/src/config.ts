@@ -15,6 +15,8 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   council: Object.freeze({ members: [] as string[] }),
   forkMaxChars: 120000,
   prompts: true,
+  backgroundKey: "ctrl+b",
+  mentions: true,
   runner: Object.freeze({}),
   lsp: Object.freeze({ enabled: true, timeoutMs: 5000, maxFiles: 20, maxDiagnostics: 50, servers: Object.freeze({}) }),
 });
@@ -54,7 +56,16 @@ export function parseConfig(value: unknown, root = "subagents.json"): Config {
   const source = object(value, root);
   // Accept the retired history limit without rewriting anyone's settings.
   const bounds = { maxConcurrent: [1, 4], maxRuns: [1, 256], timeoutMs: [1000, 21600000], historyLimit: [1, 200], maxDepth: [1, 4] } as const;
-  keys(source, [...Object.keys(bounds), "watchdog", "agents", "council", "forkMaxChars", "runner", "lsp", "prompts"], root);
+  keys(source, [...Object.keys(bounds), "watchdog", "agents", "council", "forkMaxChars", "runner", "lsp", "prompts", "backgroundKey", "mentions"], root);
+  if (source.mentions !== undefined) {
+    if (typeof source.mentions !== "boolean") throw new Error(`${root}.mentions must be true or false`);
+    result.mentions = source.mentions;
+  }
+  if (source.backgroundKey !== undefined) {
+    const key = text(source.backgroundKey, `${root}.backgroundKey`, 32).toLowerCase();
+    if (key !== "off" && !/^((ctrl|alt|shift|super)\+)*[a-z0-9]+$/.test(key)) throw new Error(`${root}.backgroundKey must be a key such as "ctrl+b", or "off"`);
+    result.backgroundKey = key;
+  }
   if (source.lsp !== undefined) result.lsp = parseLsp(source.lsp, `${root}.lsp`);
   if (source.prompts !== undefined) {
     if (typeof source.prompts !== "boolean") throw new Error(`${root}.prompts must be true or false`);

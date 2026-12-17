@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { ArtifactStore } from "./artifacts.ts";
 import { MAX_RESUMES } from "./config.ts";
-import { errorText, INTERRUPTED_PROMPT, isLive, PREVIEW_LINES, RESUME_PROMPT, type FailureKind, type ResumeFrom, type ResumeState, type SubAgent, type Config, type PreparedTask, type Question, type RunRecord, type TeamPort } from "./types.ts";
+import { errorText, INTERRUPTED_PROMPT, isLive, PREVIEW_LINES, RESUME_PROMPT, STOPPED_PROMPT, type FailureKind, type ResumeFrom, type ResumeState, type SubAgent, type Config, type PreparedTask, type Question, type RunRecord, type TeamPort } from "./types.ts";
 import { overlaps } from "./workspace.ts";
 import { text } from "./validation.ts";
 
@@ -246,6 +246,7 @@ export class RunManager {
   async resume(id: string, signal?: AbortSignal, message?: string): Promise<void> {
     return this.serialized(async () => {
       const run = this.owned(id);
+      run.resumeMessage = message;
       this.assertResumable(run);
       this.assertLaunchable();
       if (run.restored) {
@@ -281,7 +282,9 @@ export class RunManager {
     // starting snapshot is durable, which keeps the rollback to two assignments.
     const priorRecord = this.snapshot(run);
     const priorController = run.controller;
-    record.resume = resumeState(record.resume!.attempts + 1, false);
+    // A follow-up to a finished run continues its conversation without using a resume.
+    const followUp = record.state === "completed";
+    record.resume = resumeState((record.resume?.attempts ?? 0) + (followUp ? 0 : 1), false);
     record.state = "starting";
     record.startedAt = new Date().toISOString();
     record.endedAt = undefined;
@@ -293,7 +296,7 @@ export class RunManager {
     record.toolErrors = undefined;
     record.contextUsage = undefined;
     record.watchdog = undefined;
-    const interrupted = priorRecord.state === "interrupted";
+    const interrupted = priorRecord.state === "interrupted", stopped = priorRecord.state === "cancelled";
     run.controller = new AbortController();
     try { await this.persist(run); }
     catch (error) {
@@ -315,7 +318,7 @@ export class RunManager {
     run.finishing = undefined;
     this.arm(run);
     run.work = this.execute(run, { sessionPath: record.sessionPath!, launchHead: record.launchHead, sessionId: record.sessionId },
-      [interrupted ? INTERRUPTED_PROMPT : RESUME_PROMPT, run.resumeMessage].filter(Boolean).join("\n\n"));
+      followUp ? run.resumeMessage! : [interrupted ? INTERRUPTED_PROMPT : stopped ? STOPPED_PROMPT : RESUME_PROMPT, run.resumeMessage].filter(Boolean).join("\n\n"));
     this.record(run);
     this.changed();
   }
@@ -484,9 +487,12 @@ export class RunManager {
   private assertResumable(run: Run): void {
     const record = run.record;
     const evidence = record.resume;
+    // A finished run takes a follow-up message: it continues the same conversation.
+    if (record.state === "completed" && run.resumeMessage && record.sessionPath && !record.worktree?.merged) return;
     const interrupted = record.state === "interrupted" && evidence?.kind === "interrupted";
-    if (!interrupted && (record.state !== "failed" || evidence?.kind !== "transient_provider") || !record.sessionPath) {
-      throw new Error("Resume requires an interrupted run, or a failed transient provider run, with confirmed cleanup and a saved transcript");
+    const stopped = record.state === "cancelled" && evidence?.kind === "cancelled";
+    if (!interrupted && !stopped && (record.state !== "failed" || evidence?.kind !== "transient_provider") || !record.sessionPath) {
+      throw new Error("Resume requires an interrupted or stopped run, or a failed transient provider run, with confirmed cleanup and a saved transcript");
     }
     if (!evidence.eligible || evidence.attempts >= evidence.maxAttempts) throw new Error("Resume allowance exhausted");
   }
@@ -520,7 +526,7 @@ export class RunManager {
   private async execute(run: Run, resumeFrom?: ResumeFrom, resumePrompt = RESUME_PROMPT): Promise<void> {
     let failed: string | undefined;
     let failure: FailureKind | undefined;
-    const attempts = resumeFrom ? run.record.resume!.attempts : 0;
+    const attempts = resumeFrom ? run.record.resume?.attempts ?? 0 : 0;
     try {
       const subAgent = await run.plan.start({
         signal: run.controller.signal, directory: this.options.store.directory(run.record.id),
@@ -595,6 +601,9 @@ export class RunManager {
     if (interrupted) {
       // Pi is exiting or the session is closing: the transcript is intact, so this run can continue later.
       run.record.resume = resumeState(attempts, Boolean(run.cleaned && run.record.sessionPath && attempts < MAX_RESUMES), "interrupted");
+    } else if (run.controller.signal.aborted && isLive(run.record.state)) {
+      // Stopped by the person, the deadline or the run guard: the transcript is intact, so it can continue with its context.
+      run.record.resume = resumeState(attempts, Boolean(run.cleaned && run.record.sessionPath && attempts < MAX_RESUMES), "cancelled");
     } else if (failed || failure) {
       run.record.resume = resumeState(
         attempts,
