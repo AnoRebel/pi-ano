@@ -250,6 +250,47 @@ before the mission stops. The mission's state is saved after every step under
 `~/.pi/agent/pi-ano/subagents/missions/`, so `mission` with `op: "pause"` stops after the current
 step, and `op: "resume"` continues it, also after Pi restarts or in a detached runner.
 `/subagents missions` lists them; `/subagents mission pause|resume|remove <id>` manages them.
+To start and steer one yourself, with a plan you confirm first, use [`/goal`](#goals-goal).
+
+## Goals: `/goal`
+
+`/goal <idea>` is a mission you start and steer yourself. A read-only planner (your own run, with a
+copy of the conversation) proposes an **objective**, **ordered tasks** and **completion
+requirements**, and a dialog shows them: **Start**, **Edit** (say what should change; the planner
+revises the plan and the dialog shows it again) or **Cancel**. Your input stays free while it plans:
+a line above the input says `◎ Goal: planning…`. Start runs the plan as a mission: each task is
+worked, then reviewed, and a rejected task reruns with the review, as in [missions](#missions).
+
+The focused goal's progress stays above the input, for example
+`◎ Goal: Add CSV export · 2/5 tasks · now: Implement export · 12m · 48k tok`. `alt+g` (or a click on
+the line) expands it to the task tree (✓ done, ● now, ○ to do), the requirements and the latest
+review; again collapses it. You hear when a task is done, when a run needs you, when the goal
+pauses, stops or finishes, and the audit's result. The main agent only gets the mission's usual
+wake-up; the planner and the audit never reach it.
+
+| Command | What it does |
+| --- | --- |
+| `/goal <idea>` | Plan, review the plan, start. |
+| `/goal --direct <objective>`, `/goal-direct <objective>` | Plan the tasks and start at once, without the review; your words are the objective. |
+| `/goal` | The focused goal's status, or how to start one. |
+| `/goal:list` | This project's goals (◎ is the focused one). |
+| `/goal:status` | The focused goal in detail: tasks, requirements, tokens, latest review, audit findings. |
+| `/goal:focus [id]` | Focus another open goal (no id: pick from a list). |
+| `/goal:pause` | Pause after the current step. |
+| `/goal:resume [note]` | Continue; the note goes into the next task's brief. After a failed audit, a task that fixes the findings is added first. |
+| `/goal:tweak <change>` | Revise the remaining plan: the planner rewrites the tasks after the one under way, you **Apply** (or Edit, Cancel). A running goal pauses after its current step meanwhile and goes on afterwards. |
+| `/goal:clear` | Archive the focused goal after you confirm (a running mission stops); while planning, cancel the plan. |
+
+**Final audit** (optional, off by default): with `"goal": { "audit": true }` in `subagents.json`,
+or *Goal final audit* in the Subagents tab of `/settings-hub`, a separate read-only run checks the
+objective and every requirement against the workspace and the task reports once the last task is
+done. Pass archives the goal as complete; fail keeps it open with the findings (`/goal:status`
+shows them, `/goal:resume` fixes them). `goal.auditModel` and `goal.auditThinking` pick its model
+and thinking level (unset: the main agent's).
+
+Goals are saved under `~/.pi/agent/pi-ano/subagents/goals/` beside their missions, so they survive
+`/reload` and restarts; the session remembers which one is focused. A goal runs in this Pi (not
+detached). Like `/btw`, it adds no tool, skill or prompt text: main-agent requests cost the same.
 
 ## Detached runs
 
@@ -580,7 +621,8 @@ checked. `/subagents doctor` shows which servers would start.
   "backgroundKey": "ctrl+b",
   "mentions": true,
   "failureOutput": true,
-  "btw": { "model": "openai/gpt-5-mini", "thinking": "low" }
+  "btw": { "model": "openai/gpt-5-mini", "thinking": "low" },
+  "goal": { "audit": true, "auditModel": "anthropic/claude-sonnet-4-5", "auditThinking": "medium" }
 }
 ```
 
@@ -598,7 +640,7 @@ Pi for detached runs; by default the running Pi's own); `acp.<name>` (at most 16
 `backgroundKey` is the key that ends a blocking `wait` (`"off"` disables it); `failureOutput: false`
 keeps a failed run's last text out of what the main agent receives; `mentions: false` turns
 off `@name` routing and completion; `btw` sets the [side question](#side-questions-btw) model and
-thinking level.
+thinking level; `goal` turns on the [goal](#goals-goal) final audit and sets its model and thinking level.
 Without that file, the same object under the legacy `minimalSubagents` key in Pi's `settings.json`
 is still read, and `/subagents doctor` asks you to move it. Reports, transcripts and metadata are
 kept under `~/.pi/agent/pi-ano/subagents/`; an old `~/.pi/agent/minimal-subagents/` directory is no

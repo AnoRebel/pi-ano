@@ -27,6 +27,7 @@ import { failureText, lastAssistantText, unfinished } from "./failure.ts";
 import { prepare, takeRepairs } from "./repair.ts";
 import { registerMentions } from "./mentions.ts";
 import { registerBtw, type Btw } from "./btw.ts";
+import { registerGoals, type Goals } from "./goals.ts";
 import { canonicalDirectory } from "./workspace.ts";
 import { backgroundTaskSnapshot } from "./dashboard.ts";
 import { liveIds, Owner, parked, PROTOCOL, type Link, type Wake } from "./owner.ts";
@@ -300,6 +301,7 @@ export default function subagents(pi: ExtensionAPI): void {
     publishRuns(owner);
     offerMentions?.(ctx);
     btw?.restore(ctx);
+    goals?.restore(ctx);
     if (ctx.mode === "tui" && typeof ctx.ui.getEditorComponent === "function" && !ctx.ui.getEditorComponent()) {
       plainFactory = (tui, theme, keys) => {
         plainEditor = new BoundaryEditor(tui, theme, keys);
@@ -482,7 +484,8 @@ export default function subagents(pi: ExtensionAPI): void {
       deliver: wake => {
         if (host !== state) throw new Error("No live agent runtime");
         // A side question is the person's: it tells them, never the agent.
-        if (wake.kind === "run" && wake.record.side) { btw?.settled(state.ctx, wake.record, wake.event); return; }
+        if (wake.kind === "run" && wake.record.side) { if (!goals?.side(state.ctx, wake.record, wake.event)) btw?.settled(state.ctx, wake.record, wake.event); return; }
+        if (wake.kind === "chain") goals?.settled(state.ctx, wake.chain);
         if (headless(state.ctx) && wake.kind !== "mail" && !(wake.kind === "run" && wake.event === "question")) return; // Waited for in the tool call.
         deliver(state, wake);
       },
@@ -686,7 +689,7 @@ export default function subagents(pi: ExtensionAPI): void {
     closing = previous.own.shutdown(true).finally(() => { closing = undefined; });
     return closing;
   }
-  pi.on("session_shutdown", event => { hubOwner?.dispose(); hubOwner = undefined; releaseRosterKeys?.(); releaseRosterKeys = undefined; return shutdown(event?.reason ?? "quit"); });
+  pi.on("session_shutdown", event => { goals?.close(); hubOwner?.dispose(); hubOwner = undefined; releaseRosterKeys?.(); releaseRosterKeys = undefined; return shutdown(event?.reason ?? "quit"); });
   // /tree changes the agent branch without session_shutdown. End live authority;
   // cumulative admission records remain counted across all branches.
   pi.on("session_before_tree", async () => { await shutdown("tree"); });
@@ -876,6 +879,7 @@ export default function subagents(pi: ExtensionAPI): void {
   }
   let offerMentions: ((ctx: ExtensionContext) => void) | undefined;
   let btw: Btw | undefined;
+  let goals: Goals | undefined;
 
   function install(): void {
   offerMentions = registerMentions(pi, () => {
@@ -904,6 +908,11 @@ export default function subagents(pi: ExtensionAPI): void {
     config: () => { try { return loadSubagentsConfig(() => undefined).config.btw; } catch { return host?.own.config.btw ?? {}; } },
     thinking: () => pi.getThinkingLevel(),
     redraw: () => draw(),
+  });
+  goals = registerGoals(pi, {
+    agentDir, healthy: assertHealthy, owner: () => host?.own, thinking: () => pi.getThinkingLevel(),
+    host: async ctx => { const state = await current(ctx); return { own: state.own, project: state.project }; },
+    config: () => { try { return loadSubagentsConfig(() => undefined).config.goal; } catch { return host?.own.config.goal ?? {}; } },
   });
   const announce = registerRpc(pi, compatHost);
   ready = () => announce();

@@ -21,6 +21,7 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   failureOutput: true,
   runner: Object.freeze({}),
   btw: Object.freeze({}),
+  goal: Object.freeze({}),
   lsp: Object.freeze({ enabled: true, timeoutMs: 5000, maxFiles: 20, maxDiagnostics: 50, servers: Object.freeze({}) }),
 });
 
@@ -54,17 +55,25 @@ export function parseTools(value: unknown, label: string): string[] {
 }
 
 export function parseConfig(value: unknown, root = "subagents.json"): Config {
-  const result: Config = { ...DEFAULT_CONFIG, watchdog: { ...DEFAULT_CONFIG.watchdog }, agents: {}, acp: {}, council: { members: [] }, runner: {}, btw: {}, lsp: { ...DEFAULT_CONFIG.lsp, servers: {} } };
+  const result: Config = { ...DEFAULT_CONFIG, watchdog: { ...DEFAULT_CONFIG.watchdog }, agents: {}, acp: {}, council: { members: [] }, runner: {}, btw: {}, goal: {}, lsp: { ...DEFAULT_CONFIG.lsp, servers: {} } };
   if (value === undefined) return result;
   const source = object(value, root);
   // Accept the retired history limit without rewriting anyone's settings.
   const bounds = { maxConcurrent: [1, 4], maxRuns: [1, 256], timeoutMs: [1000, 21600000], historyLimit: [1, 200], maxDepth: [1, 4] } as const;
-  keys(source, [...Object.keys(bounds), "watchdog", "agents", "acp", "council", "forkMaxChars", "runner", "lsp", "prompts", "backgroundKey", "mentions", "failureOutput", "btw"], root);
+  keys(source, [...Object.keys(bounds), "watchdog", "agents", "acp", "council", "forkMaxChars", "runner", "lsp", "prompts", "backgroundKey", "mentions", "failureOutput", "btw", "goal"], root);
   if (source.btw !== undefined) {
     const btw = object(source.btw, `${root}.btw`);
     keys(btw, ["model", "thinking"], `${root}.btw`);
     if (btw.model !== undefined) result.btw.model = modelName(btw.model);
     if (btw.thinking !== undefined) result.btw.thinking = thinkingLevel(btw.thinking);
+  }
+  if (source.goal !== undefined) {
+    const goal = object(source.goal, `${root}.goal`);
+    keys(goal, ["audit", "auditModel", "auditThinking"], `${root}.goal`);
+    if (goal.audit !== undefined && typeof goal.audit !== "boolean") throw new Error(`${root}.goal.audit must be true or false`);
+    if (goal.audit !== undefined) result.goal.audit = goal.audit as boolean;
+    if (goal.auditModel !== undefined) result.goal.auditModel = modelName(goal.auditModel);
+    if (goal.auditThinking !== undefined) result.goal.auditThinking = thinkingLevel(goal.auditThinking);
   }
   if (source.failureOutput !== undefined) {
     if (typeof source.failureOutput !== "boolean") throw new Error(`${root}.failureOutput must be true or false`);
