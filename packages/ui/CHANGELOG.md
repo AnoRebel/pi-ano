@@ -1,5 +1,16 @@
 # @anorebel/pi-ano-ui
 
+## 0.14.0
+
+### Minor Changes
+
+- 50ae6a9: Compact footer (on by default): Pi's folder line joins its stats row when both fit; Appearance → Composer → Compact footer turns it off.
+
+### Patch Changes
+
+- c908439: Down/Left reach the sub-agent list when another extension (pi-queue-steer-factory, say) owns the editor. On Pi-Bolt the fullscreen sidebar no longer draws a second, full-height copy over the input and footer.
+- @anorebel/pi-ano-shared@0.14.0
+
 ## 0.13.1
 
 ### Patch Changes

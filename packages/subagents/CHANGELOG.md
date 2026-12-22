@@ -1,5 +1,16 @@
 # @anorebel/pi-ano-subagents
 
+## 0.14.0
+
+### Minor Changes
+
+- 9b548cb: `/btw` side questions: ask while the agent works (`/side`, `/btw:ask` read-only, `/btw:tangent` without the conversation), in a thread that continues and streams in the viewer; the main agent never sees it unless you `/btw:inject` or `/btw:summarize` it. `--save` shows an answer as a note outside the agent's context; `btw.model`/`btw.thinking` (also in the Subagents settings tab) pick a cheaper model.
+
+### Patch Changes
+
+- c908439: Down/Left reach the sub-agent list when another extension (pi-queue-steer-factory, say) owns the editor. On Pi-Bolt the fullscreen sidebar no longer draws a second, full-height copy over the input and footer.
+- @anorebel/pi-ano-shared@0.14.0
+
 ## 0.13.1
 
 ### Patch Changes

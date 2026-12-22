@@ -1,5 +1,16 @@
 # @anorebel/pi-ano-automode
 
+## 0.14.0
+
+### Patch Changes
+
+- Updated dependencies [50ae6a9]
+- Updated dependencies [c908439]
+  - @anorebel/pi-ano-ui@0.14.0
+  - @anorebel/pi-ano-ask@0.14.0
+  - @anorebel/pi-ano-settings@0.14.0
+  - @anorebel/pi-ano-shared@0.14.0
+
 ## 0.13.1
 
 ### Patch Changes

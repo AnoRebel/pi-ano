@@ -1,5 +1,12 @@
 # @anorebel/pi-ano-pringled
 
+## 0.14.0
+
+### Patch Changes
+
+- @anorebel/pi-ano-settings@0.14.0
+  - @anorebel/pi-ano-shared@0.14.0
+
 ## 0.13.1
 
 ### Patch Changes
