@@ -45,3 +45,17 @@ test("a changed row value, focus or notice is never served stale", () => {
   hub.setNotice("Saved.");
   expect(hub.text()).toContain("Saved.");
 });
+
+test("a label as long as its column still leaves a gap before the value", () => {
+  for (const width of [60, 100, 160]) {
+    const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
+    const rows: SettingsRow[] = [{ id: "p", label: "Jobs keep running after Pi quits, and then some more", group: "Background jobs", scope: "Owner", kind: "toggle", value: true, help: "h" }];
+    const state = createHubState({ general: { quietStartup: false, collapseChangelog: true } }, { general: { quietStartup: false, collapseChangelog: true } }, ["general", "search"]);
+    state.tab = "search";
+    const view = createSettingsHubView({ state, tabs: ["general", "search"], getViewport: () => ({ width, height: 30 }), getTheme: () => theme,
+      getRows: () => rows, isSaving: () => false, requestRender() {}, onChange() {}, onAction() {}, getNotice: () => "" });
+    const line = view.render(width).map((row) => stripTerminalSequences(row)).find((row) => row.includes("Jobs keep"))!;
+    expect(line).toMatch(/\S \[x\] On/);
+    expect(line).not.toMatch(/\S\[x\]/);
+  }
+});

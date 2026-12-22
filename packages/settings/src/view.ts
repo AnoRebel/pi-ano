@@ -366,13 +366,13 @@ export function createSettingsHubView(options: SettingsHubViewOptions): Componen
         lines.push({ item });
       }
       const contentWidth = Math.max(0, listRect.width - Number(layout.framed && listRect.width > 1));
-      const valueColumn = Math.min(34, Math.max(2, Math.floor(contentWidth * 0.55)));
+      const valueColumn = Math.min(40, Math.max(2, Math.floor(contentWidth * 0.5)));
       const textFor = (row: Item): string => {
         const active = row.id === state.focus[state.tab];
         const size = contentWidth;
         const value = rowDisplay(row), locked = !row.action && row.id !== 'empty' && !EDITS.has(row.kind);
         const label = `${active ? '›' : ' '} ${rowLabel(row)}${row.unavailable ? ' (unavailable)' : locked ? ' (read-only)' : ''}`;
-        const text = row.action || row.id === 'empty' ? fit(label, size) : size >= 20 ? fit(label, Math.min(valueColumn, size - 6)) + fit(value, Math.max(0, size - Math.min(valueColumn, size - 6))) : fit(`${label}: ${value}`, size);
+        const text = row.action || row.id === 'empty' ? fit(label, size) : size >= 20 ? fit(label, Math.min(valueColumn, size - 6) - 1) + ' ' + fit(value, Math.max(0, size - Math.min(valueColumn, size - 6))) : fit(`${label}: ${value}`, size);
         const styled = row.unavailable || locked || options.isSaving(state.tab) ? (active ? theme.bold(theme.fg('muted', text)) : theme.fg('dim', text)) : active ? theme.bold(theme.fg('accent', text)) : theme.fg('text', text);
         return row.id === hover ? highlight(styled) : styled;
       };
