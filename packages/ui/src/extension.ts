@@ -17,6 +17,7 @@ import { builtinPalette, resolveTheme } from "./theme/palettes.js";
 import { createThemeController } from "./theme/controller.js";
 import { installToolCards } from "./transcript/tools.js";
 import { installCallouts } from "./transcript/callouts.js";
+import { compactFooter } from "./footer.js";
 import { findAssistantClass, formatLiveThinking, ThinkingFold } from "./transcript/thinking.js";
 import { installTurnSummary } from "./transcript/turn-summary.js";
 import { createImageTokens, type ImageTokens } from "./input/image-tokens.js";
@@ -132,6 +133,7 @@ export default function ui(pi: ExtensionAPI): void {
   let editorFeatures: EditorFeatures | undefined;
   /** Live TUI, captured from the status widget factory; used for the editor lookup and repaints. */
   let tui: { requestRender(): void } | undefined;
+  let unfooter: (() => void) | undefined;
   // Bumped whenever sidebar data may have changed; the sidebar reuses its rows until then.
   let version = 0;
   let lastStatus = "";
@@ -371,6 +373,8 @@ export default function ui(pi: ExtensionAPI): void {
         if (nextTui && typeof (nextTui as { requestRender?: unknown }).requestRender === "function") {
           tui = nextTui as typeof tui;
           themes.attach(nextTui, ctx);
+          unfooter?.();
+          unfooter = config.compactFooter ? compactFooter((nextTui as { layoutRoot?: unknown }).layoutRoot ?? nextTui) : undefined;
         }
         return {
           render: (width: number) => {
@@ -569,6 +573,8 @@ export default function ui(pi: ExtensionAPI): void {
     ctx.ui.setWidget?.("pi-ano-image-shelf", undefined);
     tokenRate.dispose();
     thinking.detach();
+    unfooter?.();
+    unfooter = undefined;
     mcp.reset();
     tui = undefined;
     themes.dispose();

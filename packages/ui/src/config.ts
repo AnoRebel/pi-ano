@@ -51,12 +51,14 @@ export interface UiConfig {
   imageShelf: boolean;
   /** Pointing at an `[image-N]` token peeks it too (fullscreen terminals report pointer moves). */
   imageHover: boolean;
+  /** Pi's footer folder line joins its stats line when both fit on one row. */
+  compactFooter: boolean;
   /** pi-ano-panels: remind the model of open rpiv-todo tasks after `todoReminderTurns` turns without a list update. */
   todoReminder: boolean;
   todoReminderTurns: number;
 }
 
-export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity", "thinkingFold", "callouts", "turnLog", "filesModified", "composerSelection", "imageShelf", "imageHover", "filesPanel", "todoReminder"] as const;
+export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity", "thinkingFold", "callouts", "turnLog", "filesModified", "composerSelection", "imageShelf", "imageHover", "filesPanel", "todoReminder", "compactFooter"] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 export const MIN_REMINDER_TURNS = 1;
@@ -68,7 +70,7 @@ export const MAX_SIDEBAR_WIDTH = 40;
 export const DEFAULT_UI_CONFIG: UiConfig = { version: 1, side: "right", width: 24, mode: "full", palette: "catppuccin-mocha", appearance: "auto", pane: "column",
   toolCards: true, imageTokens: true, tokenRate: true, mcpActivity: true,
   thinkingFold: true, callouts: true, turnLog: true, filesModified: true,
-  layout: "workbench", composer: "off", sidebarStyle: "slate", composerSelection: false, imageShelf: true, imageHover: false, filesPanel: true,
+  layout: "workbench", composer: "off", sidebarStyle: "slate", composerSelection: false, imageShelf: true, imageHover: false, filesPanel: true, compactFooter: true,
   todoReminder: true, todoReminderTurns: 3,
 };
 

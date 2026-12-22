@@ -159,6 +159,15 @@ export function createUiOwner(read: () => UiConfig, write?: (next: UiConfig) => 
           help: "Pasted image paths become [image-N]; the caret on one peeks it in the sidebar; sent as attachments.",
         },
         {
+          id: "ui:compactFooter",
+          label: "Compact footer",
+          group: "Composer",
+          scope: "Owner",
+          kind: "toggle",
+          value: config.compactFooter,
+          help: "Pi's footer shows the folder and branch on the left of its stats row when both fit; otherwise its usual two lines.",
+        },
+        {
           id: "ui:imageShelf",
           label: "Image shelf",
           group: "Composer",

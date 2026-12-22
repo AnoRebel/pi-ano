@@ -34,6 +34,7 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Files modified | a line under each agent run | `Modified 2 files: src/a.ts, src/b.ts`: the files the run changed with `edit` or `write`. |
 | Composer | `[image-N]` tokens | A pasted or dropped image path becomes `[image-N]`; it deletes as one unit (a click never leaves the caret inside one); with the caret on it the sidebar shows the image's name, type, size and folder; on submit the image is attached. |
 | Composer | Image shelf (`imageShelf`, on) | While the caret is on an `[image-N]` token, a row above the composer shows it with `[open]` (desktop viewer) and `[copy]` (the file path), and the picture itself on Kitty/iTerm2 terminals; double-click the picture to open it. |
+| Composer | Compact footer (`compactFooter`, on) | Pi's footer shows its folder and branch on the left of the stats row when the stats and model still fit beside them; narrower, it keeps Pi's two lines. Pi draws the footer as usual, so its numbers stay Pi's. |
 | Composer | Hover preview (`imageHover`, off) | Pointing at a token peeks it in the sidebar and shelf without moving the caret; typing puts the peek back on the caret. Needs pointer-move reports (Pi fullscreen). |
 | Composer | Framed composer (`composer`, off) | `comfortable` or `compact`: a box around whichever editor is mounted, a `›` prompt mark (comfortable), the project, model and thinking level on the bottom edge, Pi's working status kept on the top edge, at least four rows, wheel scrolling for long prompts, and the caret's `[image-N]` painted as one object. |
 | Composer | Prompt selection (`composerSelection`, off) | `Ctrl+A` selects the prompt, `Ctrl+C` copies a non-empty prompt, typing or Backspace replaces the selection, a click on `[paste #N]` expands or collapses that paste. |
@@ -199,7 +200,7 @@ not files changed by `bash`.
 {
   "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "appearance": "auto", "pane": "column",
   "layout": "workbench", "sidebarStyle": "slate", "composer": "off", "composerSelection": false,
-  "toolCards": true, "imageTokens": true, "imageShelf": true, "imageHover": false, "tokenRate": true, "mcpActivity": true,
+  "toolCards": true, "imageTokens": true, "imageShelf": true, "imageHover": false, "compactFooter": true, "tokenRate": true, "mcpActivity": true,
   "thinkingFold": true, "callouts": true, "turnLog": true, "filesModified": true, "filesPanel": true,
   "todoReminder": true, "todoReminderTurns": 3
 }
