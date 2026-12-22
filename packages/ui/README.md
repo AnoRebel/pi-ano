@@ -6,7 +6,7 @@ provider registers them) as a split column or as widgets above the composer, plu
 line. It also hosts the dialogs other pi-ano packages open (questions, approvals, the settings hub)
 and listens for panels contributed by other extensions.
 
-![Default workbench](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/ui-default.png)
+![Default workbench: slate sidebar, tool cards and the compact footer](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/ui-default.png)
 
 ## Install
 

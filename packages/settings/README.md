@@ -9,7 +9,7 @@ changes, and a row that belongs to another command hands off to it instead.
 
 ![MCP tab](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/mcp.png)
 
-![Jobs tab](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/jobs.png)
+![Jobs tab: this project's background jobs, with Stop on the running one, and the job settings](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/jobs.png)
 
 ## Install
 
@@ -31,7 +31,7 @@ dialog is open.
 | Models | built in | This session's model and thinking level; the default model, default thinking and the models Ctrl+P cycles through (saved to Pi's settings); `/login`, `/logout`. |
 | Tools | built in | One toggle per tool, for this session only; permission policy points to the Automode tab. |
 | MCP | built in | With pi-mcp-adapter loaded, its live status (state and tool count per server, from its `pi-mcp-adapter/status/v1` event). Before that, servers from the files it loads, in its precedence order: its `imports` (Claude Code, Cursor, OpenCode, VS Code, Windsurf), `~/.config/mcp/mcp.json`, `~/.agents/mcp.json`, `~/.agents/mcp/mcp.json`, `~/.pi/agent/mcp.json`, `~/.pi/agent/mcp-adapter.json`, then the project's `.mcp.json`, `.pi/mcp.json` and `.pi/mcp-adapter.json`; `disabled: true` and Pi's `enabled: false` both count as disabled. With pi-mcp-adapter loaded, a server row prepares `/mcp-adapter enable\|disable <name>`; `/mcp` adds, signs in or removes. |
-| Jobs | built in | Background jobs from pi-background-tasks: refresh, stop one, stop all (both ask first). |
+| Jobs | pi-ano-misc | This project's background jobs (Stop on a running one asks first) and the job settings: keep running after Pi quits, footer, dock shortcut, log cap, retention. Shown when misc is loaded. With pi-background-tasks loaded, its jobs are listed here too (refresh, stop one, stop all). |
 | Sessions | built in, when `@moyai/pi-session-hoarder` is installed | Session backups: turn them on or off, how often a copy is saved, location, size on disk, and **Prune old copies**, which deletes superseded copies no session record or upload receipt points to (never anything from the last hour). Writes hoarder's own `session-hoarder.json`; on/off and the interval apply after `/reload` (`↻`, Ctrl+R in the hub). |
 | Appearance, Ask, Search, Automode, Subagents, Memory, Helpers | other packages | Shown only when that package (ui, ask, search, automode, subagents, memory, pringled) registered its owner this session. Appearance also holds diff-review's **Git diff** group (formatter, viewer app and their custom commands), so it shows when only diff-review is loaded. Subagents holds whether failed runs pass their last text to the agent, `@name` mentions and the stop-waiting key, each applied after `/reload`. Helpers also holds pringled's **Browser review (/feedback)** add-on: its status and size, **Install (~195 MB)** and **Remove**, applied without a reload. |
 
@@ -118,14 +118,16 @@ from `@anorebel/pi-ano-settings/editors` (`createPicker`, `createInputEditor`, `
 - [`ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#readme),
   [`ask`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ask#readme),
   [`automode`](https://github.com/AnoRebel/pi-ano/tree/main/packages/automode#readme),
-  [`search`](https://github.com/AnoRebel/pi-ano/tree/main/packages/search#readme) and
+  [`search`](https://github.com/AnoRebel/pi-ano/tree/main/packages/search#readme),
+  [`subagents`](https://github.com/AnoRebel/pi-ano/tree/main/packages/subagents#readme),
+  [`misc`](https://github.com/AnoRebel/pi-ano/tree/main/packages/misc#readme) (Jobs) and
   [`pringled`](https://github.com/AnoRebel/pi-ano/tree/main/packages/pringled#readme) register owners.
 - The hub uses `@anorebel/pi-ano-ui`'s dialog host (placement `settings`, centered by default),
   and announces itself on `local-permissions:ui-lease`. It closes when another owner's dialog
   takes a lease or a question or permission wait starts.
-- Jobs talks to pi-background-tasks over its host EventBus v1
-- Sessions reads and writes session hoarder's documented `<agent dir>/session-hoarder.json`, and scans its storage folder directly
-  (`pi-background-tasks:host:request:v1`); without it the tab says the service is not answering.
+- Jobs rows come from pi-ano-misc's own owner. When pi-background-tasks is loaded, the hub also lists
+  its jobs over its host EventBus v1 (`pi-background-tasks:host:request:v1`).
+- Sessions reads and writes session hoarder's documented `<agent dir>/session-hoarder.json`, and scans its storage folder directly.
 - Models saves defaults through Pi's `SettingsManager` (as General does). Each method is probed,
   so on a host without one (Pi-Bolt's 1.7 API may lack some) that row turns read-only and points
   to `/model`, `/settings` or `/scoped-models`. The Ctrl+P list applies to new sessions; there is

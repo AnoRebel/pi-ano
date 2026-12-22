@@ -68,6 +68,8 @@ bottom of the main column: every job of the project, running first, with the sel
 output lines. `/jobs <id>` opens one job; `/jobs logs <id>` prints its last 40 lines and `/jobs kill <id>`
 stops it, without opening the dock.
 
+![The jobs dock: a running dev server and a finished build, with the selected job's output tail](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/jobs-dock.png)
+
 `/bg [--timeout <seconds>] [--name <name>] <command>` starts a job yourself, in the current folder: a dev
 server or a long test run, say. It shows in the dock like the agent's jobs, and its end is shown in the chat
 without starting an agent turn.

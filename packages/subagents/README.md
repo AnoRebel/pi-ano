@@ -7,6 +7,8 @@ to a mission that plans, works and reviews step by step. Runs work in the backgr
 questions and messages wake the agent. They keep going through `/reload`, and with `detach` they
 keep going after Pi quits, on a schedule if you like.
 
+![Three live sub-agent cards in the conversation, and the roster of live runs under the input](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/subagents.png)
+
 ## Install
 
 ```bash
@@ -267,6 +269,8 @@ repair. A candidate that fails is left out while two answers remain; a failed ev
 is noted and the merge goes on; a failed merge fails the chain with the answers and evaluation kept
 as its `reportPaths`, and `resume` continues it from that step.
 
+![A validate council's card: three candidates, evaluated, answer B repaired, merging](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/council.png)
+
 ## Attested runs
 
 `"attest": true` on a task writes `attestation.json` next to the run's `run.json` when the run
@@ -306,12 +310,16 @@ revises the plan and the dialog shows it again) or **Cancel**. Your input stays 
 a line above the input says `◎ Goal: planning…`. Start runs the plan as a mission: each task is
 worked, then reviewed, and a rejected task reruns with the review, as in [missions](#missions).
 
+![The goal plan dialog: objective, four tasks, completion requirements, Start, Edit and Cancel](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/goal.png)
+
 The focused goal's progress stays above the input, for example
 `◎ Goal: Add CSV export · 2/5 tasks · now: Implement export · 12m · 48k tok`. `alt+g` (or a click on
 the line) expands it to the task tree (✓ done, ● now, ○ to do), the requirements and the latest
 review; again collapses it. You hear when a task is done, when a run needs you, when the goal
 pauses, stops or finishes, and the audit's result. The main agent only gets the mission's usual
 wake-up; the planner and the audit never reach it.
+
+![A running goal's progress line expanded with alt+g: the task tree, requirements and latest review](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/goal-progress.png)
 
 | Command | What it does |
 | --- | --- |
@@ -474,6 +482,8 @@ question) until you clear it, so ↓/← or a click reopens it, and so does `/bt
 
 The main agent never sees it: no wake-up, no result, no message, and its `subagent` tool does not
 list it. It adds no tool, skill or prompt text, so main-agent requests cost the same.
+
+![A /btw answer streaming in the viewer while the main agent works](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/btw.png)
 
 - `/btw <text>` again continues the same thread (a steer while it answers, a follow-up once it has);
   so does typing in its viewer. `/btw:new [question]` starts a fresh one.

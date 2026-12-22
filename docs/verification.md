@@ -200,3 +200,23 @@ OpenAI-compatible server answering per model (three members, an evaluator/merger
   reported every hash matching, and before the run had ended said there was no attestation yet.
 - Not checked live: a research council with pi-ano-search installed (the researcher agent's search is
   covered by its own checks), and the viewer's Details line.
+
+## `/goal` and background jobs with timeouts (2026-12-22)
+
+`/goal`, checked live on `pi` 1.10.0 and `pi-bolt` 1.6.0 with a temp `PI_CODING_AGENT_DIR` and a fake
+OpenAI-compatible model:
+- The plan dialog showed the objective, tasks and requirements; Start ran the mission, the progress line
+  above the input updated as tasks finished, and `alt+g` expanded it to the task tree.
+- `/goal:pause` and `/goal:resume`.
+- With the final audit on: a failing audit kept the goal open, `/goal:resume` added a task that fixed the
+  findings, and the next audit passed.
+- Edit revised the plan, with the dialog at 80 columns.
+- `/goal:tweak` while the goal was running.
+
+Background jobs, checked live on `pi` 1.10.0:
+- A finished job woke the agent; the dock opened and its keys worked; killing a job left no processes behind.
+- A job that outlived a killed Pi was adopted by the next session and its wake-up delivered once.
+- A click on the footer's `[bg …]` button opened the dock.
+- `/bg --timeout 3 sleep 30` stopped the job, and its end said "stopped after 3s (timeout)".
+
+Background jobs on `pi-bolt` 1.6.0: wake-up, the dock, kill, and adoption after quitting and restarting.
