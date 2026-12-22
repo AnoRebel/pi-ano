@@ -83,6 +83,8 @@ export interface Config {
   runner: { command?: string[] };
   /** /btw side questions: their model and thinking level (unset: the main agent's). */
   btw: { model?: string; thinking?: Thinking };
+  /** /goal: the optional final audit and the model and thinking level it runs with (unset: the main agent's). */
+  goal: { audit?: boolean; auditModel?: string; auditThinking?: Thinking };
 }
 export type State = "starting" | "running" | "waiting_for_agent" | "cancelling"
   | "completed" | "failed" | "cancelled" | "interrupted" | "cleanup_unknown";

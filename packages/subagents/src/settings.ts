@@ -12,6 +12,9 @@ const KEYS = [
   { label: "Off", value: "off", description: "No key; the wait returns on its own" },
 ];
 
+/** Keys saved inside a section of subagents.json, read fresh when used (no /reload). */
+const NESTED: Record<string, "model" | "thinking" | "toggle"> = { "btw.model": "model", "btw.thinking": "thinking", "goal.audit": "toggle", "goal.auditModel": "model", "goal.auditThinking": "thinking" };
+
 /** subagents.json as written, so saving one key keeps the user's other keys and layout of values. */
 function rawConfig(): Record<string, unknown> {
   const path = configPath("subagents");
@@ -54,21 +57,30 @@ export function createSubagentsOwner(): SettingsOwner {
           help: "The model /btw, /btw:ask and /btw:tangent use, and /btw:summarize. Off: the main agent's model. A cheaper model keeps side questions cheap." },
         { id: "subagents:btw.thinking", label: "Side question thinking", group: "Side questions", scope: "Owner", kind: "choice", value: config.btw.thinking ?? "", choices: THINKING,
           help: "Thinking level for side questions; a model without it uses its nearest level." },
+        { id: "subagents:goal.audit", label: "Goal final audit", group: "Goals", scope: "Owner", kind: "toggle", value: config.goal.audit ?? false,
+          help: "On: once a /goal's last task is done, a separate read-only run checks the objective and every requirement. Pass archives the goal as complete; fail keeps it open with the findings (/goal:resume fixes them)." },
+        { id: "subagents:goal.auditModel", label: "Goal audit model", group: "Goals", scope: "Owner", kind: "model", optional: true, value: config.goal.auditModel ?? "",
+          help: "The model the final audit uses. Off: the main agent's model." },
+        { id: "subagents:goal.auditThinking", label: "Goal audit thinking", group: "Goals", scope: "Owner", kind: "choice", value: config.goal.auditThinking ?? "", choices: THINKING,
+          help: "Thinking level for the final audit; a model without it uses its nearest level." },
       ] satisfies SettingsRow[];
     },
     set(id, value) {
       const { broken } = read();
       if (broken) throw new Error(`subagents.json is invalid and is not overwritten; fix it first: ${broken}`);
       const key = id.slice("subagents:".length);
-      if (key === "btw.model" || key === "btw.thinking") {
-        const field = key.slice(4);
-        if (typeof value !== "string" || (field === "model" ? value !== "" && !/^[^/\s:]+\/[^\s:]+$/.test(value) : !THINKING.some(entry => entry.value === value))) throw new Error(`${id} cannot be set to that value`);
+      const kind = NESTED[key];
+      if (kind) {
+        const [group, field] = key.split(".") as ["btw" | "goal", string];
+        const ok = kind === "toggle" ? typeof value === "boolean"
+          : typeof value === "string" && (kind === "model" ? value === "" || /^[^/\s:]+\/[^\s:]+$/.test(value) : THINKING.some(entry => entry.value === value));
+        if (!ok) throw new Error(`${id} cannot be set to that value`);
         const raw = rawConfig();
-        const btw = { ...(raw.btw && typeof raw.btw === "object" && !Array.isArray(raw.btw) ? raw.btw as Record<string, unknown> : {}) };
-        if (value) btw[field] = value; else delete btw[field];
-        const { btw: _old, ...rest } = raw;
-        saveConfig("subagents", Object.keys(btw).length ? { ...rest, btw } : rest);
-        return "Saved to subagents.json · the next side question uses it";
+        const section = { ...(raw[group] && typeof raw[group] === "object" && !Array.isArray(raw[group]) ? raw[group] as Record<string, unknown> : {}) };
+        if (value === "") delete section[field]; else section[field] = value;
+        const { [group]: _old, ...rest } = raw;
+        saveConfig("subagents", Object.keys(section).length ? { ...rest, [group]: section } : rest);
+        return `Saved to subagents.json · the next ${group === "btw" ? "side question" : "goal audit"} uses it`;
       }
       const valid = ((key === "failureOutput" || key === "mentions") && typeof value === "boolean")
         || (key === "backgroundKey" && KEYS.some(entry => entry.value === value));

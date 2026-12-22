@@ -32,7 +32,7 @@ test("extension registers one tool/command; rejects unknown/untrusted/foreign ac
   assert.equal(tools[0]!.exposure, "direct");
   assert(Check(tools[0]!.parameters, { action: "status", id: "run-a" }));
   assert(!Check(tools[0]!.parameters, { action: "status", where: "../elsewhere" }));
-  assert.deepEqual([...commands.keys()], ["btw", "side", "btw:new", "btw:ask", "btw:tangent", "btw:inject", "btw:summarize", "btw:clear", "council", "subagents"]);
+  assert.deepEqual([...commands.keys()], ["btw", "side", "btw:new", "btw:ask", "btw:tangent", "btw:inject", "btw:summarize", "btw:clear", "goal", "goal-direct", "goal:list", "goal:status", "goal:focus", "goal:pause", "goal:resume", "goal:tweak", "goal:clear", "council", "subagents"]);
   const ctx = {
     mode: "tui", hasUI: true, cwd: root,
     sessionManager: SessionManager.create(root, path.join(root, "sessions")),

@@ -29,9 +29,9 @@ test("the Subagents hub tab saves one key to subagents.json and keeps the others
     writeFileSync(file, JSON.stringify({ maxConcurrent: 2 }));
     const owner = createSubagentsOwner();
     const rows = owner.rows() as Array<{ id: string; value: unknown; reload?: boolean }>;
-    assert.deepEqual(rows.map(row => row.id), ["subagents:failureOutput", "subagents:mentions", "subagents:backgroundKey", "subagents:btw.model", "subagents:btw.thinking"]);
+    assert.deepEqual(rows.map(row => row.id), ["subagents:failureOutput", "subagents:mentions", "subagents:backgroundKey", "subagents:btw.model", "subagents:btw.thinking", "subagents:goal.audit", "subagents:goal.auditModel", "subagents:goal.auditThinking"]);
     assert(rows.slice(0, 3).every(row => row.reload), "each applies after /reload");
-    assert(rows.slice(3).every(row => !row.reload), "the side question model is read for each question");
+    assert(rows.slice(3).every(row => !row.reload), "the side question model and the goal audit settings are read when used");
     assert.equal(rows[0]!.value, true, "on by default");
     owner.set("subagents:failureOutput", false);
     owner.set("subagents:backgroundKey", "off");

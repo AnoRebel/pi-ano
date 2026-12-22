@@ -42,14 +42,14 @@ export class HumanState {
   keep?: string;
   remember(runs: RunRecord[]): void {
     for (const run of runs) {
-      const counter = run.side ? this.sides : this.ordinals;
+      const counter = run.side && run.agent === "btw" ? this.sides : this.ordinals;
       if (!counter.has(run.id)) counter.set(run.id, counter.size + 1);
     }
   }
   name(run: RunRecord): string {
     this.remember([run]);
-    // Side questions read as "btw", then "btw 2"…: the person's own threads, named by their question beside it.
-    if (run.side) { const nth = this.sides.get(run.id)!; return nth === 1 ? "btw" : `btw ${nth}`; }
+    // Side questions read as "btw", then "btw 2"…: the person's own threads, named by their question beside it. A goal's planner is named like any run.
+    if (run.side && run.agent === "btw") { const nth = this.sides.get(run.id)!; return nth === 1 ? "btw" : `btw ${nth}`; }
     const role = safeText(run.agent, 32).replace(/-/g, " ");
     return `${role.charAt(0).toUpperCase()}${role.slice(1)} ${this.ordinals.get(run.id)}`;
   }
