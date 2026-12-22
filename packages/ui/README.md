@@ -74,13 +74,16 @@ present in Pi 1.7 (Pi-Bolt 1.4) and Pi 1.8; an editor without them is left alone
 
 ### Selecting text in the input
 
+![Three words selected with Ctrl+Shift+← in the input](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/text-selection.png)
+
 Text selection (`textSelection`) is on by default and works like a normal text field:
 
 - **Keyboard**: Shift+← and Shift+→ select by character, Ctrl+Shift (or Alt+Shift) with ← or → by word,
   Shift+Home and Shift+End to the start or end of the line, Shift+↑ and Shift+↓ by line (on the first or
   last row they reach the start or end of the text). The selection is drawn in reverse video.
 - **Mouse** (fullscreen only): drag across text inside the input. Pi highlights and copies it as usual; a
-  Backspace, Delete or a typed character then acts on that text. A drag that reaches outside the input,
+  Backspace, Delete or a typed character then acts on that text, and Shift with an arrow key carries on
+  from where the drag ended. A drag that reaches outside the input,
   into the transcript, stays a screen selection and the next key does what it normally does.
 - **With a selection**: Backspace or Delete removes exactly the selected text, typing, Shift+Enter or a
   paste replaces it, `Ctrl+C` copies it (Pi's clear does not run). ← or → drops the selection and moves to

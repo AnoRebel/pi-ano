@@ -12,7 +12,7 @@ args = ap.parse_args()
 data = open(args.log, "rb").read().decode("utf-8", "replace")
 DEFAULT_FG = (0xC0, 0xCA, 0xF5); DEFAULT_BG = (0x10, 0x13, 0x1A)
 grid = [[(" ", DEFAULT_FG, DEFAULT_BG, False) for _ in range(args.cols)] for _ in range(args.rows)]
-x = y = 0; fg = DEFAULT_FG; bg = DEFAULT_BG; bold = False
+x = y = 0; fg = DEFAULT_FG; bg = DEFAULT_BG; bold = False; inverse = False
 i = 0
 
 ANSI16 = [(0,0,0),(205,49,49),(13,188,121),(229,229,16),(36,114,200),(188,63,188),(17,168,205),(229,229,229)]
@@ -26,11 +26,13 @@ def xterm256(n):
     v = 8 + (n-232)*10; return (v, v, v)
 
 def sgr(params):
-    global fg, bg, bold
+    global fg, bg, bold, inverse
     i = 0
     while i < len(params):
         p = params[i]
-        if p == 0: fg, bg, bold = DEFAULT_FG, DEFAULT_BG, False
+        if p == 0: fg, bg, bold, inverse = DEFAULT_FG, DEFAULT_BG, False, False
+        elif p == 7: inverse = True
+        elif p == 27: inverse = False
         elif p == 1: bold = True
         elif p == 22: bold = False
         elif p in (38, 48):
@@ -54,8 +56,9 @@ def put(ch):
     global x
     w = 2 if unicodedata.east_asian_width(ch) in "WF" else 0
     if 0 <= y < args.rows and 0 <= x < args.cols:
-        grid[y][x] = (ch, fg, bg, bold)
-        if w and x + 1 < args.cols: grid[y][x+1] = ("", fg, bg, bold)
+        f, b = (bg, fg) if inverse else (fg, bg)
+        grid[y][x] = (ch, f, b, bold)
+        if w and x + 1 < args.cols: grid[y][x+1] = ("", f, b, bold)
     x += 1 + w
 
 while i < len(data):

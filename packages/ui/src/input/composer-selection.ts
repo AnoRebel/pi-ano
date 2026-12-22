@@ -450,7 +450,18 @@ export class ComposerSelectionController {
       return mapped ? { tui, ...mapped } : undefined;
     };
     const extend = (move: (typeof SHIFT_MOVES)[number][1]): void => {
-      const range = liveRange();
+      let range = liveRange();
+      if (!range) {
+        // Continue a mouse drag: its start stays fixed, its end moves, as in other editors.
+        const screen = screenRange();
+        const from = screen?.tui.selectionAnchor, to = screen?.tui.selectionFocus;
+        if (screen && from && to) {
+          const forward = from.row < to.row || (from.row === to.row && from.col <= to.col);
+          range = forward ? { anchor: screen.start, focus: screen.end, text: editor.getText() } : { anchor: screen.end, focus: screen.start, text: editor.getText() };
+          screen.tui.resetTextSelection();
+          setRange(range);
+        }
+      }
       if (range && !samePos(editor.getCursor(), range.focus)) setCursor(range.focus);
       const anchor = range?.anchor ?? editor.getCursor();
       const value = internals as EditorInternals;

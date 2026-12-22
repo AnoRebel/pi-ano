@@ -221,3 +221,23 @@ test("Backspace or typing acts on Pi's drag selection in the input, then clears 
   expect(editor.getText()).toBe("llo");
   expect(reset).toBe(2);
 });
+
+test("Shift+arrows continue a drag selection from where the drag ended", () => {
+  for (const [from, to, expected] of [[6, 10, "worl"], [10, 6, " world"]] as const) {
+    let reset = 0;
+    const tui: Record<string, unknown> = {
+      selectionAnchor: { row: 11, col: from }, selectionFocus: { row: 11, col: to },
+      hasActiveSelection: () => tui.selectionAnchor !== undefined,
+      resetTextSelection: () => { reset++; tui.selectionAnchor = tui.selectionFocus = undefined; },
+      getScreenLines: () => screen,
+    };
+    const { editor, keys, selected } = setup("hello world", {}, tui);
+    const screen = screenOf(editor);
+    editor.handleMouse({ type: "press", button: "left", x: from, y: 1, screenX: from, screenY: 11, width: 40, height: 3, shift: false, alt: false, ctrl: false } as never);
+    keys(SHIFT_LEFT);
+    expect(selected()).toBe(expected);
+    expect(reset).toBe(1);
+    keys(BACKSPACE);
+    expect(editor.getText()).toBe(from < to ? "hello d" : "hello");
+  }
+});
