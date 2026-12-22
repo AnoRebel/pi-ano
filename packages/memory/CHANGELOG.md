@@ -1,5 +1,13 @@
 # @anorebel/pi-ano-memory
 
+## 0.16.0
+
+### Patch Changes
+
+- Updated dependencies [97f7497]
+  - @anorebel/pi-ano-ui@0.16.0
+  - @anorebel/pi-ano-shared@0.16.0
+
 ## 0.15.1
 
 ### Patch Changes

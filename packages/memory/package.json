@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano-memory",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "description": "Reviewable memory for Pi Coding Agent: capture while you work, consolidate when idle, keep only what you approve (port of pi-sleep-agent)",
   "license": "MIT",
   "author": "Ano Rebel",
