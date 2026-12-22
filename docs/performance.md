@@ -46,8 +46,9 @@ at about 3.5–4 characters per token; each package has a footprint test that fa
 | `ask_user` | ask | on | ~250 |
 | `search` | search | on | ~240 |
 | `subagent` (+ skill entry) | subagents | on unless pi-subagents is installed | ~780 |
+| `background` | misc | on | ~290 |
 | `ask_user_question` | ask | off (`legacyTool`) | ~200 |
-| **Total by default** | | | **~1,270** (~490 without subagents) |
+| **Total by default** | | | **~1,560** (~780 without subagents) |
 
 The subagents tool is about 710 tokens and its skill entry about 72 (~620 before `council`,
 `mission`, `schedule`, `detach` and `context: "fork"`; ~950 + ~80 before chains, workflows,
@@ -56,6 +57,9 @@ per-action branches). The skill body (~2,400 tokens, ~1,600 before) loads only w
 opens the skill, and carries the guidance for the new actions. Sub-agent sessions get `message` and `board` tools (~120 tokens) in their own context,
 not the parent's.
 
+- **Background job wake-ups (misc, on).** Each job the agent started adds one message when it ends: a
+  summary line, at most 20 output lines (2,000 characters) and the log path, ~50–600 tokens. `wait` and
+  `kill` report the end themselves and send no wake-up; `logs` returns at most 16 KB per call.
 - **Stale todo reminder (panels, on).** With rpiv-todo loaded, when tasks are open and the model
   has gone `todoReminderTurns` turns (default 3) without a `todo` call, each request ends with a
   short reminder listing the open tasks: ~40 tokens plus ~10 per task (at most 10 listed, subjects cut

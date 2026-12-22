@@ -87,6 +87,8 @@ export function createJobsOwner(pi: Pick<ExtensionAPI, "events">, ctx: Extension
       disposed = true;
     },
     rows: () => {
+      // Without pi-background-tasks the tab belongs to pi-ano's own background jobs (misc).
+      if (!lease) return [];
       const refreshRow: SettingsRow = {
         id: "jobs:refresh",
         label: "Refresh",
