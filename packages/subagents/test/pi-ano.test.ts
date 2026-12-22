@@ -114,3 +114,23 @@ test("token footprint stays under its ceiling", () => {
   assert(tool <= 730, `tool definition ≈ ${tool} tokens`);
   assert(listing <= 80, `skill listing ≈ ${listing} tokens`);
 });
+
+test("with another extension's editor, Down/Left reach the roster through a terminal-input hook that is released on shutdown", async () => {
+  const h = host({ getCommands: () => [], getAllTools: () => [] });
+  let terminal: ((data: string) => { consume?: boolean } | undefined) | undefined;
+  let setEditor = 0;
+  const ui = {
+    getEditorComponent: () => () => ({}), // pi-queue-steer-factory, say
+    setEditorComponent: () => { setEditor++; },
+    onTerminalInput: (handler: typeof terminal) => { terminal = handler; return () => { if (terminal === handler) terminal = undefined; }; },
+    getEditorText: () => "",
+    setWidget() {}, notify() {},
+  };
+  const ctx = { mode: "tui", cwd: os.tmpdir(), hasUI: true, sessionManager: { getSessionId: () => "s1", getEntries: () => [] }, ui };
+  await h.hooks.get("session_start")!({}, ctx);
+  assert.equal(setEditor, 0, "another extension's editor is never replaced");
+  assert(terminal, "the fallback hook is installed");
+  assert.equal(terminal!("\x1b[B"), undefined, "with no live runs the key goes on to Pi");
+  await h.hooks.get("session_shutdown")!({ reason: "quit" }, ctx);
+  assert.equal(terminal, undefined, "released on shutdown");
+});

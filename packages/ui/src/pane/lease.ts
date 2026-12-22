@@ -43,6 +43,10 @@ export function mountColumnLease(options: ColumnLeaseOptions): ColumnLease {
   let restoreLayout: (() => void) | undefined;
   let finish: (() => void) | undefined;
   let upperRows: number | undefined;
+  // True while the fullscreen split draws the sidebar; the overlay then stays hidden. Read by the
+  // overlay's own `visible` option, which every host honours (Pi-Bolt shows the overlay without going
+  // through the TUI object the factory gets, so patching its showOverlay is not enough).
+  let split = false;
   let percent = options.percent;
   // read live: tui.terminal.columns follows resizes, and Pi re-renders on resize
   const reservedColumns = (): number => (tui ? Math.round((tui.terminal.columns * percent) / 100) : 0);
@@ -91,13 +95,6 @@ export function mountColumnLease(options: ColumnLeaseOptions): ColumnLease {
       const adapted = nextTui as unknown as FullscreenTui;
       if (adapted.mode === "fullscreen" && adapted.layoutRoot && typeof adapted.setLayoutRoot === "function") {
         const originalRoot = adapted.layoutRoot;
-        const baseShow = adapted.showOverlay?.bind(nextTui);
-        if (baseShow) {
-          adapted.showOverlay = (component, overlayOptions) =>
-            component === panel
-              ? baseShow(component, { ...overlayOptions, visible: () => false })
-              : baseShow(component, overlayOptions);
-        }
 
         // Pi's fullscreen hit test skips layout containers whose handleMouse is its own Container's and
         // asks the boxes under the pointer instead. Our stacks come from this package's pi-tui copy, whose
@@ -159,9 +156,10 @@ export function mountColumnLease(options: ColumnLeaseOptions): ColumnLease {
           root = beside(originalRoot);
         }
         adapted.setLayoutRoot(root);
+        split = true;
         restoreLayout = () => {
+          split = false;
           if (adapted.layoutRoot === root) adapted.setLayoutRoot?.(originalRoot);
-          if (baseShow) adapted.showOverlay = baseShow;
         };
         return panel;
       }
@@ -183,6 +181,7 @@ export function mountColumnLease(options: ColumnLeaseOptions): ColumnLease {
         maxHeight: "100%",
         margin: 0,
         nonCapturing: true,
+        visible: () => !split,
       },
       onHandle: (handle) => {
         if (handle.isFocused()) handle.unfocus();

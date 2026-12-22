@@ -341,3 +341,21 @@ test("fullscreen split stacks use the host's Container mouse handler, so Pi hit-
   expect(tui.layoutRoot.handleMouse).toBe(hostMouse);
   lease.dispose();
 });
+
+test("fullscreen: the overlay hides itself through its own options, even when the host shows it without the factory's TUI (Pi-Bolt)", () => {
+  let layoutRoot: any = { render: (width: number) => [`root-${width}`] };
+  let options: any;
+  const tui: any = {
+    mode: "fullscreen",
+    terminal: { columns: 100, rows: 20 },
+    requestRender() {},
+    get layoutRoot() { return layoutRoot; },
+    setLayoutRoot(next: any) { layoutRoot = next; },
+  };
+  // The host keeps the overlay options and decides visibility from them alone.
+  const ui = { custom(f: any, o: any) { options = o.overlayOptions; return new Promise((resolve) => { f(tui, {}, {}, resolve); }); } };
+  const lease = mountColumnLease({ ui: ui as any, side: "right", percent: 25, sidebar: (width) => ["side".padEnd(width, ".")] });
+  expect(options.visible()).toBe(false);
+  lease.dispose();
+  expect(options.visible()).toBe(true);
+});

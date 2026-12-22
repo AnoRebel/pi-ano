@@ -513,7 +513,8 @@ checked. `/subagents doctor` shows which servers would start.
   `name · state` lines.
 - Below the editor a roster lists `● main` and then each live run with its task and, right-aligned,
   elapsed time and `↓ tokens` (plus its state when it is not simply running). Down at the editor's
-  last line, or Left in an empty editor, moves into it (when no other extension owns the editor);
+  last line, or Left in an empty editor, moves into it (when another extension owns the editor, such as
+  pi-queue-steer-factory, Down or Left with the input empty does);
   ↑/↓ move, Enter or Space opens a run's thread (on `● main` it returns to the editor), Esc or
   typing returns to the editor, and a click selects a row (double-click opens it). Runs are always
   asynchronous: the agent is woken when they finish. Only a blocking `wait` holds the agent, and

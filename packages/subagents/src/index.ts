@@ -9,7 +9,7 @@ import {
   getAgentDir, SettingsManager, VERSION,
   type ExtensionAPI, type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { Text, type Component } from "@earendil-works/pi-tui";
+import { matchesKey, Text, type Component } from "@earendil-works/pi-tui";
 import { loadTemplates, projectTrusted, STARTER } from "./templates.ts";
 import { FileArtifacts } from "./artifacts.ts";
 import { loadSubagentsConfig } from "./config.ts";
@@ -284,6 +284,7 @@ export default function subagents(pi: ExtensionAPI): void {
   let ready: (() => void) | undefined;
   // The Subagents tab in /settings-hub; the hub is optional, sub-agents work without it.
   let hubOwner: RegisteredOwner | undefined;
+  let releaseRosterKeys: (() => void) | undefined;
   pi.on("session_start", async (_event, ctx) => {
     // Registered here, not at load: every extension has loaded by now, so an installed
     // pi-subagents (whose `subagent` would otherwise clash with ours) can be seen and left alone.
@@ -304,6 +305,19 @@ export default function subagents(pi: ExtensionAPI): void {
         return plainEditor;
       };
       ctx.ui.setEditorComponent(plainFactory);
+    } else if (ctx.mode === "tui" && typeof ctx.ui.onTerminalInput === "function" && !releaseRosterKeys) {
+      // Another extension owns the editor (pi-queue-steer-factory, say), so the boundary editor is not
+      // there. With the input empty, Down or Left still moves to the roster; anything else goes on to Pi.
+      try {
+        releaseRosterKeys = ctx.ui.onTerminalInput(data => {
+          const widget = host?.widget.instance;
+          if (!widget || host?.inspecting || host?.fleetOpen || !widget.editorFocused()) return undefined;
+          if (!matchesKey(data, "down") && !matchesKey(data, "left")) return undefined;
+          if (ctx.ui.getEditorText() !== "") return undefined;
+          widget.focusRoster();
+          return widget.focused ? { consume: true } : undefined;
+        });
+      } catch { releaseRosterKeys = undefined; }
     }
     // Take over runs that kept working through a /reload, show the ones a restart interrupted, and pick up detached runs of this project.
     const waiting = parked().get(owner);
@@ -665,7 +679,7 @@ export default function subagents(pi: ExtensionAPI): void {
     closing = previous.own.shutdown(true).finally(() => { closing = undefined; });
     return closing;
   }
-  pi.on("session_shutdown", event => { hubOwner?.dispose(); hubOwner = undefined; return shutdown(event?.reason ?? "quit"); });
+  pi.on("session_shutdown", event => { hubOwner?.dispose(); hubOwner = undefined; releaseRosterKeys?.(); releaseRosterKeys = undefined; return shutdown(event?.reason ?? "quit"); });
   // /tree changes the agent branch without session_shutdown. End live authority;
   // cumulative admission records remain counted across all branches.
   pi.on("session_before_tree", async () => { await shutdown("tree"); });
