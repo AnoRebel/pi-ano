@@ -34,7 +34,7 @@ test("nothing is registered at load; at session_start the tool, command and skil
   assert.deepEqual(h.hooks.get("resources_discover")!({}, {}), {});
   h.start();
   assert.deepEqual(h.tools.map(tool => tool.name), ["subagent"]);
-  assert.deepEqual(h.commands, ["council", "subagents"]);
+  assert.deepEqual(h.commands, ["btw", "side", "btw:new", "btw:ask", "btw:tangent", "btw:inject", "btw:summarize", "btw:clear", "council", "subagents"]);
   const { skillPaths, promptPaths } = h.hooks.get("resources_discover")!({}, {}) as { skillPaths: string[]; promptPaths: string[] };
   assert.equal(skillPaths.length, 1);
   assert(existsSync(path.join(skillPaths[0]!, "subagents", "SKILL.md")));

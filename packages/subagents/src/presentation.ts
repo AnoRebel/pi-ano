@@ -9,6 +9,7 @@ export function taskTitle(task: string): string {
 }
 export function stateLabel(run: RunRecord): string {
   if (run.question) return "Needs reply";
+  if (run.side && run.state === "completed") return "Answered";
   if (run.state === "completed" && run.notificationError) return "Finished · report saved · delivery warning";
   if (run.state === "failed" && run.resume?.eligible) return "Failed · resumable";
   if (run.state === "interrupted") return run.resume?.eligible ? "Interrupted · resumable" : "Interrupted";
@@ -32,15 +33,23 @@ export interface Draft { text: string; questionId?: string; scroll: number; expa
 /** Presentation only: exact UUIDs still route every action through the manager. */
 export class HumanState {
   private readonly ordinals = new Map<string, number>();
+  private readonly sides = new Map<string, number>();
   private readonly read = new Map<string, string>();
   readonly drafts = new Map<string, Draft>();
   selected?: string;
   open?: string;
+  /** The current side thread's run: listed in the roster even once it answered. */
+  keep?: string;
   remember(runs: RunRecord[]): void {
-    for (const run of runs) if (!this.ordinals.has(run.id)) this.ordinals.set(run.id, this.ordinals.size + 1);
+    for (const run of runs) {
+      const counter = run.side ? this.sides : this.ordinals;
+      if (!counter.has(run.id)) counter.set(run.id, counter.size + 1);
+    }
   }
   name(run: RunRecord): string {
     this.remember([run]);
+    // Side questions read as "btw", then "btw 2"…: the person's own threads, named by their question beside it.
+    if (run.side) { const nth = this.sides.get(run.id)!; return nth === 1 ? "btw" : `btw ${nth}`; }
     const role = safeText(run.agent, 32).replace(/-/g, " ");
     return `${role.charAt(0).toUpperCase()}${role.slice(1)} ${this.ordinals.get(run.id)}`;
   }
@@ -49,7 +58,7 @@ export class HumanState {
   unread(run: RunRecord): boolean { return this.read.get(run.id) !== this.revision(run); }
   visible(runs: RunRecord[]): RunRecord[] {
     this.remember(runs);
-    return runs.filter(run => isLive(run.state));
+    return runs.filter(run => isLive(run.state) || run.id === this.keep);
   }
   recent(runs: RunRecord[]): RunRecord[] {
     return runs.filter(run => !isLive(run.state) && !this.unread(run) && run.id !== this.selected && run.id !== this.open).slice(-6).reverse();

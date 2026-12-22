@@ -1,8 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { configPath, saveConfig, type SettingsOwner, type SettingsRow } from "@anorebel/pi-ano-shared";
 import { DEFAULT_CONFIG, loadSubagentsConfig } from "./config.ts";
-import type { Config } from "./types.ts";
+import { THINKING_LEVELS, type Config } from "./types.ts";
 
+/** /btw thinking: "" follows the main agent's level. */
+const THINKING = [{ label: "Same as the agent", value: "", description: "The main agent's current level" },
+  ...THINKING_LEVELS.map(level => ({ label: level, value: level }))];
 const KEYS = [
   { label: "Ctrl+B", value: "ctrl+b", description: "Ends a blocking wait; the runs keep going" },
   { label: "Alt+B", value: "alt+b", description: "Same, on Alt+B" },
@@ -47,12 +50,26 @@ export function createSubagentsOwner(): SettingsOwner {
         { id: "subagents:backgroundKey", label: "Stop-waiting key", group: "Subagents", scope: "Owner", kind: "choice", reload: true,
           value: KEYS.some(key => key.value === config.backgroundKey) ? config.backgroundKey : "ctrl+b", choices: KEYS,
           help: "While the main agent is blocked in a wait, this key returns the wait with the runs' status; no run is stopped." },
+        { id: "subagents:btw.model", label: "Side question (/btw) model", group: "Side questions", scope: "Owner", kind: "model", optional: true, value: config.btw.model ?? "",
+          help: "The model /btw, /btw:ask and /btw:tangent use, and /btw:summarize. Off: the main agent's model. A cheaper model keeps side questions cheap." },
+        { id: "subagents:btw.thinking", label: "Side question thinking", group: "Side questions", scope: "Owner", kind: "choice", value: config.btw.thinking ?? "", choices: THINKING,
+          help: "Thinking level for side questions; a model without it uses its nearest level." },
       ] satisfies SettingsRow[];
     },
     set(id, value) {
       const { broken } = read();
       if (broken) throw new Error(`subagents.json is invalid and is not overwritten; fix it first: ${broken}`);
       const key = id.slice("subagents:".length);
+      if (key === "btw.model" || key === "btw.thinking") {
+        const field = key.slice(4);
+        if (typeof value !== "string" || (field === "model" ? value !== "" && !/^[^/\s:]+\/[^\s:]+$/.test(value) : !THINKING.some(entry => entry.value === value))) throw new Error(`${id} cannot be set to that value`);
+        const raw = rawConfig();
+        const btw = { ...(raw.btw && typeof raw.btw === "object" && !Array.isArray(raw.btw) ? raw.btw as Record<string, unknown> : {}) };
+        if (value) btw[field] = value; else delete btw[field];
+        const { btw: _old, ...rest } = raw;
+        saveConfig("subagents", Object.keys(btw).length ? { ...rest, btw } : rest);
+        return "Saved to subagents.json · the next side question uses it";
+      }
       const valid = ((key === "failureOutput" || key === "mentions") && typeof value === "boolean")
         || (key === "backgroundKey" && KEYS.some(entry => entry.value === value));
       if (!valid) throw new Error(`${id} cannot be set to that value`);

@@ -208,7 +208,7 @@ export function syncWidget(ctx: ExtensionContext, runs: RunRecord[], blocked: bo
     if (slot.navigation && slot.navigation.isActive?.() !== false) slot.navigation.focusEditor(data);
     else slot.instance?.restoreOrigin(data);
   };
-  const live = runs.some(run => isLive(run.state));
+  const live = runs.some(run => isLive(run.state) || run.id === slot.state!.keep);
   if (!live && !blocked) {
     if (slot.instance) {
       if (slot.instance.focused) restore();

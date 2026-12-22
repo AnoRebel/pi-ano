@@ -26,6 +26,7 @@ import { frameLines, holdKey, plain, runCards, runnerCards, selfFrame, syncWidge
 import { failureText, lastAssistantText, unfinished } from "./failure.ts";
 import { prepare, takeRepairs } from "./repair.ts";
 import { registerMentions } from "./mentions.ts";
+import { registerBtw, type Btw } from "./btw.ts";
 import { canonicalDirectory } from "./workspace.ts";
 import { backgroundTaskSnapshot } from "./dashboard.ts";
 import { liveIds, Owner, parked, PROTOCOL, type Link, type Wake } from "./owner.ts";
@@ -298,6 +299,7 @@ export default function subagents(pi: ExtensionAPI): void {
     const owner = ctx.sessionManager.getSessionId();
     publishRuns(owner);
     offerMentions?.(ctx);
+    btw?.restore(ctx);
     if (ctx.mode === "tui" && typeof ctx.ui.getEditorComponent === "function" && !ctx.ui.getEditorComponent()) {
       plainFactory = (tui, theme, keys) => {
         plainEditor = new BoundaryEditor(tui, theme, keys);
@@ -362,6 +364,7 @@ export default function subagents(pi: ExtensionAPI): void {
     bindKeys(host.ctx);
     if (publish) publishDashboard();
     const runs = host.own.manager.list();
+    host.widget.state!.keep = btw?.current();
     try { syncWidget(host.ctx, runs, Boolean(health[HEALTH]), id => { void openThread(host!.ctx, id); }, host.widget); } catch { /* Terminal availability is not run evidence. */ }
     // A snapshot: each invalidate re-renders its row, which may delete and re-add its entry (a live Map iteration would revisit it forever).
     for (const invalidate of [...pulses.values()]) { try { invalidate(); } catch { /* A closed row stops pulsing on its next render. */ } }
@@ -478,6 +481,8 @@ export default function subagents(pi: ExtensionAPI): void {
       admissions: count => { if (host === state) pi.appendEntry(ADMISSIONS, { owner, count }); },
       deliver: wake => {
         if (host !== state) throw new Error("No live agent runtime");
+        // A side question is the person's: it tells them, never the agent.
+        if (wake.kind === "run" && wake.record.side) { btw?.settled(state.ctx, wake.record, wake.event); return; }
         if (headless(state.ctx) && wake.kind !== "mail" && !(wake.kind === "run" && wake.event === "question")) return; // Waited for in the tool call.
         deliver(state, wake);
       },
@@ -522,6 +527,7 @@ export default function subagents(pi: ExtensionAPI): void {
       stop: id => remote(id) ? state.bg.send(id, { action: "stop" }) : manager.stop(id),
       live: () => [...manager.live(), ...state.bg.runs().filter(run => isLive(run.state))],
       subscribe: listener => { inspectors.add(listener); return () => { inspectors.delete(listener); }; },
+      continue: (id, message) => btw ? btw.follow(state.ctx, id, message) : Promise.reject(new Error("Side questions are not available")),
       mail: id => {
         const thread = state.own.mail.thread(id);
         const board = manager.has(id) ? state.own.mail.boardOf(manager.status(id)) : {};
@@ -631,7 +637,8 @@ export default function subagents(pi: ExtensionAPI): void {
       };
     }
   }
-  async function openThread(ctx: ExtensionContext, id: string): Promise<void> {
+  /** `toEditor`: Esc goes back to the main input (a /btw answer), not to the roster. */
+  async function openThread(ctx: ExtensionContext, id: string, toEditor = false): Promise<void> {
     if (!host || host.inspecting || ctx.mode !== "tui") return;
     const state = host;
     state.inspecting = true;
@@ -643,7 +650,7 @@ export default function subagents(pi: ExtensionAPI): void {
       state.closeThread = undefined;
       if (host === state) {
         state.inspecting = false;
-        const returnFocus = state.widget.navigation?.isActive?.() !== false;
+        const returnFocus = !toEditor && state.widget.navigation?.isActive?.() !== false;
         if (returnFocus) state.widget.state!.selected = id;
         draw();
         if (returnFocus) {
@@ -691,9 +698,10 @@ export default function subagents(pi: ExtensionAPI): void {
     return {
       sessionId: () => state.owner,
       cwd: () => state.ctx.cwd,
-      runs: () => own.manager.list(),
+      // Side questions are the person's: no other extension hands them to an agent.
+      runs: () => own.manager.list().filter(run => !run.side),
       chains: () => [...own.chains.values()].map(chain => chain.snapshot()),
-      status: id => own.manager.status(resolveRun(own.manager.list(), id).id),
+      status: id => own.manager.status(resolveRun(own.manager.list().filter(run => !run.side), id).id),
       async spawn(task, quiet, cwd) {
         if (!state.ctx.isProjectTrusted()) throw new Error("Trust the agent project in Pi before delegating");
         const [id] = await own.start([task], cwd ?? state.ctx.cwd, undefined, { quiet });
@@ -867,6 +875,7 @@ export default function subagents(pi: ExtensionAPI): void {
     return resumed.runner ? "continuing with your message in a detached runner" : now.state === "completed" ? "continuing with your message" : "resumed with your message";
   }
   let offerMentions: ((ctx: ExtensionContext) => void) | undefined;
+  let btw: Btw | undefined;
 
   function install(): void {
   offerMentions = registerMentions(pi, () => {
@@ -877,6 +886,24 @@ export default function subagents(pi: ExtensionAPI): void {
       name: run => state.widget.state!.name(run),
       send: (run, message) => mention(state, run, message),
     };
+  });
+  btw = registerBtw(pi, {
+    async launch(ctx, task) {
+      if (!ctx.isProjectTrusted()) throw new Error("Trust the agent project in Pi first");
+      assertHealthy();
+      const state = await current(ctx);
+      const [id] = await state.own.start([task], ctx.cwd, undefined, { side: true });
+      draw();
+      return id!;
+    },
+    run: id => host?.own.manager.has(id) ? host.own.manager.status(id) : undefined,
+    async send(ctx, run, message) { const state = await current(ctx); return mention(state, run, message); },
+    stop: async id => { await host?.own.manager.stop(id); },
+    open: (ctx, id) => { if (ctx.mode === "tui") void openThread(ctx, id, true); },
+    viewing: id => Boolean(host?.inspecting && host.widget.state?.open === id),
+    config: () => { try { return loadSubagentsConfig(() => undefined).config.btw; } catch { return host?.own.config.btw ?? {}; } },
+    thinking: () => pi.getThinkingLevel(),
+    redraw: () => draw(),
   });
   const announce = registerRpc(pi, compatHost);
   ready = () => announce();
@@ -964,12 +991,14 @@ export default function subagents(pi: ExtensionAPI): void {
       const own = state.own;
       const manager = own.manager;
       const bg = state.bg;
+      // The person's side questions (/btw) are not the agent's to see or touch.
+      const agentRuns = () => manager.list().filter(run => !run.side);
       /** In-process IDs (and prefixes) first, then detached runs and chains of this project. */
       const local = (id: string): string | undefined => {
         if (own.chains.has(id)) return id;
-        try { return resolveRun(manager.list(), id).id; } catch { return undefined; }
+        try { return resolveRun(agentRuns(), id).id; } catch { return undefined; }
       };
-      const resolve = (id: string) => local(id) ?? (bg.has(id) ? id : resolveRun(manager.list(), id).id);
+      const resolve = (id: string) => local(id) ?? (bg.has(id) ? id : resolveRun(agentRuns(), id).id);
       const remote = (id: string) => !local(id) && bg.has(id);
       let result: unknown;
       let details: unknown;
@@ -1021,7 +1050,7 @@ export default function subagents(pi: ExtensionAPI): void {
             details = record; result = { ...presentRun(record), ...(Object.keys(board).length ? { board } : {}) };
             failedAmong([record]);
           } else {
-            const all = [...manager.list(), ...bg.runs()];
+            const all = [...agentRuns(), ...bg.runs()];
             const recent = all.filter(run => !isLive(run.state)).sort((a, b) => Date.parse(b.endedAt ?? b.startedAt) - Date.parse(a.endedAt ?? a.startedAt)).slice(0, 6);
             const chains = [...[...own.chains.values()].map(chain => chain.snapshot()), ...bg.chains()].filter(chain => chain.state === "running").slice(0, 8);
             const totals = usageTotals(all);
@@ -1268,7 +1297,8 @@ export default function subagents(pi: ExtensionAPI): void {
           return;
         }
         if (request.action === "cost") {
-          const data = costData(compatHost()!);
+          // The person's own side questions count here, though other extensions never see them.
+          const data = costData({ ...compatHost()!, runs: () => state.own.manager.list() });
           ctx.ui.notify([`Sub-agent cost: ${formatUsage({ ...data.childTotal })} across ${data.children.length} run(s)`,
             ...data.children.map(child => `  ${child.runId.slice(0, 8)} ${child.agent}: ${formatUsage({ ...child.usage })}`)].join("\n"), "info");
           return;

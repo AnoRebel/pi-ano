@@ -79,6 +79,8 @@ export interface Config {
   failureOutput: boolean;
   /** How to start the detached runner: the Pi command (defaults to the running Pi). */
   runner: { command?: string[] };
+  /** /btw side questions: their model and thinking level (unset: the main agent's). */
+  btw: { model?: string; thinking?: Thinking };
 }
 export type State = "starting" | "running" | "waiting_for_agent" | "cancelling"
   | "completed" | "failed" | "cancelled" | "interrupted" | "cleanup_unknown";
@@ -145,6 +147,8 @@ export interface RunRecord {
   runner?: string;
   /** Started with a copy of the agent's conversation: "fork" (native) or "projection" (text). */
   forked?: "fork" | "projection";
+  /** A /btw side question the person started: never wakes the main agent, never shown to it. */
+  side?: true;
 }
 export interface WorktreeInfo { path: string; branch: string; base: string; repo: string; merged?: "applied" | "discarded" }
 export interface SubAgentResult { report: string; usage?: Usage; toolErrors: number }

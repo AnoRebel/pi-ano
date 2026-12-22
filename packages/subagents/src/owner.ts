@@ -91,7 +91,8 @@ export class Owner {
       recordAdmissions: count => this.hooks?.admissions(count),
       notify: async (record, event, finished) => this.deliver({ kind: "run", record, event, finished }),
       replan: record => this.replan(record),
-      team: id => ({ send: (to, text) => this.mail.send(id, to, text), board: (key, text) => this.mail.board(id, key, text) }),
+      // A side question gets no mailbox: nothing it writes may reach the agent.
+      team: id => this.manager.status(id).side ? undefined : { send: (to, text) => this.mail.send(id, to, text), board: (key, text) => this.mail.board(id, key, text) },
       unsafeCleanup: options.unsafeCleanup, assertLaunchable: options.assertLaunchable,
     });
     this.mail = new Mailbox({
@@ -339,5 +340,5 @@ export class Owner {
 }
 
 export function liveIds(owner: Owner): string[] {
-  return [...owner.manager.live().map(run => run.id), ...[...owner.chains.values()].filter(chain => chain.record.state === "running").map(chain => chain.record.id)];
+  return [...owner.manager.live().filter(run => !run.side).map(run => run.id), ...[...owner.chains.values()].filter(chain => chain.record.state === "running").map(chain => chain.record.id)];
 }

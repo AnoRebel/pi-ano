@@ -378,6 +378,32 @@ first), or a run ID or 8+ character prefix. Anything else (`@src/file.ts …`) r
 usual. In the TUI, `@` at the start of the prompt also offers these names next to Pi's file
 completion. `"mentions": false` in `subagents.json` turns both off.
 
+## Side questions: `/btw`
+
+`/btw <question>` (or `/side`) asks on the side while the agent keeps working, even mid-turn. It
+runs as your own sub-agent with a copy of the conversation and the tools of an edit run (automode
+still decides approvals), and its answer streams in the conversation viewer, which opens at once.
+Esc returns to your input; the roster below the input keeps the thread (named `btw` and its
+question) until you clear it, so ↓/← or a click reopens it, and so does `/btw` with no text.
+
+The main agent never sees it: no wake-up, no result, no message, and its `subagent` tool does not
+list it. It adds no tool, skill or prompt text, so main-agent requests cost the same.
+
+- `/btw <text>` again continues the same thread (a steer while it answers, a follow-up once it has);
+  so does typing in its viewer. `/btw:new [question]` starts a fresh one.
+- `/btw:ask <question>` is read-only (inspect tools) with the conversation;
+  `/btw:tangent <question>` starts without the conversation. Switching kind starts a new thread.
+- `--save` (on `/btw`, `/btw:ask`, `/btw:tangent`) also shows the answer as a note in the chat. The
+  note is a session entry, not a message, so it stays out of the main agent's context.
+- `/btw:inject [instructions]` sends the thread's questions and answers to the agent as your message
+  (queued after its current turn if it is working); `/btw:summarize [instructions]` sends a short
+  summary instead, written with one extra model request. Both close the thread.
+- `/btw:clear` stops a live answer and forgets the thread.
+
+`"btw": { "model": "provider/id", "thinking": "low" }` in `subagents.json` (or the Subagents tab of
+`/settings-hub`) picks a cheaper model for side questions and summaries; unset, they use the main
+agent's. A side run takes none of the agent's concurrency slots or workspace claims.
+
 ## Malformed arguments
 
 Before validation, the tool repairs what weak models often get wrong: a list sent as one item or as
@@ -553,7 +579,8 @@ checked. `/subagents doctor` shows which servers would start.
   "prompts": true,
   "backgroundKey": "ctrl+b",
   "mentions": true,
-  "failureOutput": true
+  "failureOutput": true,
+  "btw": { "model": "openai/gpt-5-mini", "thinking": "low" }
 }
 ```
 
@@ -570,7 +597,8 @@ Pi for detached runs; by default the running Pi's own); `acp.<name>` (at most 16
 (`"ask"`, the default, or `"deny"`), and `agents.<name>.acp` runs that agent through one; `prompts: false` drops the prompt shortcuts;
 `backgroundKey` is the key that ends a blocking `wait` (`"off"` disables it); `failureOutput: false`
 keeps a failed run's last text out of what the main agent receives; `mentions: false` turns
-off `@name` routing and completion.
+off `@name` routing and completion; `btw` sets the [side question](#side-questions-btw) model and
+thinking level.
 Without that file, the same object under the legacy `minimalSubagents` key in Pi's `settings.json`
 is still read, and `/subagents doctor` asks you to move it. Reports, transcripts and metadata are
 kept under `~/.pi/agent/pi-ano/subagents/`; an old `~/.pi/agent/minimal-subagents/` directory is no

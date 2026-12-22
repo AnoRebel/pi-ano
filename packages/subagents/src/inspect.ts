@@ -67,6 +67,8 @@ export interface InspectActions {
   live(): RunRecord[];
   /** Messages this run sent or received, and its batch board, as display lines. */
   mail?(id: string): string[];
+  /** A settled side question (/btw) takes a follow-up question from the viewer: the thread continues. */
+  continue?(id: string, message: string): Promise<void>;
 }
 
 /** Keybinding lookup as Pi's keybindings manager offers it (absent or partial on older hosts). */
@@ -159,7 +161,8 @@ export class InspectView implements Component, Focusable {
     this.draft = state.draft(record);
     this.history = this.draft.pageEnd !== undefined;
     this.before = this.draft.pageEnd;
-    this.zone = isLive(record.state) ? "message" : "transcript";
+    // A settled side question (/btw) still takes a follow-up, so its input keeps focus.
+    this.zone = isLive(record.state) || (record.side && actions.continue) ? "message" : "transcript";
     const accent = (text: string) => theme.fg("accent", text), dim = (text: string) => theme.fg("dim", text);
     this.input = new Editor(tui, { borderColor: dim, selectList: { selectedPrefix: accent, selectedText: accent, description: dim, scrollInfo: dim, noMatch: dim } }, { paddingX: 0 });
     this.input.setText(this.draft.text);
@@ -249,7 +252,7 @@ export class InspectView implements Component, Focusable {
     const editor = this.fitEditor(inner, Math.max(1, Math.min(5, height - 5)));
     const footer = [this.theme.fg("dim", truncateToWidth(this.note, inner)),
       this.theme.fg("accent", truncateToWidth(this.buttons.map((label, i) => `${this.zone === "actions" && this.action === i ? CURSOR_MARKER + "›" : ""}[${label}]`).join(" "), inner)),
-      ...(this.details ? [] : [this.theme.fg("dim", truncateToWidth(record?.question ? "Reply to this question" : record && !isLive(record.state) ? "Settled · sending disabled · draft retained" : this.followUp ? "Follow-up (queued after its current work)" : "Message the sub-agent (steer)", inner)), ...editor])];
+      ...(this.details ? [] : [this.theme.fg("dim", truncateToWidth(record?.question ? "Reply to this question" : record && !isLive(record.state) ? record.side && this.actions.continue ? "Ask a follow-up (continues this side thread)" : "Settled · sending disabled · draft retained" : this.followUp ? "Follow-up (queued after its current work)" : "Message the sub-agent (steer)", inner)), ...editor])];
     const rich = Boolean(this.chat) && !this.details;
     // Pi's chat lines leave one column for the scrollbar.
     const bodyWidth = rich ? Math.max(1, inner - 1) : inner;
@@ -439,7 +442,10 @@ export class InspectView implements Component, Focusable {
       this.contentRevision++;
       if (!this.chat && this.draft.scroll > 0 && !older && hadMessages) this.draft.scroll += Math.max(0, this.body(this.lastWidth, this.safeStatus()).length - previousHeight);
       this.tui.requestRender();
-    } catch (error) { if (!this.closed) { this.note = plain(errorText(error)); this.tui.requestRender(); } }
+    } catch (error) {
+      // A run opened as it starts has no transcript yet; the next change reads it.
+      if (!this.closed && (error as { code?: string })?.code !== "ENOENT") { this.note = plain(errorText(error)); this.tui.requestRender(); }
+    }
     finally {
       this.reading = false;
       if (this.reread && !this.closed) { this.reread = false; void this.read(path, this.history); }
@@ -489,6 +495,16 @@ export class InspectView implements Component, Focusable {
     if (!message || this.closed) return;
     if (this.inflight) { this.note = "Sending previous message · draft kept"; this.tui.requestRender(); return; }
     const record = this.safeStatus();
+    if (record?.side && !isLive(record.state) && this.actions.continue) {
+      this.inflight = true;
+      try {
+        await this.actions.continue(this.id, message);
+        if (this.draft.text === value) { this.draft.text = ""; if (!this.closed) this.input.setText(""); }
+        this.note = "Asked · the answer streams in here";
+      } catch (error) { this.note = `${plain(errorText(error))} · draft kept`; }
+      finally { this.inflight = false; if (!this.closed) this.tui.requestRender(); }
+      return;
+    }
     if (!record || !isLive(record.state) || !["running", "waiting_for_agent"].includes(record.state)) {
       this.note = "Cannot send in this state · draft kept"; this.tui.requestRender(); return;
     }

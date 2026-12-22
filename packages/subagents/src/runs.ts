@@ -55,7 +55,8 @@ interface Run {
 }
 /** Run-guard state for one attempt. */
 interface Guard { turns: number; last?: string; repeats: number; warned: boolean; active: number; seen: number; timer?: ReturnType<typeof setInterval> }
-export interface LaunchMeta { depth?: number; parent?: string; group?: string; quiet?: boolean; nested?: boolean }
+/** `side`: a /btw side question the person started; it takes no concurrency slot or workspace claim of the agent's. */
+export interface LaunchMeta { depth?: number; parent?: string; group?: string; quiet?: boolean; nested?: boolean; side?: boolean }
 export interface ManagerOptions {
   owner: string;
   config: Config;
@@ -111,7 +112,7 @@ export class RunManager {
   has(id: string): boolean { return this.runs.has(id); }
   preview(id: string): string[] { return this.owned(id).preview.slice(); }
   /** Nested runs do not take the agent's own concurrency slots (their parent already holds one). */
-  get activeCount(): number { return this.liveRecords().filter(record => (record.depth ?? 1) <= 1).length; }
+  get activeCount(): number { return this.liveRecords().filter(record => (record.depth ?? 1) <= 1 && !record.side).length; }
 
   /** Serialize allocation and admission across concurrent model tool calls. */
   private async serialized<T>(work: () => Promise<T>): Promise<T> {
@@ -127,10 +128,12 @@ export class RunManager {
       signal?.throwIfAborted();
       this.assertLaunchable();
       if (plans.length < 1 || plans.length > 4) throw new Error("A batch needs 1–4 tasks");
-      if (!meta.nested && this.activeCount + plans.length > this.options.config.maxConcurrent) throw new Error("Concurrent sub-agent limit reached; wait for existing results");
+      if (!meta.nested && !meta.side && this.activeCount + plans.length > this.options.config.maxConcurrent) throw new Error("Concurrent sub-agent limit reached; wait for existing results");
       if (this.admitted + plans.length > this.options.config.maxRuns) throw new Error("Session launch budget exhausted");
-      const admitted = this.liveRecords().map(runClaim);
+      // A side question is the person's own conversation, like the agent's: it neither claims nor waits for a workspace.
+      const admitted = this.liveRecords().filter(record => !record.side).map(runClaim);
       for (const [index, plan] of plans.entries()) {
+        if (meta.side) break;
         const claim: WorkspaceClaim = { mode: plan.mode, cwd: plan.cwd, workspace: plan.workspace, label: `tasks[${index}]` };
         await this.assertWorkspaceFree(claim, admitted);
         admitted.push(claim);
@@ -153,6 +156,7 @@ export class RunManager {
             ...(meta.parent ? { parent: meta.parent } : {}), ...(meta.group ? { group: meta.group } : {}),
             ...(plan.worktree ? { worktree: { ...plan.worktree } } : {}),
             ...(plan.forked ? { forked: plan.forked } : {}), ...(this.options.runner ? { runner: this.options.runner } : {}),
+            ...(meta.side ? { side: true as const } : {}),
           };
           const run: Run = { batch, record, plan, preview: [], controller: new AbortController(), work: Promise.resolve(), writes: Promise.resolve(), notified: false, cleaned: false, pendingWrites: new Set(), quiet: meta.quiet };
           staged.push(run);
@@ -270,9 +274,9 @@ export class RunManager {
     await run.writes;
     this.assertResumable(run);
     this.assertLaunchable();
-    if (this.activeCount + 1 > this.options.config.maxConcurrent) throw new Error("Concurrent sub-agent limit reached; wait for existing results");
     const record = run.record;
-    await this.assertWorkspaceFree(runClaim(record), this.liveRecords().map(runClaim));
+    if (!record.side && this.activeCount + 1 > this.options.config.maxConcurrent) throw new Error("Concurrent sub-agent limit reached; wait for existing results");
+    if (!record.side) await this.assertWorkspaceFree(runClaim(record), this.liveRecords().filter(other => !other.side).map(runClaim));
     await this.validate(run.plan, signal);
     signal.throwIfAborted();
     this.assertLaunchable(); // Validation can yield to shutdown/stop.
