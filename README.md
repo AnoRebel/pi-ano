@@ -52,7 +52,7 @@ See [docs/installation.md](docs/installation.md); coming from other Pi extension
 | `@anorebel/pi-ano-search` | `search` tool: web, code, URL reader, cache, ranking |
 | `@anorebel/pi-ano-subagents` | `subagent` tool: parallel runs, chains and saved workflows, built-in agents (web research too), `/council` (plain or Fusion-style: blind scoring, repair, merge), missions, detached and scheduled runs, forked context, worktrees, messages between agents, run guard, external agents over ACP (Claude Code, OpenCode, Gemini CLI); live cards and `@name` mentions; `/btw` side questions the agent never sees; `/goal` goals you plan, confirm and track above the input; `/subagents` fleet; pi-subagents' extension API; inactive while pi-subagents is installed |
 | `@anorebel/pi-ano-panels` | todo/workers/lens panel adapters |
-| `@anorebel/pi-ano-misc` | `background` tool: shell jobs that outlive Pi and wake the agent when they end, `/jobs` dock (Shift+↓), footer segment, JOBS panel; queue status key, session defaults |
+| `@anorebel/pi-ano-misc` | `background` tool: shell jobs that outlive Pi and wake the agent when they end, `/jobs` dock (Shift+↓ from an empty input), footer segment, JOBS panel; queue status key, session defaults |
 | `@anorebel/pi-ano-clipboard` | clipboard image preview |
 | `@anorebel/pi-ano-diff-review` | git diff review overlay; optional delta/diff-so-fancy formatting or a lazygit/tig/hunk handoff |
 | `@anorebel/pi-ano-pringled` | feedback and helper commands (`/feedback`'s browser review is an optional ~195 MB add-on: `pi-ano feedback install`) |

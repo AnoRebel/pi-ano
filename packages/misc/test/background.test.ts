@@ -193,3 +193,18 @@ test("/bg starts a job the person owns; /jobs kill and /jobs logs act on it", as
   expect(sent.every(entry => entry.options.triggerTurn === false)).toBe(true);
   await fire("session_shutdown", { reason: "quit" }, undefined);
 });
+
+test("Shift+Down opens the dock only from an empty input; with text it is left to the selection", async () => {
+  process.env.PI_CODING_AGENT_DIR = path.join(temp, "agent-shortcut");
+  const shortcuts = new Map<string, any>();
+  const { pi } = fakePi();
+  pi.registerShortcut = (key: string, options: any) => shortcuts.set(key, options);
+  background(pi);
+  const handler = shortcuts.get("shift+down")!.handler;
+  const notes: string[] = [];
+  const at = (text: string): any => ({ hasUI: false, mode: "print", cwd: temp, ui: { notify: (message: string) => notes.push(message), getEditorText: () => text } });
+  await handler(at("some prompt"));
+  expect(notes).toEqual([]);
+  await handler(at(""));
+  expect(notes).toHaveLength(1);
+});

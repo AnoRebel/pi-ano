@@ -318,7 +318,16 @@ export default function background(pi: ExtensionAPI): void {
     },
   });
   if (config.shortcut !== "off" && typeof pi.registerShortcut === "function") {
-    pi.registerShortcut(config.shortcut, { description: "Open the background jobs dock", handler: context => openDock(context) });
+    // Shift+Down also extends a text selection (pi-ano-ui), so it opens the dock only from an empty
+    // input; with text it does nothing here. The ui patch sees the key before Pi's shortcut table.
+    const fromEmptyOnly = config.shortcut === "shift+down";
+    pi.registerShortcut(config.shortcut, {
+      description: fromEmptyOnly ? "Open the background jobs dock (empty input)" : "Open the background jobs dock",
+      handler: context => {
+        if (fromEmptyOnly && typeof context.ui.getEditorText === "function" && context.ui.getEditorText().length > 0) return;
+        return openDock(context);
+      },
+    });
   }
   pi.events.on(JOBS_OPEN_EVENT, () => { if (ctx) void openDock(ctx); });
   pi.events.on(JOBS_REFRESH_EVENT, () => { lastKey = ""; if (root) publish(); });

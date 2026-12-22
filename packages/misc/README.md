@@ -16,7 +16,7 @@ pi install npm:@anorebel/pi-ano-misc
 
 | Extension | Use |
 |---|---|
-| `background` | The `background` tool, wake-ups when jobs end, the `/jobs` dock (Shift+↓), a `bg` footer segment, a JOBS sidebar panel and rows on the hub's Jobs tab. Replaces `pi-background-tasks`' process side. |
+| `background` | The `background` tool, wake-ups when jobs end, the `/jobs` dock (Shift+↓ from an empty input), a `bg` footer segment, a JOBS sidebar panel and rows on the hub's Jobs tab. Replaces `pi-background-tasks`' process side. |
 | `queue-status` | Listens for `queue-steer:state` (`{ pending, paused, blocked }`) from a queue extension and publishes the `queue-steer` status key: the pending count, with `paused` or `control` when set. Clears on shutdown. |
 | `session-defaults` | Reads `session-defaults.json` when the extension loads and sets each variable that is not already set. The shell environment always wins; a malformed file is ignored. Ships no defaults. |
 
@@ -63,8 +63,8 @@ grows unchecked. Finished jobs older than the retention period are removed when 
 
 ### The dock
 
-`/jobs` or Shift+↓ (or a click on the `[bg …]` button in pi-ano-ui's status line) opens the dock at the
-bottom of the main column: every job of the project, running first, with the selected job's last
+`/jobs` or Shift+↓ from an empty input (or a click on the `[bg …]` button in pi-ano-ui's status line)
+opens the dock at the bottom of the main column: every job of the project, running first, with the selected job's last
 output lines. `/jobs <id>` opens one job; `/jobs logs <id>` prints its last 40 lines and `/jobs kill <id>`
 stops it, without opening the dock.
 
@@ -110,7 +110,7 @@ to `~/.pi/agent/pi-ano/jobs.json`:
 | `logCapMb` | `10` | 1–1024. |
 | `retentionDays` | `7` | 1–365. |
 | `footer` | `all` | `all` (running and unseen finished), `running`, `off`. Display only. |
-| `shortcut` | `shift+down` | `shift+down`, `ctrl+alt+b`, `off` (`/jobs` still works). Applies after `/reload`. |
+| `shortcut` | `shift+down` | `shift+down`, `ctrl+alt+b`, `off` (`/jobs` still works). Applies after `/reload`. Shift+↓ opens the dock only when the input is empty: with text in it, pi-ano-ui uses Shift+↓ to extend a text selection, so the dock does not open. Pick `ctrl+alt+b` to open the dock from anywhere. |
 
 A malformed file is never overwritten; the defaults apply until it is fixed.
 

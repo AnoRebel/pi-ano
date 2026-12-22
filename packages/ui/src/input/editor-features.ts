@@ -1,7 +1,9 @@
 /**
  * Attaches the optional composer features (frame, selection) to whichever editor is mounted, and
  * re-attaches when the editor is swapped. Call `sync` after image tokens so selection is the
- * outermost patch: select-all then Backspace clears the prompt before atomic token delete runs.
+ * outermost key patch: a selection's Backspace removes the range before atomic token delete runs.
+ * Selection goes on before the frame, so it paints the editor's own rows and the frame draws
+ * around them.
  */
 import { decorateComposer, type ComposerSource } from "./composer.js";
 import { ComposerSelectionController, type ComposerSelectionEditor, type ComposerSelectionOptions } from "./composer-selection.js";
@@ -37,12 +39,12 @@ export function createEditorFeatures(options: EditorFeatureOptions): EditorFeatu
       detach();
       if (!found) return;
       editor = found;
-      if (options.composer) undo.push(decorateComposer(found as never, options.composer));
       if (options.selection && selectable(found)) {
         const selection = new ComposerSelectionController();
         selection.attach(found, options.selection);
         undo.push(() => selection.dispose());
       }
+      if (options.composer) undo.push(decorateComposer(found as never, options.composer));
     },
     dispose: detach,
   };

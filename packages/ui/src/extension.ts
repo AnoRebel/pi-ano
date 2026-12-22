@@ -223,12 +223,13 @@ export default function ui(pi: ExtensionAPI): void {
       host?.refresh();
       tui?.requestRender();
     }, { hover: config.imageHover }) : undefined;
-    // Composer frame and selection: instance patches on whichever editor is mounted, off by default.
+    // Composer frame and selection: instance patches on whichever editor is mounted. Text selection
+    // (ranges) is on by default; the frame and the prompt keys (Ctrl+A/Ctrl+C) are off by default.
     editorFeatures?.dispose();
     const copy = typeof (agent as { copyToClipboard?: unknown }).copyToClipboard === "function"
       ? (text: string) => (agent as unknown as { copyToClipboard(text: string): Promise<void> }).copyToClipboard(text)
       : undefined;
-    editorFeatures = ctx.mode === "tui" && (config.composer !== "off" || config.composerSelection) ? createEditorFeatures({
+    editorFeatures = ctx.mode === "tui" && (config.composer !== "off" || config.composerSelection || config.textSelection) ? createEditorFeatures({
       composer: config.composer === "off" ? undefined : () => ({
         project: basename(ctx.cwd) || ctx.cwd,
         model: ctx.model?.id,
@@ -236,12 +237,14 @@ export default function ui(pi: ExtensionAPI): void {
         density: config.composer === "compact" ? "compact" : "comfortable",
         fg: typeof ctx.ui.theme?.fg === "function" ? (color, text) => ctx.ui.theme.fg(color as never, text) : undefined,
       }),
-      selection: config.composerSelection ? {
-        copy: copy ? async (text) => {
+      selection: config.composerSelection || config.textSelection ? {
+        prompt: config.composerSelection,
+        ranges: config.textSelection,
+        copy: copy ? async (text, what) => {
           await copy(text);
-          ctx.ui.notify("Prompt copied", "info");
+          ctx.ui.notify(what === "selection" ? "Selection copied" : "Prompt copied", "info");
         } : undefined,
-        onCopyError: () => ctx.ui.notify("Could not copy the prompt", "error"),
+        onCopyError: () => ctx.ui.notify("Could not copy", "error"),
         requestRender: () => tui?.requestRender(),
       } : undefined,
     }) : undefined;

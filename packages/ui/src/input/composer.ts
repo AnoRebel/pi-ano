@@ -30,6 +30,40 @@ const FAKE_CURSOR_START = "\x1b_pi:fc\x07";
 const FAKE_CURSOR_END = "\x1b_pi:/fc\x07";
 const CURSOR_MARKER = "\x1b_pi:c\x07";
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const ENDS_REVERSE = new Set([RESET, "\x1b[m", REVERSE_OFF, FAKE_CURSOR_END]);
+
+/**
+ * Invert the cells from column `from` up to `to` (exclusive) of one rendered line. Escapes pass
+ * through; any that would end reverse video inside the span (a reset, the fake caret's close) is
+ * followed by reverse-on again so the highlight stays whole.
+ */
+export function paintColumns(line: string, from: number, to: number): string {
+  if (to <= from) return line;
+  let out = "", col = 0, on = false;
+  for (let index = 0; index < line.length;) {
+    ESCAPE_SEQUENCE.lastIndex = index;
+    const escape = ESCAPE_SEQUENCE.exec(line);
+    if (escape) {
+      out += escape[0];
+      if (on && ENDS_REVERSE.has(escape[0])) out += REVERSE_ON;
+      index += escape[0].length;
+      continue;
+    }
+    let next = line.indexOf("\x1b", index + 1);
+    if (next === -1) next = line.length;
+    for (const { segment } of graphemes.segment(line.slice(index, next))) {
+      const width = visibleWidth(segment);
+      if (!on && col + Math.max(width, 1) > from && col < to) { out += REVERSE_ON; on = true; }
+      if (on && col >= to) { out += REVERSE_OFF; on = false; }
+      out += segment;
+      col += width;
+    }
+    index = next;
+  }
+  return on ? `${out}${REVERSE_OFF}` : out;
+}
+
 /** Invert prompt text only. Leading/trailing space and box chrome stay unselected. */
 export function paintSelectedContent(input: string): string {
   // The fake caret's closing marker would end the highlight at the caret; paint it as plain text.

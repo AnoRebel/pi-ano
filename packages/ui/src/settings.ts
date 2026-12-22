@@ -209,6 +209,15 @@ export function createUiOwner(read: () => UiConfig, write?: (next: UiConfig) => 
           help: "Ctrl+A selects the prompt (instead of line start), Ctrl+C copies a non-empty prompt (instead of clearing it), click [paste #N] to expand it. Off by default.",
         },
         {
+          id: "ui:textSelection",
+          label: "Text selection",
+          group: "Composer",
+          scope: "Owner",
+          kind: "toggle",
+          value: config.textSelection,
+          help: "Shift+arrows select text in the input (Ctrl+Shift by word, Shift+Home/End to the line edge); in fullscreen a mouse drag inside the input does too. Backspace or Delete removes the selection, typing or pasting replaces it, Ctrl+C copies it. On by default.",
+        },
+        {
           id: "ui:tokenRate",
           label: "Token rate",
           group: "Status",

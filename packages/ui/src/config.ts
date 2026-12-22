@@ -45,6 +45,8 @@ export interface UiConfig {
   sidebarStyle: SidebarStyle;
   /** Ctrl+A selects the prompt, Ctrl+C copies it, click toggles `[paste #N]`. */
   composerSelection: boolean;
+  /** Shift+arrow and mouse-drag ranges in the input: Backspace removes, typing replaces, Ctrl+C copies. */
+  textSelection: boolean;
   /** FILES sidebar panel: the working tree's git status, read off the render path. */
   filesPanel: boolean;
   /** Image shelf above the composer for the `[image-N]` under the caret: open, copy, picture. */
@@ -58,7 +60,7 @@ export interface UiConfig {
   todoReminderTurns: number;
 }
 
-export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity", "thinkingFold", "callouts", "turnLog", "filesModified", "composerSelection", "imageShelf", "imageHover", "filesPanel", "todoReminder", "compactFooter"] as const;
+export const FEATURE_KEYS = ["toolCards", "imageTokens", "tokenRate", "mcpActivity", "thinkingFold", "callouts", "turnLog", "filesModified", "composerSelection", "textSelection", "imageShelf", "imageHover", "filesPanel", "todoReminder", "compactFooter"] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 export const MIN_REMINDER_TURNS = 1;
@@ -70,7 +72,7 @@ export const MAX_SIDEBAR_WIDTH = 40;
 export const DEFAULT_UI_CONFIG: UiConfig = { version: 1, side: "right", width: 24, mode: "full", palette: "catppuccin-mocha", appearance: "auto", pane: "column",
   toolCards: true, imageTokens: true, tokenRate: true, mcpActivity: true,
   thinkingFold: true, callouts: true, turnLog: true, filesModified: true,
-  layout: "workbench", composer: "off", sidebarStyle: "slate", composerSelection: false, imageShelf: true, imageHover: false, filesPanel: true, compactFooter: true,
+  layout: "workbench", composer: "off", sidebarStyle: "slate", composerSelection: false, textSelection: true, imageShelf: true, imageHover: false, filesPanel: true, compactFooter: true,
   todoReminder: true, todoReminderTurns: 3,
 };
 

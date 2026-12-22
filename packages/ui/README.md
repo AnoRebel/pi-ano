@@ -38,7 +38,8 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Composer | Hover preview (`imageHover`, off) | Pointing at a token peeks it in the sidebar and shelf without moving the caret; typing puts the peek back on the caret. Needs pointer-move reports (Pi fullscreen). |
 | Composer | Framed composer (`composer`, off) | `comfortable` or `compact`: a box around whichever editor is mounted, a `›` prompt mark (comfortable), the project, model and thinking level on the bottom edge, Pi's working status kept on the top edge, at least four rows, wheel scrolling for long prompts, and the caret's `[image-N]` painted as one object. |
 | Composer | Prompt selection (`composerSelection`, off) | `Ctrl+A` selects the prompt, `Ctrl+C` copies a non-empty prompt, typing or Backspace replaces the selection, a click on `[paste #N]` expands or collapses that paste. |
-| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, panel style (slate or boxed), mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, image shelf, token rate, MCP activity, thinking fold, callouts, turn log, files modified, files panel (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only); Todos: stale todo reminder (on) and after how many turns (3), used by [pi-ano-panels](https://github.com/AnoRebel/pi-ano/tree/main/packages/panels#stale-todo-reminder). Changes apply immediately (tool cards: to new tool rows). |
+| Composer | Text selection (`textSelection`, on) | Select part of the prompt with Shift+arrows, or by dragging inside the input in fullscreen. Backspace or Delete removes exactly the selection, typing or pasting replaces it, `Ctrl+C` copies it. See [Selecting text in the input](#selecting-text-in-the-input). |
+| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, panel style (slate or boxed), mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, image shelf, token rate, MCP activity, thinking fold, callouts, turn log, files modified, files panel (on by default); text selection (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only); Todos: stale todo reminder (on) and after how many turns (3), used by [pi-ano-panels](https://github.com/AnoRebel/pi-ano/tree/main/packages/panels#stale-todo-reminder). Changes apply immediately (tool cards: to new tool rows). |
 
 Layout modes: `full` is the default; `focused` drops the sidebar and keeps only the status line;
 `wide` widens the sidebar to 40% (beyond 40 columns on wide terminals); `auto` picks `focused` below 100 columns, `wide` from 240 columns,
@@ -63,13 +64,42 @@ subagents package's `BoundaryEditor`, or another extension's) on that instance o
 it when turned off or when the editor is swapped. Text, history, keys, paste markers and submit
 stay the editor's, so prompt-stash and pringled (`getEditorText`/`setEditorText`), the clipboard
 preview and the subagents Down-to-roster navigation keep working. Selection is attached after image
-tokens, so select-all then Backspace clears the whole prompt before atomic token delete runs.
+tokens, so a selection's Backspace removes the range before atomic token delete runs.
 
 The framed composer and prompt selection are off by default: the frame overrides the host's
 `editorPaddingX` while on (restored when off), and selection takes `Ctrl+A` (line start) and
 `Ctrl+C` on a non-empty prompt (Pi clears it) from their usual meanings. With selection on, an
 empty prompt still passes `Ctrl+C` to Pi. Both need the editor's border hooks and mouse handler,
 present in Pi 1.7 (Pi-Bolt 1.4) and Pi 1.8; an editor without them is left alone.
+
+### Selecting text in the input
+
+Text selection (`textSelection`) is on by default and works like a normal text field:
+
+- **Keyboard**: Shift+← and Shift+→ select by character, Ctrl+Shift (or Alt+Shift) with ← or → by word,
+  Shift+Home and Shift+End to the start or end of the line, Shift+↑ and Shift+↓ by line (on the first or
+  last row they reach the start or end of the text). The selection is drawn in reverse video.
+- **Mouse** (fullscreen only): drag across text inside the input. Pi highlights and copies it as usual; a
+  Backspace, Delete or a typed character then acts on that text. A drag that reaches outside the input,
+  into the transcript, stays a screen selection and the next key does what it normally does.
+- **With a selection**: Backspace or Delete removes exactly the selected text, typing, Shift+Enter or a
+  paste replaces it, `Ctrl+C` copies it (Pi's clear does not run). ← or → drops the selection and moves to
+  its start or end; Esc drops it where it is; any other key drops it and then does what it does. Pi's undo
+  (`Ctrl+-`) brings deleted text back.
+
+The selection is tied to the text it was made on. If the text changes underneath it (another extension
+sets the prompt, history browsing, a submit), the selection is dropped and nothing is deleted from the
+old positions; the same holds for a mouse selection whose rows no longer match the input on screen.
+Opening autocomplete or moving focus away drops it too.
+
+Shift+↓ is also pi-ano-misc's background-jobs key: with text in the input it extends the selection, and
+from an empty input it opens the jobs dock. `/jobs`, a click on `[bg …]` and the `ctrl+alt+b` option
+are unchanged.
+
+Prompt selection (`composerSelection`, off by default) is separate: it adds `Ctrl+A` to select the whole
+prompt, `Ctrl+C` copying a non-empty prompt instead of clearing it, and a click on `[paste #N]` to expand
+it. Text selection alone leaves `Ctrl+A` as line start and `Ctrl+C` as Pi's clear, except while text is
+selected.
 
 ## Using the sidebar
 
@@ -199,7 +229,7 @@ not files changed by `bash`.
 ```json
 {
   "version": 1, "side": "right", "width": 24, "mode": "full", "palette": "catppuccin-mocha", "appearance": "auto", "pane": "column",
-  "layout": "workbench", "sidebarStyle": "slate", "composer": "off", "composerSelection": false,
+  "layout": "workbench", "sidebarStyle": "slate", "composer": "off", "composerSelection": false, "textSelection": true,
   "toolCards": true, "imageTokens": true, "imageShelf": true, "imageHover": false, "compactFooter": true, "tokenRate": true, "mcpActivity": true,
   "thinkingFold": true, "callouts": true, "turnLog": true, "filesModified": true, "filesPanel": true,
   "todoReminder": true, "todoReminderTurns": 3
