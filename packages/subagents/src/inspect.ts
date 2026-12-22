@@ -191,7 +191,10 @@ export class InspectView implements Component, Focusable {
     const record = this.safeStatus();
     return record?.state === "failed" && record.resume?.eligible
       ? ["Back", "Details", "Tools", "Older", "Latest", "Stop", "Resume"]
-      : ["Back", "Details", "Tools", "Older", "Latest", "Stop", ...(this.actions.followUp ? [this.followUp ? "Send: follow-up" : "Send: steer"] : [])];
+      : record && !isLive(record.state)
+        // Settled: nothing to stop, and anything sent continues the thread.
+        ? ["Back", "Details", "Tools", "Older", "Latest"]
+        : ["Back", "Details", "Tools", "Older", "Latest", "Stop", ...(this.actions.followUp ? [this.followUp ? "Send: follow-up" : "Send: steer"] : [])];
   }
   invalidate(): void { this.input.invalidate(); this.markdownCache.clear(); this.bodyCache = undefined; this.chat?.invalidate(); }
   private matches(data: string, id: string, fallback: Parameters<typeof matchesKey>[1]): boolean {

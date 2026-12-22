@@ -9,7 +9,7 @@ bun run pi-ano doctor
 
 Last run (0.13.0): build clean, packaging clean, **1105 tests pass, 1 skipped / 144 files**, every
 render inside its budget (`docs/performance.md`). Doctor: workspace, host floor (Pi 1.7.0),
-settings and configs pass on Pi 1.10.0. Hosts in current use: Pi 1.10.0 and Pi-Bolt 1.4.9
+settings and configs pass on Pi 1.10.0. Hosts in current use: Pi 1.10.0 and Pi-Bolt 1.6.0 (Pi 1.10)
 (Pi 1.10.0); the sections below record what was checked on the hosts of their time.
 
 ## Pi-Bolt 1.4.0 (Pi 1.7.0)
@@ -168,3 +168,17 @@ Automode no longer imports `pi-subagents` at all: it uses the versioned `globalT
 
 - Physical-terminal visuals (mouse, images, themes) need a human check.
 - The side column on every terminal: if it misbehaves, `/ui pane widget` uses the widget fallback.
+
+## `/btw`, roster keys, Pi-Bolt sidebar and compact footer (Pi 1.10 and Pi-Bolt 1.6.0)
+
+Checked live on `pi` 1.10.0 and `pi-bolt` 1.6.0 (Pi 1.10) with a temp `PI_CODING_AGENT_DIR` and a fake
+OpenAI-compatible model:
+- `/btw` while the main agent sat in a 14 s bash call: the viewer opened at once and the side answer
+  streamed in; the model server saw no main-agent request when the side run answered. `/btw:ask`,
+  `/btw:tangent`, continuing a settled thread from the viewer, `/btw:inject`, `/btw:summarize` and
+  `--save` behaved as documented. A settled side thread's bar drops Stop and the steer toggle.
+- With pi-queue-steer-factory owning the editor, Down and Left in an empty input reach the sub-agent
+  roster, and again after going back to `main`.
+- Fullscreen sidebar on Pi-Bolt stops above the input; the input, its hint row and the footer span the
+  full width (Pi-Bolt had drawn the hidden overlay copy as a second full-height column).
+- Compact footer: one row at 160 columns, Pi's two lines at 70 columns, in both hosts.
