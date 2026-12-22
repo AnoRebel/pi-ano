@@ -182,3 +182,21 @@ OpenAI-compatible model:
 - Fullscreen sidebar on Pi-Bolt stops above the input; the input, its hint row and the footer span the
   full width (Pi-Bolt had drawn the hidden overlay copy as a second full-height column).
 - Compact footer: one row at 160 columns, Pi's two lines at 70 columns, in both hosts.
+
+## Fusion councils and attested runs (Pi 1.10 and Pi-Bolt 1.6.0)
+
+Checked live on `pi` 1.10.0 and `pi-bolt` 1.6.0 with a temp `PI_CODING_AGENT_DIR` and a fake
+OpenAI-compatible server answering per model (three members, an evaluator/merger model):
+- `council` with `purpose` and `repair: true`, headless (`-p`) and in the TUI: the evaluator's prompt held
+  answers A–C and none of the members' names; the flagged answer was retried once by its member; the
+  merger's prompt had the scores and the revised answer. The result card and the fleet showed the stage
+  moving (`candidates 2/3`, `evaluated · repairing B`, `repaired B · merged`).
+- A failing merger (HTTP 500, Pi-Bolt): the chain failed with `merge failed` and kept the three answers and
+  the evaluation as `reportPaths`. `detach: true` councils completed in the runner on both hosts.
+- `/council --investigate --repair <question>` showed the staged estimate in its dialog; `/council --fast`
+  explained the options.
+- `attest: true` (both hosts, headless and TUI): `attestation.json` beside `run.json` with tool counts,
+  files read, usage and both hashes; the card showed `attested ✓ sha256:…`; `status` with `verify: true`
+  reported every hash matching, and before the run had ended said there was no attestation yet.
+- Not checked live: a research council with pi-ano-search installed (the researcher agent's search is
+  covered by its own checks), and the viewer's Details line.

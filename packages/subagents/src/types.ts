@@ -42,6 +42,8 @@ export interface Task {
   step?: number;
   /** "fork": the child starts with a copy of the agent's conversation (capped). */
   context?: "fresh" | "fork";
+  /** When the run ends, write an attestation (task, model, times, tools, files, usage, report and transcript hashes). */
+  attest?: boolean;
 }
 /** An external agent spoken to over ACP (JSON-RPC on its stdio). */
 export interface AcpAgent {
@@ -66,7 +68,7 @@ export interface Config {
   acp: Record<string, AcpAgent>;
   lsp: LspConfig;
   /** /council members (provider/model or agent names) and the model that writes the synthesis. */
-  council: { members: string[]; synthesizer?: string };
+  council: { members: string[]; synthesizer?: string; evaluator?: string; merger?: string };
   /** Characters of the agent's conversation a forked child may start with. */
   forkMaxChars: number;
   /** Offer the prompt shortcuts (/parallel-review, /review-loop, ...). */
@@ -149,6 +151,8 @@ export interface RunRecord {
   forked?: "fork" | "projection";
   /** A /btw side question the person started: never wakes the main agent, never shown to it. */
   side?: true;
+  /** `attest: true`: the attestation written next to run.json and its SHA-256, or why it could not be written. */
+  attestation?: { path?: string; sha256?: string; error?: string };
 }
 export interface WorktreeInfo { path: string; branch: string; base: string; repo: string; merged?: "applied" | "discarded" }
 export interface SubAgentResult { report: string; usage?: Usage; toolErrors: number }

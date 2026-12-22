@@ -8,6 +8,7 @@ import { NAME, type SkippedTemplate } from "./templates.ts";
 import { errorText, type RunRecord, type Task, type Usage } from "./types.ts";
 import { keys, object, text } from "./validation.ts";
 import { measuredUsage } from "./usage.ts";
+import { anonymised, fusionView, letters, mergeBrief, parseEvaluation, repairTarget, repairTask, scrub, stageText, type FusionState, type FusionStep, type FusionView } from "./council.ts";
 import { MAX_SCRIPT_BYTES, runScript, SCRIPT_EXTENSIONS, scriptDescription, typescriptLoads, type ScriptApi } from "./scripts.ts";
 
 /** Workflows that ship with the package; a user or project workflow of the same name wins. */
@@ -122,12 +123,20 @@ export interface ChainRecord {
   runner?: string;
   /** A workflow script's return value. */
   output?: string;
+  /** A Fusion council's progress, e.g. "candidates 3/3 · evaluated · merging". */
+  stage?: string;
+  /** A Fusion council: who wrote which answer, the blind scores, the repair. */
+  fusion?: FusionView;
 }
 export type Verdict = "pass" | "fail" | "unclear";
 /** An agent that reviews the gated step and ends with `VERDICT: PASS` or `VERDICT: FAIL`; a fail reruns the step with its review, up to `loops` times. */
 export interface Gate { template: string; loops: number }
-/** One step: its tasks run in parallel. A plan step's report becomes the next steps; a gated step is reviewed after it. */
-export interface Step { tasks: Task[]; kind?: "plan" | "gate"; gated?: boolean; filled?: boolean }
+/**
+ * One step: its tasks run in parallel. A plan step's report becomes the next steps; a gated step is reviewed after it.
+ * Fusion councils: candidates (anonymised answers), a blind evaluation, at most one repair, then the merge.
+ */
+export interface Step { tasks: Task[]; kind?: "plan" | "gate" | "candidates" | "evaluate" | "repair" | "merge"; gated?: boolean; filled?: boolean; fusion?: FusionStep }
+const FUSION_KINDS = new Set<Step["kind"]>(["candidates", "evaluate", "repair", "merge"]);
 /** Everything needed to continue a chain in another process or after Pi restarts. */
 export interface ChainState {
   version: 1;
@@ -147,6 +156,8 @@ export interface ChainState {
   quiet?: boolean;
   /** A workflow script runs instead of the plan; resume runs it again from the start. */
   script?: ScriptOptions;
+  /** A Fusion council's answers, evaluation and repair so far. */
+  fusion?: FusionState;
 }
 export interface ScriptOptions { file: string; timeoutMs: number }
 export interface ChainDeps {
@@ -250,7 +261,7 @@ export class Chain {
     this.pausing = false;
     // A plan or review that failed is asked again; a rejected review gets one more retry.
     const current = this.state.plan[this.state.done ?? 0];
-    if (current?.kind) {
+    if (current?.kind === "plan" || current?.kind === "gate") {
       delete this.state.stepRuns[this.state.done ?? 0];
       if (current.kind === "gate" && this.state.gate && this.state.gate.used >= this.state.gate.loops) this.state.gate.loops++;
     }
@@ -273,19 +284,26 @@ export class Chain {
           step.tasks = step.tasks.map(task => ({ ...task, task: fill(task.task, this.state.input, this.state.previous) }));
           step.filled = true;
         }
+        const fused = FUSION_KINDS.has(step.kind);
+        if (fused) this.tick(step, 0, step.tasks.length);
         const results = resuming && this.state.stepRuns[index] ? await this.recover(index, step) : await this.launch(index, step);
         resuming = false;
         this.add(results);
+        const done = results.filter(result => result.state === "completed" && result.reportPath);
         const failed = results.find(result => result.state !== "completed");
-        if (failed) throw new Error(`Step ${index + 1}: ${failed.agent} ${failed.state}${failed.error ? `: ${failed.error}` : ""} (run ${failed.id})`);
-        this.record.reportPaths = results.map(result => result.reportPath!).filter(Boolean);
-        const reports = await Promise.all(results.map(async result => {
+        if (failed && !(fused && tolerated(step, done.length))) {
+          if (fused) this.keep(step, done);
+          throw new Error(`Step ${index + 1}: ${failed.agent} ${failed.state}${failed.error ? `: ${failed.error}` : ""} (run ${failed.id})${fused ? this.kept() : ""}`);
+        }
+        this.record.reportPaths = done.map(result => result.reportPath!);
+        const reports = await Promise.all(done.map(async result => {
           const report = await this.deps.read(result.reportPath!).catch(error => `[report unreadable: ${errorText(error)}]`);
           return { agent: result.agent, path: result.reportPath!, report };
         }));
         const handoff = reports.map(({ agent, path: file, report }) =>
           `### ${agent}\n\n${(report.length > HANDOFF_CHARS ? `${report.slice(0, HANDOFF_CHARS)}\n[clipped; full report: ${file}]` : report).trim()}`).join("\n\n");
-        this.expand(index, step, reports[0]?.report ?? "", handoff);
+        if (fused) this.fuse(index, step, results, new Map(done.map((result, position) => [result.id, reports[position]!.report])), handoff);
+        else this.expand(index, step, reports[0]?.report ?? "", handoff);
         this.state.done = index + 1;
         this.record.steps = plan.length;
         this.save();
@@ -380,7 +398,8 @@ export class Chain {
     this.begin();
     this.deps.changed();
     this.save();
-    const results = await Promise.all(this.live.map(id => this.deps.settled(id)));
+    let settled = 0;
+    const results = await Promise.all(this.live.map(id => this.deps.settled(id).then(result => { this.tick(step, ++settled, this.live.length); return result; })));
     for (const result of results) this.state.metadata[result.id] = result.metadataPath;
     this.live = [];
     return results;
@@ -388,26 +407,32 @@ export class Chain {
   /** An interrupted step: keep completed runs, continue resumable ones, launch the rest again. */
   private async recover(index: number, step: Step): Promise<RunRecord[]> {
     const ids = this.state.stepRuns[index]!;
+    let settled = 0;
     const results = await Promise.all(step.tasks.map(async (task, position) => {
-      const id = ids[position];
-      const known = id ? this.deps.status?.(id) : undefined;
-      if (known?.state === "completed" && known.reportPath) return known;
-      if (known?.resume?.eligible && this.deps.resume) {
-        this.live.push(known.id);
-        await this.deps.resume(known.id);
-        return this.deps.settled(known.id);
-      }
-      const [fresh] = await this.deps.launch([task], this.record.id, this.controller.signal);
-      ids[position] = fresh!;
-      this.record.runs.push(fresh!);
-      this.live.push(fresh!);
-      this.save();
-      return this.deps.settled(fresh!);
+      const result = await this.recoverOne(task, position, ids);
+      this.tick(step, ++settled, step.tasks.length);
+      return result;
     }));
     this.begin();
     for (const result of results) this.state.metadata[result.id] = result.metadataPath;
     this.live = [];
     return results;
+  }
+  private async recoverOne(task: Task, position: number, ids: string[]): Promise<RunRecord> {
+    const id = ids[position];
+    const known = id ? this.deps.status?.(id) : undefined;
+    if (known?.state === "completed" && known.reportPath) return known;
+    if (known?.resume?.eligible && this.deps.resume) {
+      this.live.push(known.id);
+      await this.deps.resume(known.id);
+      return this.deps.settled(known.id);
+    }
+    const [fresh] = await this.deps.launch([task], this.record.id, this.controller.signal);
+    ids[position] = fresh!;
+    this.record.runs.push(fresh!);
+    this.live.push(fresh!);
+    this.save();
+    return this.deps.settled(fresh!);
   }
   /** After a step: a plan becomes steps, a gated step gets its review, a failed review reruns the step with it. */
   private expand(index: number, step: Step, first: string, handoff: string): void {
@@ -435,6 +460,63 @@ export class Chain {
     }
     this.state.previous = handoff;
   }
+  /** A Fusion step's stage line, as its runs settle. */
+  private tick(step: Step, settled: number, total: number, failed = false): void {
+    if (!FUSION_KINDS.has(step.kind)) return;
+    this.record.stage = stageText(this.state.fusion, step.kind, settled, total, failed);
+    try { this.deps.changed(); } catch { /* The stage line is display only. */ }
+  }
+  /** A failed Fusion step: the answers (and evaluation) so far stay the chain's reports. */
+  private keep(step: Step, done: RunRecord[]): void {
+    const fusion = this.state.fusion;
+    const paths = fusion ? [...fusion.answers.map(answer => answer.path), ...(fusion.evaluationPath ? [fusion.evaluationPath] : [])] : done.map(result => result.reportPath!);
+    if (paths.length) this.record.reportPaths = paths;
+    this.tick(step, done.length, step.tasks.length, true);
+  }
+  private kept(): string {
+    const count = this.record.reportPaths?.length ?? 0;
+    return count ? `. Kept ${count} report${count === 1 ? "" : "s"} so far (reportPaths)` : "";
+  }
+  /** After a Fusion step: anonymise the answers, read the scores (adding the one repair it asks for), or take the repaired answer. */
+  private fuse(index: number, step: Step, results: RunRecord[], texts: Map<string, string>, handoff: string): void {
+    const plan = this.state.plan;
+    if (step.kind === "candidates") {
+      const done = results.filter(result => texts.has(result.id));
+      const order = letters(done.length);
+      this.state.fusion = { ...step.fusion!, candidates: results.length, dropped: results.filter(result => !texts.has(result.id)).map(result => result.agent),
+        answers: done.map((result, position) => ({ label: order[position]!, agent: result.agent, index: results.indexOf(result), path: result.reportPath!, report: texts.get(result.id)! })) };
+    }
+    const fusion = this.state.fusion;
+    if (!fusion) { this.state.previous = handoff; return; }
+    if (step.kind === "candidates") this.state.previous = anonymised(fusion.answers, fusion.hide);
+    else if (step.kind === "evaluate") {
+      const result = results[0], text = result ? texts.get(result.id) : undefined;
+      if (text !== undefined) {
+        fusion.evaluationText = text; fusion.evaluationPath = result!.reportPath!;
+        const evaluation = parseEvaluation(text, fusion.answers.map(answer => answer.label));
+        if (evaluation) fusion.evaluation = evaluation;
+      }
+      if (!fusion.evaluation) fusion.unscored = true;
+      // Bounded: one repair at most, decided here, once.
+      const target = fusion.repair && !fusion.repairing ? repairTarget(fusion.evaluation) : undefined;
+      const answer = fusion.answers.find(item => item.label === target);
+      const candidate = answer ? plan.find(item => item.kind === "candidates")?.tasks[answer.index] : undefined;
+      if (target && answer && candidate) {
+        fusion.repairing = target;
+        const critique = fusion.evaluation!.critiques[target] ?? scrub(fusion.evaluationText ?? "", fusion.hide).slice(0, 4000);
+        plan.splice(index + 1, 0, { tasks: [repairTask(candidate, answer, critique)], kind: "repair", filled: true });
+      }
+      this.state.previous = mergeBrief(fusion);
+    } else if (step.kind === "repair") {
+      const result = results[0], text = result ? texts.get(result.id) : undefined;
+      const answer = fusion.answers.find(item => item.label === fusion.repairing);
+      if (text !== undefined && answer) { answer.report = text; answer.path = result!.reportPath!; answer.repaired = true; fusion.repaired = answer.label; }
+      else fusion.repairFailed = true;
+      this.state.previous = mergeBrief(fusion);
+    } else this.state.previous = handoff;
+    this.record.fusion = fusionView(fusion);
+    this.record.stage = stageText(fusion, step.kind, step.kind === "merge" ? 1 : results.length, results.length);
+  }
   private add(results: RunRecord[]): void {
     for (const result of results) {
       const usage = measuredUsage(result.usage);
@@ -443,5 +525,9 @@ export class Chain {
       for (const key of ["input", "output", "cacheRead", "cacheWrite", "cost"] as const) total[key] += usage[key];
     }
   }
+}
+/** A Fusion step that may lose runs: candidates need two answers, a failed evaluation or repair is noted and the merge goes on. */
+function tolerated(step: Step, done: number): boolean {
+  return step.kind === "candidates" ? done >= 2 : step.kind === "evaluate" || step.kind === "repair";
 }
 function isSteps(value: Task[] | Step[]): value is Step[] { return value.length > 0 && Array.isArray((value[0] as Step).tasks); }

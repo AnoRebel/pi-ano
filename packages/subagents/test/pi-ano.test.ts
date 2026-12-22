@@ -108,10 +108,11 @@ test("token footprint stays under its ceiling", () => {
   const skill = readFileSync(new URL("../skills/subagents/SKILL.md", import.meta.url), "utf8");
   const listing = tokens(/^name: .*$/m.exec(skill)![0] + /^description: .*$/m.exec(skill)![0]);
   console.log(`subagent tool ≈ ${tool} tokens, skill listing ≈ ${listing} tokens, skill body ≈ ${tokens(skill)} tokens (read on demand)`);
-  // Measured: tool ≈ 709 (616 before council, mission, schedule, detach and context:"fork"; 951 before chains,
-  // workflows, wait, merge and worktrees: the flat schema is cheaper than a union of closed branches), listing ≈ 74.
+  // Measured: tool ≈ 791 (711 before council purpose/repair, attest and status verify; 616 before council, mission,
+  // schedule, detach and context:"fork"; 951 before chains, workflows, wait, merge and worktrees: the flat schema is
+  // cheaper than a union of closed branches), listing ≈ 72.
   // Guidance for the new actions lives in the skill body, read on demand. A little headroom, no more.
-  assert(tool <= 730, `tool definition ≈ ${tool} tokens`);
+  assert(tool <= 810, `tool definition ≈ ${tool} tokens`);
   assert(listing <= 80, `skill listing ≈ ${listing} tokens`);
 });
 

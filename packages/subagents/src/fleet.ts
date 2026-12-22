@@ -133,7 +133,7 @@ export class FleetView implements Component, Focusable {
       const selected = start + index === this.selected;
       const indent = "  ".repeat(row.depth);
       const text = row.chain
-        ? `${indent}⛓ ${plain(row.chain.name)} · step ${row.chain.step}/${row.chain.steps} · ${row.chain.state}${row.chain.usage ? ` · ${formatUsage(row.chain.usage)}` : ""}`
+        ? `${indent}⛓ ${plain(row.chain.name)} · ${row.chain.stage ? plain(row.chain.stage, 80) : `step ${row.chain.step}/${row.chain.steps}`} · ${row.chain.state}${row.chain.usage ? ` · ${formatUsage(row.chain.usage)}` : ""}`
         : `${indent}${this.state.name(row.run!)} · ${taskTitle(row.run!.task)} · ${stateLabel(row.run!)} · ${formatElapsed(row.run!.elapsedMs)}`
           + `${row.run!.currentTool ? ` · ${plain(row.run!.currentTool, 32)}` : ""}${row.run!.usage ? ` · ${formatUsage(row.run!.usage, row.run!.usagePartial)}` : ""}`
           + `${row.run!.worktree && !row.run!.worktree.merged ? ` · ⎇ ${row.run!.worktree.branch}` : ""}`

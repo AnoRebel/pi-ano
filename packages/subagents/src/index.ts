@@ -41,7 +41,8 @@ import { formatUsage, measuredUsage, usageTotals } from "./usage.ts";
 import { Background } from "./background.ts";
 import { listRunners, prune, RUNNER_ENTRY, terminate, STALE_MS, type Job } from "./detached.ts";
 import { forkSeed } from "./fork.ts";
-import { councilMembers, councilSteps, describeEstimate, estimate } from "./council.ts";
+import { councilMembers, councilSteps, describeEstimate, estimate, parseCouncilArgs, type Fusion } from "./council.ts";
+import { verifiedText, verifyAttestation, type Verified } from "./attest.ts";
 import { listMissions, MISSION_GATE, newMission, planStep, removeMission, saveMission, viewMission, type Mission } from "./missions.ts";
 import { createSchedule, fire, listSchedules, nextFire, removeSchedule, saveSchedule, schedulerRunning, type Schedule } from "./schedules.ts";
 import { workspaceRoot } from "./workspace.ts";
@@ -749,17 +750,21 @@ export default function subagents(pi: ExtensionAPI): void {
   }
 
   /** Members, the price estimate (confirmed by the person when there is a UI) and the chain's steps. */
-  async function council(state: Host, ctx: ExtensionContext, question: string): Promise<{ steps: Step[]; note: string }> {
+  async function council(state: Host, ctx: ExtensionContext, question: string, options: Pick<Fusion, "repair"> & { purpose?: Fusion["purpose"] } = {}): Promise<{ steps: Step[]; note: string }> {
     const config = state.own.config, link = state.own.link;
     const members = councilMembers(config.council.members, link.scoped);
     const synthesizer = config.council.synthesizer ?? link.agentModel;
+    const fusion: Fusion | undefined = options.purpose ? { purpose: options.purpose, ...(options.repair ? { repair: true } : {}), search: Boolean(link.search),
+      ...(config.council.evaluator ? { evaluator: config.council.evaluator } : {}), ...(config.council.merger ? { merger: config.council.merger } : {}) } : undefined;
     const find = (name: string) => { const at = name.indexOf("/"); return at > 0 ? ctx.modelRegistry.find(name.slice(0, at), name.slice(at + 1)) : undefined; };
-    const value = estimate(question, members, name => { const cost = find(name)?.cost; return cost ? { input: cost.input, output: cost.output } : undefined; }, synthesizer);
+    const value = estimate(question, members, name => { const cost = find(name)?.cost; return cost ? { input: cost.input, output: cost.output } : undefined; }, synthesizer, fusion);
     const note = describeEstimate(value);
-    if (ctx.hasUI && ctx.mode === "tui" && !(await ctx.ui.confirm(`Council of ${members.length}: ${members.join(", ")}`, `${note}\n\nAsk them?`))) {
+    const what = fusion ? `Council (${fusion.purpose}${fusion.repair ? ", repair" : ""}) of ${members.length}` : `Council of ${members.length}`;
+    const searchNote = fusion?.purpose === "research" && !fusion.search ? "\n\nNo web search: install @anorebel/pi-ano-search for research councils." : "";
+    if (ctx.hasUI && ctx.mode === "tui" && !(await ctx.ui.confirm(`${what}: ${members.join(", ")}`, `${note}${searchNote}\n\nAsk them?`))) {
       throw new Error("The person declined the council");
     }
-    const steps = councilSteps(question, members, synthesizer);
+    const steps = councilSteps(question, members, synthesizer, fusion);
     // A member model that cannot think at the agent's level answers at its own nearest level.
     for (const task of steps.flatMap(step => step.tasks)) {
       const model = task.model ? find(task.model) : undefined;
@@ -953,7 +958,15 @@ export default function subagents(pi: ExtensionAPI): void {
       if (renderContext?.isError && !(frame && failedRuns?.some(run => typeof run.id === "string"))) return box(new Text(theme.fg("error", plain(result.content.filter(block => block.type === "text").map(block => block.text).join(" "), 600)), 0, 0));
       if (expanded) return box(new Text(plain(JSON.stringify(result.details), 8192), 0, 0));
       const data = result.details as { runs?: { id: string }[]; id?: string; templates?: { name: string }[]; chain?: ChainRecord; op?: string; message?: string } | undefined;
-      if (data?.chain) return box(new Text(theme.fg("accent", `${data.chain.mission ? "Mission" : data.chain.name === "council" ? "Council" : "Chain"} ${plain(data.chain.name)} · step ${data.chain.step}/${data.chain.steps} · ${data.chain.state}`), 0, 0));
+      if (data?.chain) {
+        // Read at render time, so a running council's stage line moves while the row is redrawn.
+        const id = data.chain.id, saved = data.chain;
+        const now = (): ChainRecord => host?.own.chains.get(id)?.snapshot() ?? (host?.bg.has(id) ? host.bg.find(id)?.chain : undefined) ?? saved;
+        const line = (chain: ChainRecord) => `${chain.mission ? "Mission" : chain.name === "council" ? "Council" : "Chain"} ${plain(chain.name)} · ${chain.stage ? plain(chain.stage, 120) : `step ${chain.step}/${chain.steps}`} · ${chain.state}${chain.state !== "running" && chain.error ? ` · ${plain(chain.error, 200)}` : ""}`;
+        const text = new Text("", 0, 0);
+        const live: Component = { invalidate() { text.invalidate(); }, render: width => { text.setText(theme.fg(now().state === "failed" ? "error" : "accent", line(now()))); return text.render(width); } };
+        return pulse(frame ? { invalidate() { live.invalidate(); }, render: width => frameLines(live.render(Math.max(1, width - 2 * frame.pad)), width, frame.pad, frame.paint, 0, 1) } : live, () => now().state === "running");
+      }
       const extra = result.details as { runner?: string; missions?: unknown[]; schedules?: unknown[]; schedule?: { label: string; every: string }; note?: string } | undefined;
       if (extra?.runner) {
         const line = box(new Text(theme.fg("accent", `Sub-agents · detached runner ${extra.runner.slice(0, 8)}`), 0, 0));
@@ -974,7 +987,9 @@ export default function subagents(pi: ExtensionAPI): void {
         (renderContext!.state as CardState).cards = true;
         const ids = refs.map(ref => ref.id);
         const runs = runCards(ids, lookup, named, theme, frame);
-        const cards = extra?.note ? withHint(runs, plain(extra.note, 300), 0, theme, frame.pad, 0) : runs;
+        const verified = (result.details as { verified?: Verified } | undefined)?.verified;
+        const hint = verified ? verifiedText(verified) : extra?.note ? plain(extra.note, 300) : undefined;
+        const cards = hint ? withHint(runs, hint, 0, theme, frame.pad, 0) : runs;
         // In-session runs tick with the owner's clock; detached ones need this row redrawn.
         return pulse(cards, () => ids.some(id => !host?.own.manager.has(id) && isLive(lookup(id)?.state ?? "completed")));
       }
@@ -1039,15 +1054,18 @@ export default function subagents(pi: ExtensionAPI): void {
           if (request.id && own.chains.has(request.id)) { result = { chain: own.chains.get(request.id)!.snapshot() }; break; }
           if (request.id && remote(request.id)) {
             const found = bg.find(request.id)!;
-            details = found.run ?? found.chain;
-            result = found.run ? presentRun(found.run) : { chain: found.chain! };
+            const verified = found.run && request.verify ? { verified: await verifyAttestation(found.run.attestation ?? {}) } : {};
+            details = found.run ? { ...found.run, ...verified } : found.chain;
+            result = found.run ? { ...presentRun(found.run), ...verified } : { chain: found.chain! };
             if (found.run) failedAmong([found.run]);
             break;
           }
           if (request.id) {
             const record = manager.status(resolve(request.id));
             const board = own.mail.boardOf(record);
-            details = record; result = { ...presentRun(record), ...(Object.keys(board).length ? { board } : {}) };
+            // Hashes the report and transcript again; a run without attest: true reports its attestation missing.
+            const verified = request.verify ? { verified: await verifyAttestation(record.attestation ?? {}) } : {};
+            details = { ...record, ...verified }; result = { ...presentRun(record), ...(Object.keys(board).length ? { board } : {}), ...verified };
             failedAmong([record]);
           } else {
             const all = [...agentRuns(), ...bg.runs()];
@@ -1189,9 +1207,9 @@ export default function subagents(pi: ExtensionAPI): void {
         }
         case "council": {
           trusted();
-          const { steps, note } = await council(state, ctx, request.input);
+          const { steps, note } = await council(state, ctx, request.input, request);
           if (request.detach) {
-            const job = detachedJob(state, { kind: "chain", tasks: steps, name: "council" }, 2);
+            const job = detachedJob(state, { kind: "chain", tasks: steps, name: "council" }, steps.length + (request.repair ? 1 : 0));
             bg.launch(job);
             result = { runner: job.id, runs: steps[0]!.tasks.map(task => ({ task: task.name ?? task.task.slice(0, 80) })), note: `${DETACHED_NOTE} Estimate: ${note}` };
             break;
@@ -1225,15 +1243,14 @@ export default function subagents(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("council", {
-    description: "Ask several models the same question, then get one synthesis: /council <question> (members: council.members in pi-ano/subagents.json, else your scoped models)",
+    description: "Ask several models the same question, then get one synthesis: /council [--reason|--investigate|--research|--validate] [--repair] <question>. A purpose scores the answers blind and merges them; --repair retries the weakest once (members: council.members in pi-ano/subagents.json, else your scoped models)",
     async handler(args, ctx) {
       try {
-        const question = args.trim();
-        if (!question) throw new Error("Usage: /council <question>");
+        const { question, ...options } = parseCouncilArgs(args);
         if (!ctx.isProjectTrusted()) throw new Error("Trust the agent project in Pi before delegating");
         assertHealthy();
         const state = await current(ctx);
-        const { steps, note } = await council(state, ctx, question);
+        const { steps, note } = await council(state, ctx, question, options);
         const chain = state.own.chain("council", steps, ctx.cwd);
         await chain.started;
         ctx.ui.notify(`Council started (${note}). The synthesis wakes the agent; /subagents shows it`, "info");

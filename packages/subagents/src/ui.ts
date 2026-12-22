@@ -1,4 +1,5 @@
 // Adapted from pi-subagents (MIT, GaganSD): https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-subagents
+import { attestedMark } from "./attest.ts";
 import type { ExtensionContext, Theme, ThemeBg } from "@earendil-works/pi-coding-agent";
 import { CURSOR_MARKER, getKeybindings, matchesKey, type KeyId, truncateToWidth, visibleWidth, type Component, type Focusable, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { isLive, type RunRecord } from "./types.ts";
@@ -63,7 +64,7 @@ export function activityText(run: RunRecord): string {
     case "starting": return "Starting…";
     case "running": return run.currentTool ? `Running ${plain(run.currentTool, 60)}…` : "Thinking…";
     case "cancelling": return "Stopping…";
-    case "completed": return run.notificationError ? "Done · delivery warning" : "Done";
+    case "completed": return [run.notificationError ? "Done · delivery warning" : "Done", attestedMark(run.attestation)].filter(Boolean).join(" · ");
     case "failed": return run.error ? taskTitle(run.error) : stateLabel(run);
     default: return stateLabel(run);
   }

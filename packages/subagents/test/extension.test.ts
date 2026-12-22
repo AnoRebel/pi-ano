@@ -110,8 +110,8 @@ test("action views are allowlisted and match the closed output schema", () => {
   assert(!Check(OutputSchema, { ...finished, owner: "p" }));
   assert(DESCRIPTION.length < 1200);
   // Not model-facing (Pi sends name, description and parameters); bounded so structured consumers stay cheap.
-  // ≈ 11.7 KB with chain verdicts, missions, schedules and detached receipts (≈ 9.2 KB before).
-  assert(JSON.stringify(OutputSchema).length < 12500, "output shapes are bounded");
+  // ≈ 13.3 KB with Fusion councils (stage, labels, scores) and attestations (≈ 11.7 KB with chain verdicts, missions, schedules and detached receipts; ≈ 9.2 KB before).
+  assert(JSON.stringify(OutputSchema).length < 14000, "output shapes are bounded");
 });
 
 test("batch wake messages retain every allowlisted notice without sub-agent free text", () => {

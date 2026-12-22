@@ -4,6 +4,7 @@ import { THINKING_LEVELS, type RunRecord, type Task } from "./types.ts";
 import { measuredUsage } from "./usage.ts";
 import { failureText, unfinished } from "./failure.ts";
 import { keys, modelName, object, text, thinkingLevel } from "./validation.ts";
+import { PURPOSES, type Purpose } from "./council.ts";
 
 export const ACTIONS = ["run", "chain", "workflow", "council", "mission", "schedule", "list", "status", "wait", "stop", "resume", "steer", "followUp", "reply", "merge"] as const;
 export const OPS = ["diff", "apply", "discard", "list", "pause", "resume", "remove"] as const;
@@ -23,6 +24,7 @@ const TaskSchema = Type.Object({
   worktree: Type.Optional(Type.Boolean()),
   step: Type.Optional(Type.Integer({ minimum: 1, maximum: 16 })),
   context: Type.Optional(Type.String({ enum: ["fresh", "fork"] })),
+  attest: Type.Optional(Type.Boolean()),
 }, { additionalProperties: false });
 /**
  * One flat object: every action shares one field set, so the schema costs far fewer tokens than a
@@ -42,6 +44,9 @@ export const Parameters = Type.Object({
   timeoutMs: Type.Optional(Type.Integer({ minimum: 1000, maximum: 3600000 })),
   detach: Type.Optional(Type.Boolean()),
   every: Type.Optional(Type.String({ minLength: 2, maxLength: 64 })),
+  purpose: Type.Optional(Type.String({ enum: [...PURPOSES] })),
+  repair: Type.Optional(Type.Boolean()),
+  verify: Type.Optional(Type.Boolean()),
 }, { additionalProperties: false });
 
 export type ManageOp = "list" | "pause" | "resume" | "remove";
@@ -49,11 +54,11 @@ export type Request =
   | { action: "run"; tasks: Task[]; detach?: boolean }
   | { action: "chain"; tasks: Task[]; detach?: boolean }
   | { action: "workflow"; name: string; input?: string; cwd?: string; detach?: boolean }
-  | { action: "council"; input: string; detach?: boolean }
+  | { action: "council"; input: string; detach?: boolean; purpose?: Purpose; repair?: boolean }
   | { action: "mission"; input: string; detach?: boolean } | { action: "mission"; op: ManageOp; id?: string }
   | { action: "schedule"; every: string; tasks?: Task[]; name?: string; input?: string } | { action: "schedule"; op: ManageOp; id?: string }
   | { action: "list"; cwd?: string }
-  | { action: "status"; id?: string }
+  | { action: "status"; id?: string; verify?: boolean }
   | { action: "wait"; ids?: string[]; timeoutMs?: number }
   | { action: "stop"; id: string }
   | { action: "resume"; id: string; message?: string; detach?: boolean }
@@ -62,7 +67,7 @@ export type Request =
   | { action: "reply"; id: string; requestId: string; message: string }
   | { action: "merge"; id: string; op: "diff" | "apply" | "discard" };
 
-const TASK_KEYS = ["task", "mode", "role", "template", "name", "cwd", "model", "thinking", "worktree", "context", "step"];
+const TASK_KEYS = ["task", "mode", "role", "template", "name", "cwd", "model", "thinking", "worktree", "context", "attest", "step"];
 /** One task, validated before any model or directory discovery. `chain` allows `step`. */
 export function parseTask(input: unknown, chain = false): Task {
   const task = object(input, "task");
@@ -73,6 +78,7 @@ export function parseTask(input: unknown, chain = false): Task {
   if (task.worktree !== undefined && typeof task.worktree !== "boolean") throw new Error("worktree must be true or false");
   if (task.step !== undefined && (!Number.isSafeInteger(task.step) || (task.step as number) < 1 || (task.step as number) > 16)) throw new Error("step must be an integer from 1 to 16");
   if (task.context !== undefined && task.context !== "fresh" && task.context !== "fork") throw new Error("context must be fresh or fork");
+  if (task.attest !== undefined && typeof task.attest !== "boolean") throw new Error("attest must be true or false");
   return {
     task: text(task.task, "task"),
     ...(task.mode === undefined ? {} : { mode: task.mode }),
@@ -84,6 +90,7 @@ export function parseTask(input: unknown, chain = false): Task {
     ...(task.thinking === undefined ? {} : { thinking: thinkingLevel(task.thinking) }),
     ...(task.worktree === undefined ? {} : { worktree: task.worktree as boolean }),
     ...(task.context === "fork" ? { context: "fork" as const } : {}),
+    ...(task.attest === true ? { attest: true } : {}),
     ...(task.step === undefined ? {} : { step: task.step as number }),
   };
 }
@@ -103,8 +110,13 @@ export function parseRequest(input: unknown): Request {
   };
   switch (value.action) {
     case "council":
-      keys(value, ["action", "input", "detach"], "council");
-      return { action: "council", input: text(value.input, "input"), ...detach };
+      keys(value, ["action", "input", "detach", "purpose", "repair"], "council");
+      if (value.purpose !== undefined && !PURPOSES.includes(value.purpose as Purpose)) throw new Error(`purpose must be ${PURPOSES.join(", ")}`);
+      if (value.repair !== undefined && typeof value.repair !== "boolean") throw new Error("repair must be true or false");
+      return { action: "council", input: text(value.input, "input"), ...detach,
+        // A repair round needs the blind evaluation, which a purpose turns on; reason is the general one.
+        ...(value.purpose !== undefined || value.repair === true ? { purpose: (value.purpose ?? "reason") as Purpose } : {}),
+        ...(value.repair === true ? { repair: true } : {}) };
     case "mission":
       if (value.op !== undefined) return manage("mission");
       keys(value, ["action", "input", "detach"], "mission");
@@ -141,8 +153,10 @@ export function parseRequest(input: unknown): Request {
       keys(value, ["action", "cwd"], "list");
       return { action: "list", ...(value.cwd === undefined ? {} : { cwd: text(value.cwd, "cwd", 4096) }) };
     case "status":
-      keys(value, ["action", "id"], "status");
-      return { action: "status", ...(value.id === undefined ? {} : { id: id() }) };
+      keys(value, ["action", "id", "verify"], "status");
+      if (value.verify !== undefined && typeof value.verify !== "boolean") throw new Error("verify must be true or false");
+      if (value.verify === true && value.id === undefined) throw new Error("status verify needs the run's id");
+      return { action: "status", ...(value.id === undefined ? {} : { id: id() }), ...(value.verify === true ? { verify: true } : {}) };
     case "wait": {
       keys(value, ["action", "ids", "timeoutMs"], "wait");
       if (value.ids !== undefined && (!Array.isArray(value.ids) || value.ids.length < 1 || value.ids.length > 32)) throw new Error("ids must list 1–32 run IDs");
@@ -216,6 +230,7 @@ function extras(record: RunRecord) {
     ...(record.watchdog ? { watchdog: clip(record.watchdog, 256) } : {}),
     ...(record.runner ? { runner: record.runner } : {}),
     ...(record.forked ? { forked: record.forked } : {}),
+    ...(record.attestation ? { attestation: record.attestation } : {}),
   };
 }
 function presentResume(record: RunRecord) {
@@ -313,7 +328,9 @@ const ExtrasSchema = {
   watchdog: Type.Optional(Type.String()),
   runner: Type.Optional(Type.String()),
   forked: Type.Optional(Type.String({ enum: ["fork", "projection"] })),
+  attestation: Type.Optional(Type.Object({ path: Type.Optional(Type.String()), sha256: Type.Optional(Type.String()), error: Type.Optional(Type.String()) }, closed)),
 };
+const Checked = Type.String({ enum: ["match", "changed", "missing", "none"] });
 const RunSchema = Type.Object({
   ...AccountingSchema, ...ExtrasSchema,
   id: Type.String(), state: StateSchema,
@@ -331,6 +348,7 @@ const RunSchema = Type.Object({
   resume: Type.Optional(ResumeSchema),
   turns: Type.Optional(Type.Number()), parent: Type.Optional(Type.String()), group: Type.Optional(Type.String()),
   board: Type.Optional(Type.Record(Type.String(), Type.String())),
+  verified: Type.Optional(Type.Object({ ok: Type.Boolean(), attestation: Checked, report: Checked, transcript: Checked }, closed)),
   truncated: Type.Optional(Type.Literal(true)),
 }, closed);
 const EligibleSchema = Type.Optional(Type.Object({ eligible: Type.Literal(true), attempts: Type.Number(), maxAttempts: Type.Number() }, closed));
@@ -341,6 +359,11 @@ export const ChainSchema = Type.Object({
   startedAt: Type.Optional(Type.String()), endedAt: Type.Optional(Type.String()),
   verdict: Type.Optional(Type.String({ enum: ["pass", "fail", "unclear"] })), mission: Type.Optional(Type.String()), runner: Type.Optional(Type.String()),
   output: Type.Optional(Type.String()),
+  stage: Type.Optional(Type.String()),
+  fusion: Type.Optional(Type.Object({
+    purpose: Type.String({ enum: [...PURPOSES] }), labels: Type.Record(Type.String(), Type.String()),
+    scores: Type.Optional(Type.Record(Type.String(), Type.Number())), repaired: Type.Optional(Type.String()), notes: Type.Optional(Type.Array(Type.String())),
+  }, closed)),
 }, closed);
 const MissionSchema = Type.Object({
   id: Type.String(), title: Type.String(), state: Type.String(), step: Type.Number(), steps: Type.Number(), chain: Type.String(),
@@ -402,7 +425,7 @@ export function presentWake(record: RunRecord, kind: "question" | "finished", fi
 }
 
 export const DESCRIPTION = `Delegate only when the user or applicable instructions ask. Read the subagents skill first.
-run: 1–4 tasks, each a fresh Pi session (context:"fork" gives it this conversation). Per task: mode inspect (read-only) or edit (shell/write; not a sandbox), and/or template (scout, planner, worker, reviewer, oracle, delegate, researcher; list shows all) and inline role. Edit tasks in one Git repo need worktree:true.
-chain: steps in order, same step in parallel; {previous} = prior reports. workflow: saved chain or script by name, with input. council: input to several models, then a synthesis. mission: input goal, planned and reviewed step by step. detach:true outlives Pi. schedule: every (interval or cron) with tasks or workflow name. mission/schedule op: list|pause|resume|remove.
+run: 1–4 tasks, each a fresh Pi session (context:"fork" gives it this conversation). Per task: mode inspect (read-only) or edit (shell/write; not a sandbox), and/or template (scout, planner, worker, reviewer, oracle, delegate, researcher; list shows all) and inline role. Edit tasks in one Git repo need worktree:true. attest:true hashes the report and transcript; status verify:true rechecks.
+chain: steps in order, same step in parallel; {previous} = prior reports. workflow: saved chain or script by name, with input. council: input to several models, then a synthesis; purpose adds blind scoring and a merge, repair:true one retry of the weakest. mission: input goal, planned and reviewed step by step. detach:true outlives Pi. schedule: every (interval or cron) with tasks or workflow name. mission/schedule op: list|pause|resume|remove.
 Results, questions and messages wake you: yield, don't poll; wait blocks on ids.
 status, stop, resume, steer, followUp, reply(requestId), merge(op diff|apply|discard) take exact IDs. Completed means saved, not verified: check reports.`;

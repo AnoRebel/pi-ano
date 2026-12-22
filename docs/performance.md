@@ -45,14 +45,15 @@ at about 3.5–4 characters per token; each package has a footprint test that fa
 |---|---|---|---:|
 | `ask_user` | ask | on | ~250 |
 | `search` | search | on | ~240 |
-| `subagent` (+ skill entry) | subagents | on unless pi-subagents is installed | ~780 |
+| `subagent` (+ skill entry) | subagents | on unless pi-subagents is installed | ~860 |
 | `ask_user_question` | ask | off (`legacyTool`) | ~200 |
-| **Total by default** | | | **~1,270** (~490 without subagents) |
+| **Total by default** | | | **~1,350** (~490 without subagents) |
 
-The subagents tool is about 710 tokens and its skill entry about 72 (~620 before `council`,
+The subagents tool is about 790 tokens and its skill entry about 72 (~710 before council `purpose`
+and `repair`, task `attest` and `status` `verify`; ~620 before `council`,
 `mission`, `schedule`, `detach` and `context: "fork"`; ~950 + ~80 before chains, workflows,
 `wait`, `merge` and worktrees: one flat parameter object costs less than the old union of
-per-action branches). The skill body (~2,400 tokens, ~1,600 before) loads only when the agent
+per-action branches). The skill body (~2,550 tokens, ~1,600 before) loads only when the agent
 opens the skill, and carries the guidance for the new actions. Sub-agent sessions get `message` and `board` tools (~120 tokens) in their own context,
 not the parent's.
 
@@ -112,6 +113,7 @@ These run outside the conversation, so they don't grow the context, but they are
 | Subagents | When the agent calls `subagent` | Each child is a full session with its own context; a chain or workflow runs one per task (the built-in `review` workflow is 4, `implement` 4); nested sub-agents count too |
 | Subagent wake-ups | Per finished batch or chain, question, or message to the agent | Each starts (or joins) a parent turn; `wait` collects results without one |
 | `/council` | Manual (or the `council` action) | One full child per member (2–4) plus a synthesis child; an estimate from registry prices is shown first |
+| `/council --<purpose>` | Manual (or `purpose` on the `council` action) | One child per member, a blind evaluator and a merger; `--repair` adds at most one more member child; the estimate counts every stage |
 | Missions | When the agent starts one | A planner, then per step a worker and a reviewer; a rejected step reruns both (twice at most) |
 | Acceptance gates | Workflows with `gate` | One review per gated step, plus a rerun of the step per rejection (`loops`) |
 | Schedules | Only those created | Each fire is a full detached run (or workflow) |

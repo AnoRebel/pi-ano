@@ -5,6 +5,7 @@ import type { ArtifactStore } from "./artifacts.ts";
 import { MAX_RESUMES } from "./config.ts";
 import { errorText, INTERRUPTED_PROMPT, isLive, PREVIEW_LINES, RESUME_PROMPT, STOPPED_PROMPT, type FailureKind, type ResumeFrom, type ResumeState, type SubAgent, type Config, type PreparedTask, type Question, type RunRecord, type TeamPort } from "./types.ts";
 import { overlaps } from "./workspace.ts";
+import { writeAttestation } from "./attest.ts";
 import { text } from "./validation.ts";
 
 function resumeState(attempts: number, eligible: boolean, kind?: FailureKind): ResumeState {
@@ -300,6 +301,7 @@ export class RunManager {
     record.toolErrors = undefined;
     record.contextUsage = undefined;
     record.watchdog = undefined;
+    record.attestation = undefined;
     const interrupted = priorRecord.state === "interrupted", stopped = priorRecord.state === "cancelled";
     run.controller = new AbortController();
     try { await this.persist(run); }
@@ -771,6 +773,11 @@ export class RunManager {
     return run.finishing ??= this.publish(run);
   }
   private async publish(run: Run): Promise<void> {
+    // The transcript is closed by now (the sub-agent was disposed), so its hash is final for this attempt.
+    if (run.record.spec?.attest && !isLive(run.record.state)) {
+      try { run.record.attestation = await bounded(writeAttestation(this.snapshot(run)), this.options.cleanupMs ?? 5000, "Attestation write deadline exceeded"); }
+      catch (error) { run.record.attestation = { error: errorText(error).slice(0, 512) }; }
+    }
     try { await this.persist(run); }
     catch (error) {
       if (run.record.state !== "cleanup_unknown") run.record.state = "failed";

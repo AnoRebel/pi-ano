@@ -87,12 +87,19 @@ export function parseConfig(value: unknown, root = "subagents.json"): Config {
   if (source.forkMaxChars !== undefined) result.forkMaxChars = bounded(source.forkMaxChars, `${root}.forkMaxChars`, [1000, 2_000_000]);
   if (source.council !== undefined) {
     const council = object(source.council, `${root}.council`);
-    keys(council, ["members", "synthesizer"], `${root}.council`);
+    keys(council, ["members", "synthesizer", "evaluator", "merger"], `${root}.council`);
     if (council.members !== undefined) {
       if (!Array.isArray(council.members) || council.members.length > 4) throw new Error(`${root}.council.members must list at most 4 models or agents`);
       result.council.members = council.members.map(entry => member(entry, `${root}.council.members`));
     }
     if (council.synthesizer !== undefined) result.council.synthesizer = member(council.synthesizer, `${root}.council.synthesizer`);
+    for (const stage of ["evaluator", "merger"] as const) {
+      if (council[stage] === undefined) continue;
+      const model = member(council[stage], `${root}.council.${stage}`);
+      // These stages run as inline read-only roles, so they take a model, not an agent.
+      if (!model.includes("/")) throw new Error(`${root}.council.${stage} must be a provider/model id`);
+      result.council[stage] = model;
+    }
   }
   if (source.runner !== undefined) {
     const runner = object(source.runner, `${root}.runner`);

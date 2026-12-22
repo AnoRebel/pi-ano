@@ -1,4 +1,5 @@
 // Adapted from pi-subagents (MIT, GaganSD): https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-subagents
+import { attestedMark } from "./attest.ts";
 import { getMarkdownTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { CURSOR_MARKER, Editor, Markdown, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type Focusable, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { errorText, isLive, type RunRecord } from "./types.ts";
@@ -350,6 +351,7 @@ export class InspectView implements Component, Focusable {
       `Resume: ${record.resume ? `${record.resume.eligible ? "eligible" : "not eligible"} · ${record.resume.attempts} of ${record.resume.maxAttempts} resumes used` : "not resumable"}`,
       ...(record.worktree ? [`Worktree: ${record.worktree.path} · ${record.worktree.branch}${record.worktree.merged ? ` · ${record.worktree.merged}` : ""}`] : []),
       ...(record.watchdog ? [`Run guard: ${record.watchdog}`] : []),
+      ...(record.attestation ? [`Attestation: ${attestedMark(record.attestation)}${record.attestation.path ? ` · ${record.attestation.path}` : ""}${record.attestation.error ? ` · ${record.attestation.error}` : ""}`] : []),
       ...(this.actions.mail?.(record.id) ?? []),
     ].join("\n")), width);
     const lines: string[] = [];

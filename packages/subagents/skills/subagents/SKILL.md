@@ -98,6 +98,15 @@ whole conversation in tokens. The brief still decides what it does.
   `pi-ano/subagents.json`, else the user's scoped models. It costs one call per
   member plus the synthesis; the person sees an estimate first. Use it for decisions
   where independent opinions help, not for routine questions.
+  `purpose` (`reason`, `investigate`, `research` with web search, `validate` for a
+  review against acceptance criteria) makes it blind: the answers are scored by letter,
+  then merged with the scores; `repair: true` gives the weakest answer one retry with
+  the critique. Read the chain's `fusion` (who wrote each letter, scores) and its
+  final report; a failed merge keeps the answers in `reportPaths`.
+- **`attest: true`** on a task records its task, model, times, tool calls, files,
+  usage and the SHA-256 of its report and transcript when it ends; the result has
+  `attestation: { path, sha256 }`. `status` with `id` and `verify: true` rechecks
+  them before you rely on the report as evidence.
 - **`mission`**: `input` (a goal) for long work. A planner breaks it into up to 12
   steps; each step runs, then a reviewer checks it against the goal (two retries
   with the review before the mission stops). It saves its state after every step:

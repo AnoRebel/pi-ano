@@ -49,11 +49,11 @@ agent calls the tool with an `action`:
 | `chain` | up to 16 tasks by `step` (same step runs in parallel, at most 4); `{previous}` is the prior step's reports |
 | `workflow` | a saved chain by `name`; `input` fills `{input}` |
 | `list` | agents and workflows, with their sources and folders |
-| `status` | one run (with its board) or chain, or all live and recent runs with usage totals |
+| `status` | one run (with its board) or chain, or all live and recent runs with usage totals; `verify: true` rechecks a run's [attestation](#attested-runs) |
 | `wait` | block on runs or chains (all live ones by default) until they settle, one asks a question, or `timeoutMs`; in the TUI, `ctrl+b` ends the wait early ([Waiting](#waiting-and-failed-runs)) |
 | `steer`, `followUp` | message a running sub-agent (after its current turn / after its work) |
 | `reply` | answer a sub-agent's question |
-| `council` | `input` to several models in parallel, then one synthesis ([Council](#council)) |
+| `council` | `input` to several models in parallel, then one synthesis; `purpose` adds blind scoring and a merge, `repair: true` one retry ([Council](#council)) |
 | `mission` | `input` (a goal): plan, then each step worked and reviewed; `op` `list`, `pause`, `resume`, `remove` ([Missions](#missions)) |
 | `schedule` | `every` (interval or cron) with `tasks` or a workflow `name`; `op` `list`, `pause`, `resume`, `remove` ([Schedules](#schedules)) |
 | `stop`, `resume` | cancel a run or chain; continue an interrupted, stopped or transiently failed run from its transcript (with an optional `message`), a finished run with a follow-up `message`, or a chain from its unfinished step |
@@ -61,7 +61,8 @@ agent calls the tool with an `action`:
 
 `detach: true` on `run`, `chain`, `workflow`, `council` or `mission` runs the work in a separate
 process that outlives Pi ([Detached runs](#detached-runs)). `"context": "fork"` on a task gives the
-child a copy of the conversation ([Forked context](#forked-context)).
+child a copy of the conversation ([Forked context](#forked-context)). `"attest": true` on a task
+writes an [attestation](#attested-runs) when it ends.
 
 The bundled `subagents` skill tells the agent when to split work, which agent to use, how to
 write briefs and how to check results. It loads only when the agent opens it.
@@ -240,6 +241,50 @@ synthesis uses `council.synthesizer` or the session model. A member model that c
 session's level answers at its own. Before it runs, the TUI shows the members and an estimate from
 the model registry's prices (one answer each plus the synthesis; reading files costs more) and asks
 to go ahead. It is a two-step chain, so it shows in the fleet and wakes the agent once.
+
+### Purposes: blind evaluation, repair and merge
+
+With a purpose, `/council --reason|--investigate|--research|--validate [--repair] <question>` (or
+`purpose` and `repair: true` on the action), the council runs in Fusion style:
+
+1. **Candidates.** The members answer independently with the purpose's instructions: `reason`
+   thinks it through, `investigate` reads the code and cites paths, `research` cites links (through
+   the `researcher` agent and its web `search` when [pi-ano-search](../search/README.md) is installed;
+   without it, from what it can read), and `validate` reviews work against its acceptance criteria
+   and lists findings by severity, changing and running nothing.
+2. **Blind evaluation.** The answers become A, B, C… in a random order, with the members' names and
+   models removed, and an evaluator scores each 0–10 against the purpose's criteria, with critiques.
+3. **Repair (with `--repair`, at most once).** The flagged answer, or else the lowest-scored one when
+   it scored below the best, goes back to the member that wrote it with the critique for one retry.
+4. **Merge.** A merger writes the final answer from the answers and the scores.
+
+`--repair` without a purpose uses `reason`. The evaluator and merger use `council.evaluator` and
+`council.merger` (`provider/model`), else `council.synthesizer`, else the session model. The
+estimate counts the evaluation, the repair (priced at the dearest member) and the merge. The fleet
+and the result card show the stage as it moves, for example `candidates 3/3 · evaluated ·
+repairing B`, and the chain record has `fusion` with who wrote each letter, the scores and the
+repair. A candidate that fails is left out while two answers remain; a failed evaluation or repair
+is noted and the merge goes on; a failed merge fails the chain with the answers and evaluation kept
+as its `reportPaths`, and `resume` continues it from that step.
+
+## Attested runs
+
+`"attest": true` on a task writes `attestation.json` next to the run's `run.json` when the run
+ends: the task, agent, model and thinking level, start and end times, the exit state (and error),
+the Git HEAD it started at, tool calls by name with counts, the files it read and edited (from the
+`path` of `read`, `grep`, `find`, `ls`, `edit` and `write` calls), token usage, and the SHA-256 of
+the final report and of the session transcript. The run's result, `status` and wake-up carry
+`attestation: { path, sha256 }` (the hash of the attestation file); its card shows `attested ✓
+sha256:ab12cd34…` and the viewer's Details the full path. `status` with `id` and `verify: true`
+hashes the attestation, report and transcript again and says whether each still matches
+(`verified: { ok, attestation, report, transcript }`, each `match`, `changed`, `missing` or `none`).
+It works for detached runs too. It is local evidence in a folder the same user can write, not a
+signature.
+
+A forked child's copy of the conversation is the start of its transcript, so the transcript hash
+also covers the context it was given; pi-background-tasks' `bg_delegate` (a read-only child with a
+frozen, hashed projection of the conversation) is `context: "fork"` on an `inspect` task with
+`attest: true`.
 
 ## Missions
 
@@ -572,7 +617,8 @@ checked. `/subagents doctor` shows which servers would start.
               "designer": { "skills": ["critique", "polish"] } },
   "lsp": { "enabled": true, "timeoutMs": 5000, "maxFiles": 20, "maxDiagnostics": 50,
            "servers": { "python": ["basedpyright-langserver", "--stdio"], "rust": false } },
-  "council": { "members": ["anthropic/claude-sonnet-4-5", "openai/gpt-5", "oracle"], "synthesizer": "anthropic/claude-opus-4-1" },
+  "council": { "members": ["anthropic/claude-sonnet-4-5", "openai/gpt-5", "oracle"], "synthesizer": "anthropic/claude-opus-4-1",
+               "evaluator": "openai/gpt-5", "merger": "anthropic/claude-opus-4-1" },
   "forkMaxChars": 120000,
   "runner": { "command": ["pi"] },
   "acp": { "claude": { "command": ["claude-agent-acp"], "permissions": "ask" } },
@@ -590,7 +636,7 @@ its own. `agents.<name>` profiles override a template's model, thinking, tools a
 `skills` (names, or absolute or `~/` paths) replaces its skills and preferred skills. `lsp` sets the
 [LSP checks](#lsp-checks): `enabled`, `timeoutMs` (500–600,000), `maxFiles` (1–500),
 `maxDiagnostics` (0–1,000) and `servers.<typescript|python|go|rust>`, a command (program, then
-arguments) that replaces the default, or `false` to skip that language. `council.members` is 2–4 `provider/model` ids or agent names;
+arguments) that replaces the default, or `false` to skip that language. `council.members` is 2–4 `provider/model` ids or agent names; `council.evaluator` and `council.merger` are `provider/model` ids for a purpose council's stages;
 `forkMaxChars` 1,000–2,000,000; `runner.command` 1–8 strings (the program and arguments that start
 Pi for detached runs; by default the running Pi's own); `acp.<name>` (at most 16) is an external
 [ACP agent](#acp-agents): `command` (1–16 strings), `env` (at most 32 variables) and `permissions`
@@ -611,7 +657,8 @@ the SUBAGENTS panel; chains add up their runs. `status` without an ID has sessio
 `/subagents cost` lists each run.
 
 Extra model calls to expect: a council is one call per member plus the synthesis (an estimate is
-shown first); a mission is a planner, then per step a worker and a reviewer, plus up to two retries
+shown first), and with a purpose one per member plus the evaluation and the merge, and at most one
+repair; a mission is a planner, then per step a worker and a reviewer, plus up to two retries
 of both; an acceptance gate adds a review per gated step and a rerun per rejection; every schedule
 fire is a full run. Forked children carry the conversation (up to `forkMaxChars`, about 30,000
 tokens at the default) in their context; agent memory adds up to 8 KB to its system prompt.
