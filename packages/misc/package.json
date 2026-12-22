@@ -1,7 +1,7 @@
 {
   "name": "@anorebel/pi-ano-misc",
   "version": "0.14.0",
-  "description": "Queue status and session defaults for Pi Coding Agent",
+  "description": "Background shell jobs, queue status and session defaults for Pi Coding Agent",
   "license": "MIT",
   "author": "Ano Rebel",
   "repository": {
@@ -22,6 +22,7 @@
   "type": "module",
   "pi": {
     "extensions": [
+      "./dist/background.js",
       "./dist/queue-status.js",
       "./dist/session-defaults.js"
     ]
@@ -30,7 +31,9 @@
     "@anorebel/pi-ano-shared": "workspace:*"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*"
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
   },
   "files": [
     "dist"

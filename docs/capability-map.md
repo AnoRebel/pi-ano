@@ -10,7 +10,7 @@ outside pi-ano.
 | Ask the human | `@anorebel/pi-ano-ask` | pi-ask-user, rpiv-ask-user-question |
 | Permission gate | `@anorebel/pi-ano-automode` | pi-automode |
 | Search and reading | `@anorebel/pi-ano-search` | pi-web-access, pi-web-search |
-| Queue/footer status, session defaults | `@anorebel/pi-ano-misc` | — |
+| Background shell jobs (`background` tool, `/jobs` dock), queue/footer status, session defaults | `@anorebel/pi-ano-misc` | `pi-background-tasks` |
 | Clipboard preview | `@anorebel/pi-ano-clipboard` | — |
 | Diff review (built-in overlay, or your formatter such as delta / diff-so-fancy, or a viewer app such as lazygit / tig / hunk) | `@anorebel/pi-ano-diff-review` | — |
 | Feedback helpers | `@anorebel/pi-ano-pringled` | — |
@@ -20,7 +20,7 @@ outside pi-ano.
 | Install, doctor, migration | `@anorebel/pi-ano` | — |
 
 Optional integrations, used when installed and never required: `pi-subagents` (subagents panel
-and child approval relay, in place of `@anorebel/pi-ano-subagents`), `pi-lens` (diagnostics panel), `pi-background-tasks` (Jobs tab),
+and child approval relay, in place of `@anorebel/pi-ano-subagents`), `pi-lens` (diagnostics panel), `pi-background-tasks` (Jobs tab rows; pi-ano-misc has its own),
 `pi-powerline-footer` (reads the `permissions` status key).
 
 Upstream sources and licenses are listed in `upstream/ledger.yaml`.

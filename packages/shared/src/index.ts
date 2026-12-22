@@ -20,3 +20,13 @@ export const DIFF_LAUNCHER_EVENT = "pi-ano:diff-review:launcher";
 export const DIFF_OPEN_EVENT = "pi-ano:diff-review:open";
 /** Emitted after a Git viewer app (lazygit, tig…) returns the terminal: anything showing Git state re-reads it. */
 export const GIT_CHANGED_EVENT = "pi-ano:diff-review:git-changed";
+
+/**
+ * Background jobs (misc) in the UI status line. misc emits JOBS_STATUS_EVENT (`{ text, claimed: false }`)
+ * whenever its footer text changes; the UI status line sets `claimed` when it shows the text itself (as
+ * a button), and misc then leaves Pi's footer status alone. A click emits JOBS_OPEN_EVENT; the UI emits
+ * JOBS_REFRESH_EVENT once its status line is up, so misc sends its text again.
+ */
+export const JOBS_STATUS_EVENT = "pi-ano:jobs:status:v1";
+export const JOBS_OPEN_EVENT = "pi-ano:jobs:open:v1";
+export const JOBS_REFRESH_EVENT = "pi-ano:jobs:refresh:v1";

@@ -1,8 +1,8 @@
 # @anorebel/pi-ano-ui
 
 The terminal interface for [pi-ano](https://github.com/AnoRebel/pi-ano). It mounts a sidebar of
-collapsible panels (activity, context, todos, subagents, tools, workspace, and diagnostics when a
-provider registers it) as a split column or as widgets above the composer, plus an activity status
+collapsible panels (activity, context, todos, subagents, tools, workspace, and diagnostics or jobs when a
+provider registers them) as a split column or as widgets above the composer, plus an activity status
 line. It also hosts the dialogs other pi-ano packages open (questions, approvals, the settings hub)
 and listens for panels contributed by other extensions.
 
@@ -21,11 +21,11 @@ or `jsr:@anorebel/pi-ano-ui`.
 
 | Kind | Name | Use |
 |---|---|---|
-| Command | `/ui` | Prints the current settings. `/ui side left\|right`, `/ui width 15-40`, `/ui mode auto\|full\|focused\|wide`, `/ui palette <name>`, `/ui theme <name>`, `/ui appearance auto\|light\|dark`, `/ui pane widget\|column` change and save them. `/ui theme` opens the [theme browser](#themes). `/ui panel <name>` expands or collapses one sidebar panel for the session; TODOS, SUBAGENTS, FILES and DIAGNOSTICS start expanded. |
+| Command | `/ui` | Prints the current settings. `/ui side left\|right`, `/ui width 15-40`, `/ui mode auto\|full\|focused\|wide`, `/ui palette <name>`, `/ui theme <name>`, `/ui appearance auto\|light\|dark`, `/ui pane widget\|column` change and save them. `/ui theme` opens the [theme browser](#themes). `/ui panel <name>` expands or collapses one sidebar panel for the session; TODOS, SUBAGENTS, JOBS, FILES and DIAGNOSTICS start expanded. |
 | Sidebar | `pane: "column"` (default) | Split column on the configured side, `width`% of the terminal (`wide` mode uses 40%). |
 | Sidebar | `pane: "widget"` | The same panels stacked above the composer. |
 | Shortcut | `ctrl+alt+f` (or `/ui focus`) | Focuses the sidebar; see [Using the sidebar](#using-the-sidebar). |
-| Status | `pi-ano` key and `pi-ano-status` widget | Activity line (running tools, agent state, tokens/sec while a reply streams, the running MCP server and tool), with `[Git diff]` (when diff-review is loaded; click opens it) and `/settings-hub · /ui` on the right. |
+| Status | `pi-ano` key and `pi-ano-status` widget | Activity line (running tools, agent state, tokens/sec while a reply streams, the running MCP server and tool), with `[bg 1 running · 2 done]` (while pi-ano-misc has background jobs to show; click opens its `/jobs` dock), `[Git diff]` (when diff-review is loaded; click opens it) and `/settings-hub · /ui` on the right. |
 | Tool cards | `read`, `edit`, `write` | Edits and writes show a syntax-highlighted diff (split view from 100 columns, unified below); consecutive reads collapse into one `read N files` card that expands to the list. |
 | Thinking fold | folded thinking runs | A thinking run you fold (Ctrl+T, or a click on it) reads `Thought for 12s` (the time that run took) instead of Pi's `Thinking...`, and `Thinking…` while it streams; Pi's working row reads `Thinking · 12s`. Runs from a restored session read `Thought`. |
 | Callouts | `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` | GitHub alert blockquotes in replies are drawn with a colored rail and a bold title. Code blocks are left alone. |
@@ -76,7 +76,7 @@ present in Pi 1.7 (Pi-Bolt 1.4) and Pi 1.8; an editor without them is left alone
 Each panel is a header row (`▸` collapsed or `▾` expanded, the title, and its summary on the right
 when it fits, else on the row below), with its lines indented under it and a blank row before the
 next panel. One thin rail runs down the inner edge, next to the transcript; it is the resize handle.
-List panels (TODOS, SUBAGENTS, FILES, DIAGNOSTICS) start expanded and show up to six rows, with
+List panels (TODOS, SUBAGENTS, JOBS, FILES, DIAGNOSTICS) start expanded and show up to six rows, with
 `… shown/total` when there are more. `sidebarStyle: "boxed"` (Appearance → Panel style) draws the
 older frame around each panel instead.
 

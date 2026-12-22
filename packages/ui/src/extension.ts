@@ -11,7 +11,7 @@ import { createGitStatusPoller, filesPanel } from "./panels/files.js";
 import { contributionData, createPanelRegistry, PANEL_REGISTER_EVENT, type PanelRegisterRequest } from "./panels/registry.js";
 import { createActivity, renderActivity } from "./status.js";
 import { visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, GIT_CHANGED_EVENT, truncateWithMarker } from "@anorebel/pi-ano-shared";
+import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, GIT_CHANGED_EVENT, JOBS_OPEN_EVENT, JOBS_REFRESH_EVENT, JOBS_STATUS_EVENT, truncateWithMarker } from "@anorebel/pi-ano-shared";
 import { createUiOwner } from "./settings.js";
 import { builtinPalette, resolveTheme } from "./theme/palettes.js";
 import { createThemeController } from "./theme/controller.js";
@@ -32,7 +32,7 @@ import { createEditorFeatures, type EditorFeatures } from "./input/editor-featur
 const USAGE = `Use /ui side left|right · /ui width 15-40 · /ui mode auto|full|focused|wide · /ui palette <name> · /ui theme [name] · /ui appearance auto|light|dark · /ui pane widget|column · /ui panel <name> · /ui focus (${SIDEBAR_FOCUS_KEY}: ↑↓ move, Enter toggle/open, i inspect, Esc back; fullscreen: click headers, wheel scrolls)`;
 
 /** Panels that list items start expanded; the rest show one summary line. `/ui panel`, clicks and Enter toggle. */
-const LIST_PANELS: readonly PanelId[] = ["todos", "subagents", "files", "diagnostics"];
+const LIST_PANELS: readonly PanelId[] = ["todos", "subagents", "jobs", "files", "diagnostics"];
 /** Tools whose runs can change the working tree; the FILES panel re-reads git status after them. */
 const TREE_TOOLS = new Set(["edit", "write", "bash"]);
 
@@ -144,6 +144,19 @@ export default function ui(pi: ExtensionAPI): void {
   pi.events.on(DIFF_LAUNCHER_EVENT, (query) => {
     if (diffButton && query && typeof query === "object") (query as { claimed?: boolean }).claimed = true;
   });
+  /** Background jobs (misc): the status line shows their text as a button while it is drawn. */
+  let jobsText: string | undefined;
+  let jobsButton: { start: number; end: number } | undefined;
+  let statusLive = false;
+  pi.events.on(JOBS_STATUS_EVENT, (query) => {
+    if (!statusLive || !query || typeof query !== "object") return;
+    const value = query as { text?: unknown; claimed?: boolean };
+    value.claimed = true;
+    const next = typeof value.text === "string" && value.text ? value.text : undefined;
+    if (next === jobsText) return;
+    jobsText = next;
+    tui?.requestRender();
+  });
   // A Git viewer app (lazygit, tig…) may have staged or committed: re-read the FILES panel.
   pi.events.on(GIT_CHANGED_EVENT, () => { if (filesOn) gitFiles.refresh(); });
   let controls: SidebarControls | undefined;
@@ -245,6 +258,9 @@ export default function ui(pi: ExtensionAPI): void {
       };
       const diagnostics = contributed("diagnostics");
       panelStack.setVisible("diagnostics", diagnostics !== undefined);
+      // Background jobs (misc) contribute JOBS only while a job runs or a finished one is unseen.
+      const jobs = contributed("jobs");
+      panelStack.setVisible("jobs", jobs !== undefined);
       const git = gitFiles.snapshot();
       // hidden when off or outside a git repo
       panelStack.setVisible("files", filesOn && git !== undefined);
@@ -254,6 +270,7 @@ export default function ui(pi: ExtensionAPI): void {
         todos: contributed("todos") ?? todosPanel([]),
         subagents: contributed("subagents") ?? subagentsPanel([]),
         ...(diagnostics ? { diagnostics } : {}),
+        ...(jobs ? { jobs } : {}),
         ...(filesOn && git ? { files: filesPanel(git, panelStack.bodyWidth(width)) } : {}),
         tools: toolsPanel(pi.getActiveTools?.() ?? [], pi.getAllTools?.().length ?? 0),
         workspace: workspacePanel(ctx.cwd),
@@ -382,21 +399,28 @@ export default function ui(pi: ExtensionAPI): void {
             const snapshot = model.snapshot();
             const left = working && snapshot.state !== "ready" ? "" : statusLine(snapshot, safe);
             const hints = "/settings-hub · /ui";
-            const right = hasDiff ? `${DIFF_LABEL} · ${hints}` : hints;
+            const jobs = jobsText ? `[${jobsText}]` : "";
+            const buttons = [jobs, hasDiff ? DIFF_LABEL : ""].filter(Boolean);
+            const right = [...buttons, hints].join(" · ");
             const gap = safe - visibleWidth(left) - visibleWidth(right);
             if (gap < 1) {
               diffButton = undefined;
-              return [truncateWithMarker(`${left} · ${hints}`, safe)];
+              jobsButton = undefined;
+              return [truncateWithMarker([jobs, left, hints].filter(Boolean).join(" · "), safe)];
             }
             const start = safe - visibleWidth(right);
-            diffButton = hasDiff ? { start, end: start + DIFF_LABEL.length } : undefined;
-            const shown = hasDiff ? `${accent(DIFF_LABEL)} · ${hints}` : hints;
+            jobsButton = jobs ? { start, end: start + visibleWidth(jobs) } : undefined;
+            const diffStart = start + (jobs ? visibleWidth(jobs) + 3 : 0);
+            diffButton = hasDiff ? { start: diffStart, end: diffStart + DIFF_LABEL.length } : undefined;
+            const shown = [...buttons.map(accent), hints].join(" · ");
             return [`${left}${" ".repeat(gap)}${shown}`];
           },
           handleMouse(event: TuiMouseEvent) {
-            if (!diffButton || event.type !== "press" || event.button !== "left" || event.y !== 0
-              || event.x < diffButton.start || event.x >= diffButton.end) return undefined;
-            pi.events.emit(DIFF_OPEN_EVENT, {});
+            if (event.type !== "press" || event.button !== "left" || event.y !== 0) return undefined;
+            const hit = (button: { start: number; end: number } | undefined) => button && event.x >= button.start && event.x < button.end;
+            if (hit(jobsButton)) pi.events.emit(JOBS_OPEN_EVENT, {});
+            else if (hit(diffButton)) pi.events.emit(DIFF_OPEN_EVENT, {});
+            else return undefined;
             return { handled: true, render: false };
           },
           invalidate() {},
@@ -404,6 +428,9 @@ export default function ui(pi: ExtensionAPI): void {
       }) as never);
     };
     drawStatus();
+    // Background jobs send their text again now that the status line can show it.
+    statusLive = ctx.mode === "tui" && typeof ctx.ui.setWidget === "function";
+    if (statusLive) pi.events.emit(JOBS_REFRESH_EVENT, {});
     // The shelf above the composer: the peeked image with [open] [copy] (and the picture where shown).
     ctx.ui.setWidget?.("pi-ano-image-shelf", images && config.imageShelf ? (((shelfTui: { terminal?: { rows?: number } }, theme: { fg?(color: string, text: string): string }) =>
       createImageShelf(() => images?.peek(), {
@@ -580,6 +607,9 @@ export default function ui(pi: ExtensionAPI): void {
     themes.dispose();
     activity = undefined;
     diffButton = undefined;
+    jobsButton = undefined;
+    jobsText = undefined;
+    statusLive = false;
     syncWorkingRow = undefined;
     ctx.ui.setWidget?.("pi-ano-status", undefined);
   });
