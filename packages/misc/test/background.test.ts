@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import background, { backgroundSchema, BACKGROUND_TOOL_TEXT } from "../src/background";
-import { capLog, claim, jobsRoot, killJob, listJobs, pidAlive, readJob, startJob, tailLines, type Job } from "../src/jobs/store";
+import { capLog, claim, jobsRoot, killJob, listJobs, pidAlive, readJob, startJob, stateText, tailLines, type Job } from "../src/jobs/store";
 
 const temp = mkdtempSync(path.join(tmpdir(), "pi-ano-jobs-"));
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
@@ -74,16 +74,17 @@ test("the tool description stays small", () => {
 function fakePi() {
   const handlers = new Map<string, Function[]>();
   const tools: any[] = [];
+  const commands = new Map<string, any>();
   const sent: { message: any; options: any }[] = [];
   const pi: any = {
     on: (name: string, handler: Function) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     events: { on: () => () => {}, emit: () => {} },
     registerTool: (tool: any) => tools.push(tool),
-    registerCommand() {}, registerShortcut() {},
+    registerCommand: (name: string, command: any) => commands.set(name, command), registerShortcut() {},
     sendMessage: (message: any, options: any) => sent.push({ message, options }),
   };
   const fire = async (name: string, event: unknown, ctx: unknown) => { for (const handler of handlers.get(name) ?? []) await handler(event, ctx); };
-  return { pi, tools, sent, fire };
+  return { pi, tools, sent, fire, commands };
 }
 const context = (session: string, cwd: string): any => ({ hasUI: false, cwd, mode: "print", sessionManager: { getSessionId: () => session }, ui: { setStatus() {}, notify() {} } });
 
@@ -154,4 +155,41 @@ test("with persistence off, a session's jobs stop when it ends but not on reload
   await fire("session_start", { reason: "reload" }, context("s", project));
   await fire("session_shutdown", { reason: "quit" }, undefined);
   expect(readJob(kept.dir)!.state).toBe("killed");
+});
+
+test("a time limit stops the job, even one that ignores TERM, and says so", async () => {
+  const root = path.join(temp, "timeout");
+  const polite = startJob(root, { command: "sleep 30 & wait", cwd: temp, owner: "s1", timeout: 1 });
+  const stubborn = startJob(root, { command: "trap '' TERM; sleep 30 & wait; sleep 30", cwd: temp, owner: "s1", timeout: 1 });
+  const quick = startJob(root, { command: "exit 0", cwd: temp, owner: "s1", timeout: 5 });
+  const [a, b, c] = await Promise.all([polite, stubborn, quick].map(job => (async () => {
+    await until(() => readJob(job.dir)!.state !== "running", 12000); return readJob(job.dir)!;
+  })()));
+  expect(a!.timedOut).toBe(true);
+  expect(b!.timedOut).toBe(true);
+  expect(b!.code).toBe(137);
+  expect(c!.timedOut).toBe(false);
+  expect(c!.state).toBe("done");
+  expect(stateText(a!)).toBe("stopped after 1s (timeout)");
+}, 20000);
+
+test("/bg starts a job the person owns; /jobs kill and /jobs logs act on it", async () => {
+  process.env.PI_CODING_AGENT_DIR = path.join(temp, "agent3");
+  const project = mkdtempSync(path.join(temp, "project-"));
+  const { pi, sent, fire, commands } = fakePi();
+  background(pi);
+  const notes: string[] = [];
+  const ctx = { ...context("s", project), ui: { setStatus() {}, notify: (text: string) => notes.push(text) } };
+  await fire("session_start", { reason: "startup" }, ctx);
+  await commands.get("bg").handler("--timeout 60 --name \"dev server\" sleep 30", ctx);
+  const id = /Started (j[0-9a-f]+) dev server \(stops after 60s\)/.exec(notes.at(-1)!)![1]!;
+  await commands.get("jobs").handler(`logs ${id}`, ctx);
+  expect(notes.at(-1)).toContain(`${id} dev server · running`);
+  await commands.get("jobs").handler(`kill ${id}`, ctx);
+  expect(notes.at(-1)).toStartWith(`Stopped ${id} dev server`);
+  await commands.get("bg").handler("", ctx);
+  expect(notes.at(-1)).toStartWith("Usage: /bg");
+  // The person's job never starts an agent turn.
+  expect(sent.every(entry => entry.options.triggerTurn === false)).toBe(true);
+  await fire("session_shutdown", { reason: "quit" }, undefined);
 });

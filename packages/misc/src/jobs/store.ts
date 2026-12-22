@@ -29,6 +29,8 @@ export interface JobMeta {
   ownerPid: number;
   /** false: the person started it (dock rerun); its end is shown, not sent to the agent as a turn. */
   wake: boolean;
+  /** Seconds before the wrapper stops it, when set. */
+  timeout?: number;
 }
 
 export interface Job extends JobMeta {
@@ -39,6 +41,7 @@ export interface Job extends JobMeta {
   endedAt?: string;
   delivered: boolean;
   seen: boolean;
+  timedOut: boolean;
 }
 
 export const jobsRoot = (agentDir: string, project: string) =>
@@ -52,7 +55,8 @@ export function pidAlive(pid: number | undefined): boolean {
 /** The pid is this job's wrapper: on Linux its command line names the job folder, so a reused pid is never signalled. */
 function isJobProcess(job: Pick<JobMeta, "pid" | "id">): boolean {
   if (!pidAlive(job.pid)) return false;
-  try { return readFileSync(`/proc/${job.pid}/cmdline`, "utf8").includes(job.id); } catch { return true; }
+  // Empty while the process is still between fork and exec: ours, as a reused pid always has a command line.
+  try { const cmdline = readFileSync(`/proc/${job.pid}/cmdline`, "utf8"); return cmdline === "" || cmdline.includes(job.id); } catch { return true; }
 }
 
 const readJson = <T>(file: string): T | undefined => { try { return JSON.parse(readFileSync(file, "utf8")) as T; } catch { return undefined; } };
@@ -71,7 +75,7 @@ export function readJob(dir: string): Job | undefined {
   } else if (isJobProcess(meta)) state = "running";
   else { state = existsSync(killed) ? "killed" : "lost"; endedAt = mtime(killed) ?? mtime(path.join(dir, "out.log")); }
   return { ...meta, dir, log: path.join(dir, "out.log"), state, ...(code !== undefined ? { code } : {}), ...(endedAt ? { endedAt } : {}),
-    delivered: existsSync(path.join(dir, "delivered")), seen: existsSync(path.join(dir, "seen")) };
+    delivered: existsSync(path.join(dir, "delivered")), seen: existsSync(path.join(dir, "seen")), timedOut: existsSync(path.join(dir, "exit.timeout")) };
 }
 
 /** The project's jobs, oldest first. */
@@ -84,13 +88,31 @@ export function listJobs(root: string): Job[] {
 
 /** Bash when there is one (the agent writes Bash, as for Pi's bash tool), else sh. */
 const SHELL = ["/bin/bash", "/usr/bin/bash", "/usr/local/bin/bash"].find(file => existsSync(file)) ?? "/bin/sh";
-// $1 the command, $2 the exit file. The code goes through a temp file so a reader never sees half of it.
-const WRAPPER = `"$0" -c "$1" </dev/null; code=$?; printf '%s\\n' "$code" > "$2.tmp" && mv "$2.tmp" "$2"`;
+// $1 the command, $2 the exit file, $3 an optional time limit in seconds. The code goes through a temp file so a
+// reader never sees half of it. With a limit, a watchdog in its own session (so outside the job's group) waits it
+// out, marks `$2.timeout`, sends TERM to the job's group and KILL to what is left 5 s later, sparing the wrapper,
+// which survives TERM through a trap handler (children do not inherit one) and records the exit. It lives with
+// the job, so the limit holds after Pi quits. ponytail: needs setsid and pgrep (util-linux, procps); without
+// them the limit is not enforced. The exit is written before the watchdog's group is stopped, so a watchdog
+// waking in between sees the job ended.
+const WRAPPER = `"$0" -c "$1" </dev/null & c=$!; w=
+if [ -n "$3" ]; then
+  trap ':' TERM
+  setsid sh -c 'sleep "$3"; [ -e "$2" ] && exit 0; kill -0 "$1" 2>/dev/null || exit 0; : > "$2.timeout"
+    kill -TERM -- -"$1" 2>/dev/null; sleep 5
+    for p in $(pgrep -g "$1" 2>/dev/null); do [ "$p" = "$1" ] || kill -KILL "$p" 2>/dev/null; done' _ $$ "$2" "$3" </dev/null >/dev/null 2>&1 &
+  w=$!
+fi
+wait $c; code=$?
+while kill -0 $c 2>/dev/null; do wait $c; code=$?; done
+printf '%s\\n' "$code" > "$2.tmp" && mv "$2.tmp" "$2"
+[ -n "$w" ] && kill -- -$w 2>/dev/null`;
 
-export interface StartOptions { command: string; name?: string; cwd: string; owner: string; wake?: boolean }
+export interface StartOptions { command: string; name?: string; cwd: string; owner: string; wake?: boolean; timeout?: number }
 
 /** Starts the command detached, in its own process group and session, writing to the job's log. */
 export function startJob(root: string, options: StartOptions): Job {
+  if (process.platform === "win32") throw new Error("background jobs are not supported on Windows yet");
   const command = options.command.trim();
   if (!command) throw new Error("command is empty");
   if (!existsSync(options.cwd) || !statSync(options.cwd).isDirectory()) throw new Error(`cwd is not a directory: ${options.cwd}`);
@@ -101,7 +123,8 @@ export function startJob(root: string, options: StartOptions): Job {
   let pid: number | undefined;
   try {
     // ponytail: one shell for every job; a per-job shell option if someone needs fish or zsh syntax.
-    const child = spawn("/bin/sh", ["-c", WRAPPER, SHELL, command, path.join(dir, "exit")], {
+    const limit = options.timeout && options.timeout > 0 ? String(Math.ceil(options.timeout)) : "";
+    const child = spawn("/bin/sh", ["-c", WRAPPER, SHELL, command, path.join(dir, "exit"), limit], {
       cwd: options.cwd, detached: true, stdio: ["ignore", log, log], env: { ...process.env, PI_ANO_JOB: id },
     });
     pid = child.pid;
@@ -112,6 +135,7 @@ export function startJob(root: string, options: StartOptions): Job {
   const meta: JobMeta = {
     version: 1, id, name: (options.name?.trim() || command.split("\n")[0]!).slice(0, 80), command, cwd: options.cwd,
     startedAt: new Date().toISOString(), pid: pid ?? 0, owner: options.owner, ownerPid: process.pid, wake: options.wake ?? true,
+    ...(options.timeout && options.timeout > 0 ? { timeout: Math.ceil(options.timeout) } : {}),
   };
   const temporary = path.join(dir, "meta.json.tmp");
   writeFileSync(temporary, JSON.stringify(meta), { mode: 0o600 });
@@ -207,4 +231,5 @@ export function formatDuration(ms: number): string {
 }
 export const duration = (job: Job, now = Date.now()) => formatDuration((job.endedAt ? Date.parse(job.endedAt) : now) - Date.parse(job.startedAt));
 export const stateText = (job: Job) =>
-  job.state === "running" ? "running" : job.state === "killed" ? "stopped" : job.state === "lost" ? "ended (no exit code)" : `exit ${job.code}`;
+  job.state === "running" ? "running" : job.timedOut ? `stopped after ${job.timeout}s (timeout)` : job.state === "killed" ? "stopped"
+    : job.state === "lost" ? "ended (no exit code)" : `exit ${job.code}`;

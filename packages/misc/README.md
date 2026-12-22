@@ -28,7 +28,7 @@ One tool, `background`, with an `action` (about 290 tokens per request with its 
 
 | Action | Arguments | Does |
 |---|---|---|
-| `run` | `command`, `name?`, `cwd?` | Starts the command and returns its id (`j1a2b3c`) at once. |
+| `run` | `command`, `name?`, `cwd?`, `timeout?` | Starts the command and returns its id (`j1a2b3c`) at once. With `timeout` (seconds), the job gets TERM when it runs out, then KILL 5 s later; the wake-up says "stopped after Ns (timeout)". The limit is enforced by the job's own wrapper, so it holds after Pi quits (needs `setsid` and `pgrep`, standard on Linux). |
 | `logs` | `id`, `lines?` or `from?` | The last `lines` lines (default 40, at most 400), or the bytes after offset `from`, with the next offset. At most 16 KB. |
 | `status` | `id?` | The project's jobs (running first), or one job with its command, cwd and log path. |
 | `wait` | `id?`, `timeout?` | Blocks until the job ends (all of this session's running jobs without `id`), up to `timeout` seconds (default 60, at most 600). |
@@ -65,7 +65,14 @@ grows unchecked. Finished jobs older than the retention period are removed when 
 
 `/jobs` or Shift+↓ (or a click on the `[bg …]` button in pi-ano-ui's status line) opens the dock at the
 bottom of the main column: every job of the project, running first, with the selected job's last
-output lines. `/jobs <id>` opens one job.
+output lines. `/jobs <id>` opens one job; `/jobs logs <id>` prints its last 40 lines and `/jobs kill <id>`
+stops it, without opening the dock.
+
+`/bg [--timeout <seconds>] [--name <name>] <command>` starts a job yourself, in the current folder: a dev
+server or a long test run, say. It shows in the dock like the agent's jobs, and its end is shown in the chat
+without starting an agent turn.
+
+Background jobs need Linux or macOS; on Windows, starting one fails with a clear message.
 
 | Key | List | Details |
 |---|---|---|

@@ -27,7 +27,7 @@ type Params = Static<typeof backgroundSchema>;
 /** What the model sees every request: the declaration plus one system-prompt line and one guideline. */
 export const BACKGROUND_TOOL_TEXT = {
   description: "Shell jobs that run in the background: builds, test suites, dev servers, watchers, anything slow or endless. "
-    + "Actions: run {command, name?, cwd?} starts it and returns its id at once; logs {id, lines?} shows the output's last lines (default 40), "
+    + "Actions: run {command, name?, cwd?, timeout?} starts it and returns its id at once (timeout: seconds before it is stopped); logs {id, lines?} shows the output's last lines (default 40), "
     + "or {id, from} the bytes after offset from; status {id?} lists the project's jobs or shows one; wait {id?, timeout?} blocks until it ends "
     + "(default 60 s, max 600); kill {id} stops its whole process group. When a job ends you get a message with its exit code, duration and output tail: "
     + "don't poll or sleep, carry on with other work or end your turn. Jobs survive Pi quitting.",
@@ -160,7 +160,7 @@ export default function background(pi: ExtensionAPI): void {
     return ended;
   }
   function rerun(job: Job): Job {
-    const next = startJob(root, { command: job.command, name: job.name, cwd: job.cwd, owner: session, wake: false });
+    const next = startJob(root, { command: job.command, name: job.name, cwd: job.cwd, owner: session, wake: false, ...(job.timeout ? { timeout: job.timeout } : {}) });
     watch();
     return next;
   }
@@ -197,7 +197,8 @@ export default function background(pi: ExtensionAPI): void {
     switch (params.action) {
       case "run": {
         if (!params.command?.trim()) throw new Error("run needs command");
-        const job = startJob(root, { command: params.command, ...(params.name ? { name: params.name } : {}), cwd: path.resolve(cwd, params.cwd ?? "."), owner: session });
+        const job = startJob(root, { command: params.command, ...(params.name ? { name: params.name } : {}), cwd: path.resolve(cwd, params.cwd ?? "."), owner: session,
+          ...(params.timeout && params.timeout > 0 ? { timeout: Math.min(params.timeout, 7 * 86_400) } : {}) });
         watch();
         return { text: `Started ${job.id} "${job.name}" (pid ${job.pid}). You'll get a message when it ends; logs ${job.id} reads its output.`, details: { id: job.id, pid: job.pid, log: job.log } };
       }
@@ -275,8 +276,46 @@ export default function background(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("jobs", {
-    description: "Background jobs: the dock (or /jobs <id> for one job)",
-    handler: async (args, context) => openDock(context, args.trim() || undefined),
+    description: "Background jobs: the dock; /jobs <id> opens one, /jobs logs <id> prints its output, /jobs kill <id> stops it",
+    handler: async (args, context) => {
+      const [verb, id, extra] = args.trim().split(/\s+/);
+      if (verb !== "logs" && verb !== "kill") return openDock(context, verb || undefined);
+      if (!id || extra) return context.ui.notify(`Usage: /jobs ${verb} <id>`, "warning");
+      let job: Job;
+      try { job = find(id); } catch (error) { return context.ui.notify(error instanceof Error ? error.message : String(error), "error"); }
+      if (verb === "logs") {
+        markSeen(job);
+        const tail = tailLines(job.log, 40, 8192);
+        return context.ui.notify(`${job.id} ${job.name} · ${stateText(job)} · ${duration(job)}\n${tail.text || "(no output yet)"}\nFull log: ${job.log}`, "info");
+      }
+      if (job.state !== "running") return context.ui.notify(`${job.id} already ended: ${stateText(job)}.`, "info");
+      const ended = await stopByPerson(job);
+      context.ui.notify(`Stopped ${ended.id} ${ended.name} after ${duration(ended)}.`, "info");
+    },
+  });
+  // The person starts a job: it shows in the dock and its end is shown, not sent to the agent as a turn.
+  pi.registerCommand("bg", {
+    description: "Run a shell command as a background job: /bg [--timeout <seconds>] [--name <name>] <command>",
+    handler: async (args, context) => {
+      let rest = args.trim(), timeout: number | undefined, name: string | undefined;
+      for (;;) {
+        const flag = /^--(timeout|name)\s+("[^"]*"|\S+)\s*/.exec(rest);
+        if (!flag) break;
+        const value = flag[2]!.replace(/^"|"$/g, "");
+        if (flag[1] === "timeout") {
+          timeout = Number(value);
+          if (!(timeout > 0)) return context.ui.notify("--timeout takes a number of seconds", "warning");
+        } else name = value;
+        rest = rest.slice(flag[0].length);
+      }
+      if (!rest) return context.ui.notify("Usage: /bg [--timeout <seconds>] [--name <name>] <command>", "warning");
+      if (!root) return context.ui.notify("No session is active", "error");
+      try {
+        const job = startJob(root, { command: rest, ...(name ? { name } : {}), cwd: context.cwd, owner: session, wake: false, ...(timeout ? { timeout } : {}) });
+        watch();
+        context.ui.notify(`Started ${job.id} ${job.name}${timeout ? ` (stops after ${timeout}s)` : ""}. /jobs shows it.`, "info");
+      } catch (error) { context.ui.notify(`Could not start: ${error instanceof Error ? error.message : String(error)}`, "error"); }
+    },
   });
   if (config.shortcut !== "off" && typeof pi.registerShortcut === "function") {
     pi.registerShortcut(config.shortcut, { description: "Open the background jobs dock", handler: context => openDock(context) });
