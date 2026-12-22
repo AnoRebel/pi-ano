@@ -1,5 +1,12 @@
 # @anorebel/pi-ano-misc
 
+## 0.15.1
+
+### Patch Changes
+
+- a231eaa: Docs: new screenshots for `/btw`, `/goal`, live sub-agent cards and the roster, a Fusion council, and the jobs dock; refreshed screenshots with the slate sidebar and compact footer. The settings README now credits the Jobs tab to pi-ano-misc instead of pi-background-tasks.
+- @anorebel/pi-ano-shared@0.15.1
+
 ## 0.15.0
 
 ### Minor Changes

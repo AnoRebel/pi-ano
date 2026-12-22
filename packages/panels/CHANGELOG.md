@@ -1,5 +1,13 @@
 # @anorebel/pi-ano-panels
 
+## 0.15.1
+
+### Patch Changes
+
+- Updated dependencies [a231eaa]
+  - @anorebel/pi-ano-ui@0.15.1
+  - @anorebel/pi-ano-shared@0.15.1
+
 ## 0.15.0
 
 ### Patch Changes

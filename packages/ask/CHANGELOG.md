@@ -1,5 +1,15 @@
 # @anorebel/pi-ano-ask
 
+## 0.15.1
+
+### Patch Changes
+
+- Updated dependencies [a231eaa]
+- Updated dependencies [90530a9]
+  - @anorebel/pi-ano-settings@0.15.1
+  - @anorebel/pi-ano-ui@0.15.1
+  - @anorebel/pi-ano-shared@0.15.1
+
 ## 0.15.0
 
 ### Patch Changes
