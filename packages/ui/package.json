@@ -43,12 +43,12 @@
     "extensions": [
       "./dist/hub/index.js",
       "./dist/extension.js",
+      "./dist/clipboard/index.js",
+      "./dist/diff-review/index.js",
+      "./dist/prompt-stash/index.js",
       "./dist/panel-sources/todo.js",
       "./dist/panel-sources/workers.js",
-      "./dist/panel-sources/lens.js",
-      "./dist/clipboard/index.js",
-      "./dist/prompt-stash/index.js",
-      "./dist/diff-review/index.js"
+      "./dist/panel-sources/lens.js"
     ],
     "themes": [
       "./themes/*.json"

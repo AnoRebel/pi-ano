@@ -28,12 +28,13 @@
     "release:version": "bun scripts/version.ts"
   },
   "devDependencies": {
+    "@changesets/cli": "3.1.0",
     "@earendil-works/pi-coding-agent": "catalog:",
     "@earendil-works/pi-tui": "catalog:",
     "@types/node": "catalog:",
+    "pi-feedback": "^0.1.0",
     "typebox": "^1.4.8",
-    "typescript": "catalog:",
-    "@changesets/cli": "3.1.0"
+    "typescript": "catalog:"
   },
   "version": "0.17.0",
   "license": "MIT",

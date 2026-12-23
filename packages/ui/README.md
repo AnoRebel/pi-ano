@@ -4,7 +4,9 @@ The terminal interface for [pi-ano](https://github.com/AnoRebel/pi-ano). It moun
 collapsible panels (activity, context, todos, subagents, tools, workspace, and diagnostics or jobs when a
 provider registers them) as a split column or as widgets above the composer, plus an activity status
 line. It also hosts the dialogs other pi-ano packages open (questions, approvals, the settings hub)
-and listens for panels contributed by other extensions.
+and listens for panels contributed by other extensions. It also holds the `/settings-hub`, the
+TODOS, SUBAGENTS and DIAGNOSTICS panel sources, the clipboard image preview, the prompt stash and
+`/diff` review.
 
 ![Default workbench: slate sidebar, tool cards and the compact footer](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/ui-default.png)
 
@@ -16,6 +18,33 @@ pi install npm:@anorebel/pi-ano-ui
 
 As a library (dialog host, panel registry, palettes, render helpers): `npm install @anorebel/pi-ano-ui`
 or `jsr:@anorebel/pi-ano-ui`.
+
+Since 0.18 this package also holds what were `@anorebel/pi-ano-settings`, `-panels`, `-clipboard`,
+`-prompt-stash` and `-diff-review`. Their commands, settings and config files are unchanged.
+
+### Extensions in this package
+
+| Extension | File | Adds |
+|---|---|---|
+| Settings hub | `dist/hub/index.js` | `/settings-hub`; see [Settings hub](#settings-hub) |
+| UI | `dist/extension.js` | The sidebar, status row, tool cards, composer and dialog host described below |
+| Clipboard preview | `dist/clipboard/index.js` | A preview of a pasted clipboard image; see [Clipboard image preview](#clipboard-image-preview) |
+| Diff review | `dist/diff-review/index.js` | `/diff`; see [Diff review](#diff-review) |
+| Prompt stash | `dist/prompt-stash/index.js` | Stashing drafts; see [Prompt stash](#prompt-stash) |
+| TODOS panel | `dist/panel-sources/todo.js` | rpiv-todo tasks in the sidebar; see [the panels](#todos-subagents-and-diagnostics-panels) |
+| SUBAGENTS panel | `dist/panel-sources/workers.js` | Sub-agent runs in the sidebar |
+| DIAGNOSTICS panel | `dist/panel-sources/lens.js` | pi-lens findings in the sidebar |
+
+### Turning one extension off
+
+Each extension can be switched off on its own, with `pi config` or a filter on the package's
+entry in `settings.json` (paths are relative to the package):
+
+```json
+{ "source": "npm:@anorebel/pi-ano-ui", "extensions": ["-dist/diff-review/index.js"] }
+```
+
+The hub has to stay on for the other packages' settings tabs to show.
 
 ## What it adds
 
@@ -39,7 +68,7 @@ or `jsr:@anorebel/pi-ano-ui`.
 | Composer | Framed composer (`composer`, off) | `comfortable` or `compact`: a box around whichever editor is mounted, a `›` prompt mark (comfortable), the project, model and thinking level on the bottom edge, Pi's working status kept on the top edge, at least four rows, wheel scrolling for long prompts, and the caret's `[image-N]` painted as one object. |
 | Composer | Prompt selection (`composerSelection`, off) | `Ctrl+A` selects the prompt, `Ctrl+C` copies a non-empty prompt, typing or Backspace replaces the selection, a click on `[paste #N]` expands or collapses that paste. |
 | Composer | Text selection (`textSelection`, on) | Select part of the prompt with Shift+arrows, or by dragging inside the input in fullscreen. Backspace or Delete removes exactly the selection, typing or pasting replaces it, `Ctrl+C` copies it. See [Selecting text in the input](#selecting-text-in-the-input). |
-| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, panel style (slate or boxed), mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, image shelf, token rate, MCP activity, thinking fold, callouts, turn log, files modified, files panel (on by default); text selection (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only); Todos: stale todo reminder (on) and after how many turns (3), used by [pi-ano-panels](https://github.com/AnoRebel/pi-ano/tree/main/packages/panels#stale-todo-reminder). Changes apply immediately (tool cards: to new tool rows). |
+| Settings tab | Appearance | Sidebar side, width (20/24/30/40%), layout mode, layout preset, panel style (slate or boxed), mount, theme, light or dark, Browse themes (opens `/ui theme`); tool cards, image tokens, image shelf, token rate, MCP activity, thinking fold, callouts, turn log, files modified, files panel (on by default); text selection (on by default); image hover, framed composer, prompt selection (off by default); dialog placement (read-only); Todos: stale todo reminder (on) and after how many turns (3), used by the [TODOS panel](#stale-todo-reminder). Changes apply immediately (tool cards: to new tool rows). |
 
 Layout modes: `full` is the default; `focused` drops the sidebar and keeps only the status line;
 `wide` widens the sidebar to 40% (beyond 40 columns on wide terminals); `auto` picks `focused` below 100 columns, `wide` from 240 columns,
@@ -239,7 +268,7 @@ not files changed by `bash`.
 }
 ```
 
-`todoReminder` and `todoReminderTurns` (1–20) are read by pi-ano-panels' stale todo reminder: it
+`todoReminder` and `todoReminderTurns` (1–20) are read by the TODOS panel's stale todo reminder: it
 adds ~40 tokens plus ~10 per open task to a request, only while rpiv-todo tasks sit untouched that many
 turns. These are the defaults. A file that fails to parse is ignored with one warning, and the defaults are used.
 
@@ -254,11 +283,10 @@ Dialog placement is read from `~/.pi/agent/pi-ano/dialogs.json` (see
 - **Panels.** Other extensions register sidebar panels on the `pi-ano:panel:register:v1` event
   (`registerPanel` in this package). The UI listens from load time and draws registered `todos`,
   `subagents` and `diagnostics` panels in place of its placeholders.
-  [`@anorebel/pi-ano-panels`](https://github.com/AnoRebel/pi-ano/tree/main/packages/panels#readme) supplies all three.
+  This package's [panel sources](#todos-subagents-and-diagnostics-panels) supply all three.
 - **Dialogs.** `mountDialog` is the one dialog host: `ask`, `automode` and `settings` open their
   forms through it, with placement from `dialogs.json`.
-- **Settings.** Registers the Appearance tab with
-  [`@anorebel/pi-ano-settings`](https://github.com/AnoRebel/pi-ano/tree/main/packages/settings#readme) when the hub is loaded.
+- **Settings.** Registers the Appearance tab with the [settings hub](#settings-hub) when the hub is loaded.
 
 The library also exports the card renderers (`DiffView`, `ReadGrouper`, `createDiffTools`), the
 image-token helpers, a narrow-screen drawer and a subagent RPC client. The drawer and subagent
@@ -278,3 +306,353 @@ See the [module map](https://github.com/AnoRebel/pi-ano/blob/main/docs/modules.m
 and [UI merge map](https://github.com/AnoRebel/pi-ano/blob/main/docs/ui-merge-map.md).
 
 MIT License
+
+## Settings hub
+
+<!-- Was @anorebel/pi-ano-settings until 0.18. -->
+
+A settings hub for [pi-ano](https://github.com/AnoRebel/pi-ano): `/settings-hub` opens one tabbed
+screen for Pi's own settings and for every pi-ano package that registers a settings owner. The hub
+keeps no second copy of anyone's settings. Each owner supplies its rows and saves its own
+changes, and a row that belongs to another command hands off to it instead.
+
+![Settings hub](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/settings-hub.png)
+
+![MCP tab](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/mcp.png)
+
+![Jobs tab: this project's background jobs, with Stop on the running one, and the job settings](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/jobs.png)
+
+Other packages register their tabs through the owner API in `@anorebel/pi-ano-shared`
+(`registerOwner`, `SettingsOwner`, `SettingsRow`); it used to be the `./owners` subpath of
+`@anorebel/pi-ano-settings`.
+
+### What it adds
+
+`/settings-hub` opens in an idle terminal session when no approval, question or other owned
+dialog is open.
+
+| Tab | Source | Rows |
+|---|---|---|
+| General | Pi settings | Startup display, collapse changelog, the Ctrl+G editor (saved as User defaults with Save); `/settings` handoff. |
+| Models | built in | This session's model and thinking level; the default model, default thinking and the models Ctrl+P cycles through (saved to Pi's settings); `/login`, `/logout`. |
+| Tools | built in | One toggle per tool, for this session only; permission policy points to the Automode tab. |
+| MCP | built in | With pi-mcp-adapter loaded, its live status (state and tool count per server, from its `pi-mcp-adapter/status/v1` event). Before that, servers from the files it loads, in its precedence order: its `imports` (Claude Code, Cursor, OpenCode, VS Code, Windsurf), `~/.config/mcp/mcp.json`, `~/.agents/mcp.json`, `~/.agents/mcp/mcp.json`, `~/.pi/agent/mcp.json`, `~/.pi/agent/mcp-adapter.json`, then the project's `.mcp.json`, `.pi/mcp.json` and `.pi/mcp-adapter.json`; `disabled: true` and Pi's `enabled: false` both count as disabled. With pi-mcp-adapter loaded, a server row prepares `/mcp-adapter enable\|disable <name>`; `/mcp` adds, signs in or removes. |
+| Jobs | pi-ano-misc | This project's background jobs (Stop on a running one asks first) and the job settings: keep running after Pi quits, footer, dock shortcut, log cap, retention. Shown when misc is loaded. With pi-background-tasks loaded, its jobs are listed here too (refresh, stop one, stop all). |
+| Sessions | built in, when `@moyai/pi-session-hoarder` is installed | Session backups: turn them on or off, how often a copy is saved, location, size on disk, and **Prune old copies**, which deletes superseded copies no session record or upload receipt points to (never anything from the last hour). Writes hoarder's own `session-hoarder.json`; on/off and the interval apply after `/reload` (`↻`, Ctrl+R in the hub). |
+| Appearance, Ask, Search, Automode, Subagents, Memory, Helpers | other packages | Shown only when that package (ui, ask, search, automode, subagents, memory, pringled) registered its owner this session. Appearance also holds diff-review's **Git diff** group (formatter, viewer app and their custom commands), so it shows when only diff-review is loaded. Subagents holds whether failed runs pass their last text to the agent, `@name` mentions and the stop-waiting key, each applied after `/reload`. Helpers also holds pringled's **Browser review (/feedback)** add-on: its status and size, **Install (~195 MB)** and **Remove**, applied without a reload. |
+
+#### Rows and what Enter does
+
+The value column shows what a row does: `[x]` toggles, `▾` opens a picker, `✎` an input, `›` a
+list editor, `▶` runs, `↗` hands off. Read-only rows are dimmed and tagged `(read-only)`.
+
+| Kind | Enter |
+|---|---|
+| toggle | Flips the value. |
+| choice | Opens a picker of every option with its description, the current one marked `●`. Type to filter, `↑`/`↓`, Enter selects, Esc clears the filter, then cancels. |
+| model | The same picker over the models of signed-in providers, grouped by provider; optional model rows start with Off. |
+| text, number, secret | An inline input. Enter validates (ranges, whole numbers, the owner's check) and saves; the error shows in red until fixed. A secret starts empty, is masked while typed, and is never displayed. |
+| list | A multi-select: Space enables or disables, `shift+↑`/`shift+↓` (or `alt`) or the `↑ ↓` marks reorder enabled items, Enter saves, Esc cancels. Clicking an item toggles it. |
+| action | Runs now (for example Refresh, Stop); destructive ones ask first. |
+| handoff | Closes the hub and puts its command in an empty composer; you press Enter. |
+| readonly | Shows where and how to change the value. |
+
+The editor takes the list's place; the tabs, help and footer stay where they are, and the key
+line describes the open editor. An unavailable row says why on Enter.
+
+#### When changes apply
+
+- General drafts its edits: Save writes the User defaults, Undo and Default reset the draft,
+  and closing with unsaved edits asks first.
+- Every other tab applies a change at once through its owner ("Changes apply immediately" in
+  the footer), shows `✓ <setting>: <value>` (or `✗` and the reason), and offers Undo for the
+  last change on that tab. A change that relaxes a protection (automode off, Allow all, a
+  classifier, a lower threshold) asks the owner's confirmation first, Undo included.
+- A few rows only take effect after Pi reloads, because their value is read once when the
+  extension loads or the session starts: Sessions' on/off and save interval (and Ask's legacy
+  tool on a Pi without tool switching; elsewhere it switches at once). They carry `↻` after the label. Once one changes, the footer says
+  `↻ Reload needed · Ctrl+R` and a **Reload now** button appears; either closes the hub and
+  reloads Pi (the same as `/reload`). Rows that apply to new sessions or the next startup
+  (default model, Ctrl+P models, General) say so in their help instead.
+- General's **Ctrl+G editor** (`↻`) picks what Pi's "edit in external editor" key
+  (`app.editor.external`) runs: Default removes `externalEditor` from the User settings.json,
+  so Pi falls back to `$VISUAL`, then `$EDITOR`, then nano (the picker shows what that resolves
+  to); the presets are the editors found on PATH (nvim, vim, nano, hx, micro, `emacs -nw`, kak,
+  `code --wait`, `cursor --wait`, `zed --wait`, `subl -w`); **Custom…** moves to **Ctrl+G
+  command**, where any one-line command can be typed (a program missing from PATH only warns).
+  Pi splits the command on single spaces with no shell and appends the file path, so quotes are
+  passed through as they are: use a small wrapper script for anything that needs quoting. The
+  value is written atomically (temp file and rename, other keys kept). Pi (and Pi-Bolt) read it
+  only at startup and on `/reload`, so after Save the hub shows `↻ Reload needed · Ctrl+R`. A
+  Project `externalEditor` still wins; the help shows what Ctrl+G runs now and where it comes from.
+
+Keys: `tab`/`shift+tab` or `←`/`→` switch tabs, `↑`/`↓` move, `enter`/`space` change or open a
+row, `/` searches, `ctrl+↑`/`ctrl+↓` jump between groups, `esc` closes (or closes the open
+editor). The mouse selects rows, options and buttons, and scrolls.
+
+### How it connects
+
+Owners register on the `pi-ano:settings-owner:register:v1` event at `session_start`, scoped to
+the session. `registerOwner` (from `@anorebel/pi-ano-shared`) throws when no hub is listening, so packages treat the hub
+as optional:
+
+```ts
+import { registerOwner } from "@anorebel/pi-ano-shared";
+
+pi.on("session_start", (_event, ctx) => {
+  try {
+    registerOwner(pi, ctx.sessionManager.getSessionId(), {
+      id: "mine", title: "Mine", tabs: ["tools"],
+      rows: () => [
+        { id: "mine:on", label: "Enabled", group: "Mine", scope: "Owner", kind: "toggle", value: enabled, help: "…" },
+        { id: "mine:model", label: "Model", group: "Mine", scope: "Owner", kind: "model", optional: true, value: model ?? "", help: "…" },
+        { id: "mine:x", label: "X", group: "Mine", scope: "Owner", kind: "readonly", value: "on", help: "…", changeHint: "Edit mine.json." },
+      ],
+      set(id, value) { /* validate, persist, apply; a returned string replaces the ✓ line */ },
+      confirm(id, value) { return id === "mine:on" && value === false ? { title: "Turn it off?", message: "…" } : undefined; },
+    });
+  } catch { /* hub not installed */ }
+});
+```
+
+The row contract (`SettingsRow` in `@anorebel/pi-ano-shared`) is additive: rows written for the
+older `toggle | choice | handoff | readonly` kinds work unchanged. Model rows need no choices; the
+hub lists the host's available models (`provider/id` values). Set `reload: true` on a row whose change applies only after `/reload`; the hub marks it `↻` and offers Ctrl+R. The picker and inputs are exported
+from `@anorebel/pi-ano-ui/dist/hub/editors.js` (`createPicker`, `createInputEditor`, `modelChoices`).
+
+- [`ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#readme),
+  [`ask`](https://github.com/AnoRebel/pi-ano/tree/main/packages/automode#ask-the-user-ask_user),
+  [`automode`](https://github.com/AnoRebel/pi-ano/tree/main/packages/automode#readme),
+  [`search`](https://github.com/AnoRebel/pi-ano/tree/main/packages/search#readme),
+  [`subagents`](https://github.com/AnoRebel/pi-ano/tree/main/packages/subagents#readme),
+  [`misc`](https://github.com/AnoRebel/pi-ano/tree/main/packages/misc#readme) (Jobs) and
+  [`pringled`](https://github.com/AnoRebel/pi-ano/tree/main/packages/misc#pringled-helpers) (Helpers) register owners.
+- The hub uses `@anorebel/pi-ano-ui`'s dialog host (placement `settings`, centered by default),
+  and announces itself on `local-permissions:ui-lease`. It closes when another owner's dialog
+  takes a lease or a question or permission wait starts.
+- Jobs rows come from pi-ano-misc's own owner. When pi-background-tasks is loaded, the hub also lists
+  its jobs over its host EventBus v1 (`pi-background-tasks:host:request:v1`).
+- Sessions reads and writes session hoarder's documented `<agent dir>/session-hoarder.json`, and scans its storage folder directly.
+- Models saves defaults through Pi's `SettingsManager` (as General does). Each method is probed,
+  so on a host without one (Pi-Bolt's 1.7 API may lack some) that row turns read-only and points
+  to `/model`, `/settings` or `/scoped-models`. The Ctrl+P list applies to new sessions; there is
+  no extension API to change the current session's scope.
+- The hub never writes MCP config: pi-mcp-adapter owns it, so server rows prepare its own
+  `/mcp-adapter enable|disable` command (plain server names only) and are read-only without it.
+
+See the [module map](https://github.com/AnoRebel/pi-ano/blob/main/docs/modules.md).
+
+MIT License
+
+## TODOS, SUBAGENTS and DIAGNOSTICS panels
+
+<!-- Was @anorebel/pi-ano-panels until 0.18. -->
+
+Three sidebar panels for the [pi-ano UI](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#readme):
+todos from rpiv-todo, subagent runs from pi-ano-subagents or pi-subagents, and diagnostics from pi-lens. Each panel
+reads its provider's public signals (session entries, event-bus RPC, events) and imports none of
+them, so a missing provider only changes what the panel says.
+
+![Todos, subagents and diagnostics panels](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/panels.png)
+
+### What it adds
+
+| Panel | Provider | Source |
+|---|---|---|
+| TODOS (`todos`) | rpiv-todo | Replays the session branch: the latest `rpiv-todo-state` custom entry, else the last `todo` tool result. The header shows progress (`2/5`); a list longer than the panel hides completed rows first and ends with `+3 more (2 completed, 1 pending)`. Finished rows get out of the way at run boundaries: when every task is done the list clears as the run ends, otherwise completed rows stay until your next prompt. This is read from the branch (prompts and runs in it), so `/reload`, resuming and compaction show the same list; rpiv-todo's own data is untouched. Refreshes after `todo` calls, prompts, run ends, tree moves and compaction. Says "rpiv-todo not loaded" when there is no `todo` tool. |
+| SUBAGENTS (`subagents`) | pi-ano-subagents or pi-subagents | Asks for `pi-ano:subagents:runs:v1` at `session_start` and redraws on each push from [pi-ano-subagents](https://github.com/AnoRebel/pi-ano/tree/main/packages/subagents#readme). When that does not answer, calls pi-subagents' `subagents:rpc:v1` `status` method after `subagents:rpc:v1:ready`, the `subagent:*` change events and each `subagent` tool call. Shows running and finished runs with elapsed time and, from pi-ano-subagents, cost and the fleet shortcut (`ctrl+alt+s`; the panel itself takes no input), or "no subagent tool loaded". |
+| DIAGNOSTICS (`diagnostics`) | pi-lens | Listens for `pilens:diagnostics` (v1, highest `seq` wins) and shows error and warning counts per file. Stays out of the sidebar until pi-lens is loaded or has sent an event. |
+
+#### Stale todo reminder
+
+When tasks are open and the model has gone 3 turns (assistant replies) without a `todo` call, each
+model request ends with a short reminder that lists the open tasks (`#2 [in_progress] write tests`)
+and asks it to update the list if it is out of date. It is added per request through Pi's `context`
+hook, after the last message so the cached prefix is kept, only while the list is stale, and is never
+saved in the session. Cost: ~40 tokens plus ~10 per open task (at most 10 listed), only on stale requests.
+Off when rpiv-todo is not loaded.
+
+The settings are in the UI's `ui.json` (Settings → UI → Todos): `todoReminder` (on) and
+`todoReminderTurns` (3; 1–20, the hub offers 2, 3, 5 and 8). There are no commands or config files of
+this package's own.
+
+### How it connects
+
+Each panel registers on the UI's `pi-ano:panel:register:v1` event at `session_start`
+(`registerPanel` from `@anorebel/pi-ano-ui`), and the UI draws it in place of its placeholder of
+the same id. The extension entry points are `dist/todo.js`, `dist/workers.js` and `dist/lens.js`.
+
+See the [module map](https://github.com/AnoRebel/pi-ano/blob/main/docs/modules.md#other-packages).
+
+MIT License
+
+## Clipboard image preview
+
+<!-- Was @anorebel/pi-ano-clipboard until 0.18. -->
+
+Shows a preview of a pasted clipboard image above the composer, so you can see what you are about
+to send. It watches the draft for Pi's clipboard image paths (`pi-clipboard-<uuid>.png` and
+similar in the temp directory) and renders the most recent one.
+
+### What it adds
+
+A widget (`clipboard-image-preview`) in the terminal UI, with a heading such as
+`2 pasted images · PNG preview · latest shown` and the image below it.
+
+- PNG, JPEG, GIF, WebP and BMP; files over 5 MiB are skipped with a message.
+- Only regular files matching Pi's clipboard path pattern are read, without following symlinks.
+- The image is at most 80 columns wide and 10 rows tall. Below 12 terminal rows only the heading
+  is shown. The attachment is sent either way.
+
+No commands, settings or config files.
+
+### How it connects
+
+Standalone: no pi-ano dependencies. It renders as a widget and does not replace the editor, so it
+works alongside other editor or footer extensions.
+
+Part of [pi-ano](https://github.com/AnoRebel/pi-ano). MIT License
+
+## Prompt stash
+
+<!-- Was @anorebel/pi-ano-prompt-stash until 0.18. -->
+
+Local Prompt Stash: save drafts and bring them back from a searchable picker, without replacing
+Atelier or the queue editor. **Alt+S** stashes the current draft; with an empty composer it opens
+the picker.
+
+![Prompt stash picker](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/prompt-stash.png)
+
+Run `/reload` when idle after changing this extension.
+
+### Use
+
+- **Alt+S** saves a nonempty draft and clears the composer. With an empty composer, it opens the picker.
+- **`/stash`** opens the picker. Type words to filter the full prompt text; all words must match, regardless of case.
+- **↑ / ↓** selects a prompt. **Enter** restores it. A different unfinished draft is saved first; a failed save leaves the composer unchanged. Restored prompts remain reusable.
+- **Ctrl+N** adds a multiline prompt. **Ctrl+D** removes the selected result. **Ctrl+X** asks before clearing all saved prompts. **Esc** closes the picker.
+- **`/stash add [text]`** saves text, or opens a multiline editor when text is omitted.
+- **`/stash remove <id>`** removes one prompt by its displayed ID.
+- **`/stash clear`** asks before deleting prompts. Prompts another session saves after the confirmation opens are retained.
+- **`/stash shortcut`** changes the binding and reloads Pi. Pi must be idle. Plain typing keys and core/fullscreen shortcut conflicts are rejected; Pi reports extension-level conflicts.
+
+The status rail shows only a count when the stash is nonempty. The picker adapts from side-by-side list/preview to a stacked layout. On extremely small terminals it asks you to enlarge the terminal; Esc still closes it.
+
+### Storage and safety
+
+`~/.pi/agent/prompt-stash.json` (or `$PI_CODING_AGENT_DIR/prompt-stash.json`) uses the upstream file format and also holds the shortcut. It is plain text with mode `0600`: **do not stash secrets**. Keep the stash and its lock/temporary files out of any dotfiles you sync.
+
+Each write acquires an exclusive lock, reads the latest file, and replaces it atomically. Contention fails without clearing your draft; try again. A crashed process can leave `prompt-stash.json.lock`: remove it only after checking that no process is writing the stash. Invalid files are not silently replaced.
+
+Counts refresh when this session interacts with the stash; there is no background file watcher. Clipboard image paths are saved as text, not copied image data, so temporary attachments can expire.
+
+### How it connects
+
+While the picker or an editor is open, the stash holds a `local-permissions:ui-lease`, so the
+[settings hub](#settings-hub) and
+[pringled](https://github.com/AnoRebel/pi-ano/tree/main/packages/misc#pringled-helpers)'s helpers wait for it.
+The legacy local permissions extension also waits for active stash dialogs to close before opening a new approval. It otherwise prompts after the configured typing-idle timeout, even with an unfinished draft.
+
+Uses `@anorebel/pi-ano-shared` for abortable dialogs. Part of [pi-ano](https://github.com/AnoRebel/pi-ano).
+
+### Provenance
+
+Adapted from [pi-prompt-stash](https://github.com/utpalsinghdev/pi-extensions/tree/main/packages/pi-prompt-stash), version 0.1.0, commit `d56c5cd94d296843e8710f257800fca77707126d`. Upstream copyright and MIT license are retained in `LICENSE`.
+
+Local changes: searchable picker, safe restore/clear, locked storage, status-only UI, lifecycle cancellation, and coordination with the local permission guard. No third-party npm dependencies were added. Tests: `bun test packages/prompt-stash`.
+
+## Diff review
+
+<!-- Was @anorebel/pi-ano-diff-review until 0.18. -->
+
+Review Git changes without leaving Pi. `/diff` opens an overlay that lists the working tree's
+changed files (staged, unstaged and untracked) beside the selected file's diff. From there you can
+ask the agent to explain a file or a hunk. The list refreshes after `write`, `edit` and `bash`
+calls.
+
+![Git diff review overlay](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/diff-review.png)
+
+### What it adds
+
+| Kind | Name | Use |
+|---|---|---|
+| Command | `/diff [directory]` | Opens the overlay for the repository at `directory` (default: the last one reviewed, else the session's working directory). Running it again closes the overlay. With a [viewer app](#your-own-diff-tools) set, it opens that app instead. |
+| Command | `/diff --builtin [directory]` | Always opens the built-in overlay. |
+| Settings | Appearance › Git diff | Formatter and viewer app; see below. |
+| Widget | `[Git diff]` | Clickable launcher below the editor; with `@anorebel/pi-ano-ui` loaded it moves beside the command hints above the editor and this row is hidden. |
+
+Overlay keys:
+
+| Key | Action |
+|---|---|
+| `tab` / `enter` | Switch focus between files and diff |
+| `↑` `↓` `pgup` `pgdn` `home` `end` | Move in the focused list; mouse click and wheel work too |
+| `←` `→` | Scroll the diff sideways |
+| `a` | Ask about the selected file (or hunk): sends your question as a follow-up, "explain only, do not modify files" |
+| `o` | Open the configured viewer app; the overlay comes back, refreshed, when it exits (shown only when one is set) |
+| `d` | Choose another repository directory |
+| `r` | Refresh |
+| `esc` / `q` / `ctrl+c` | Close |
+
+Git runs read-only (`GIT_OPTIONAL_LOCKS=0`, no external diff or textconv) with a 10-second timeout
+and a bounded output size; larger diffs are truncated with a marker.
+
+### Your own diff tools
+
+Both are optional and off by default; `/diff` then behaves exactly as above. Set them in
+`/settings-hub` → Appearance → **Git diff** (each row shows whether the program is on your `PATH`)
+or in `<agent dir>/pi-ano/diff.json`. Changes apply to the next `/diff`, no reload.
+
+```json
+{ "formatter": "delta", "formatterCommand": "", "viewer": "lazygit", "viewerCommand": "" }
+```
+
+**Formatter** (`formatter`): pipes each file's diff through a program and shows its colours in the
+overlay's diff pane.
+
+| Value | Runs |
+|---|---|
+| `none` | Built-in colouring (default) |
+| `delta` | `delta --paging=never --width {width}` |
+| `diff-so-fancy` | `diff-so-fancy` |
+| `custom` | `formatterCommand`, e.g. `delta --side-by-side --width {width}` |
+
+Git produces the diff with `--color=always` (still no external diff or textconv) and the program
+reads it on stdin; `{width}` becomes the diff pane's width, and the diff is formatted again when
+the pane is resized. Only SGR colour escapes from its output reach the screen: OSC (titles,
+hyperlinks), cursor moves, screen clears and every other control sequence are stripped. It has 5
+seconds and 1 MiB of output; on a timeout, a non-zero exit, too much output or a missing program
+the pane shows the built-in diff under a one-line `Formatter failed (…)` note. Formatted output
+has no reliable hunk headers, so `a` asks about the whole file while a formatter is in use.
+
+**Viewer app** (`viewer`): a full-screen terminal program that takes over the terminal.
+
+| Value | Runs |
+|---|---|
+| `none` | Nothing; `/diff` opens the overlay (default) |
+| `lazygit` | `lazygit` |
+| `hunk` | `hunk diff` |
+| `tig` | `tig status` |
+| `gitui` | `gitui` |
+| `custom` | `viewerCommand` |
+
+`/diff` and the `[Git diff]` button run it in the repository root (of `directory` when given),
+handing the terminal over the way Pi does for its external editor: Pi's screen stops, the app
+owns the terminal, and Pi redraws when it exits (even if it fails). Afterwards the UI's FILES
+panel and an open overlay re-read Git. It never opens while an approval, question or other pi-ano
+dialog is open, and never outside the terminal UI. A missing program gets a notice suggesting you
+install it. A Pi whose TUI cannot stop and start gets a notice to use `/diff --builtin`.
+
+Commands are split into arguments without a shell: quotes group words, a backslash escapes the
+next character, and there are no pipes, variables or globs.
+
+### How it connects
+
+Depends only on `@anorebel/pi-ano-shared` (config, command splitting, settings contract). It
+registers its Git diff rows with the settings hub when that is loaded, and emits
+`pi-ano:diff-review:git-changed` after a viewer app exits so the UI's FILES panel refreshes. It won't open while an approval or question is active
+(`local-permissions:prompt-state`), and announces the overlay on `local-permissions:ui-lease` so
+the settings hub and pringled's helpers stay out of the way. The settings hub's Tools tab offers
+a `/diff` handoff.
+
+Part of [pi-ano](https://github.com/AnoRebel/pi-ano). MIT License

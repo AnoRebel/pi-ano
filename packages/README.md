@@ -1,34 +1,54 @@
 # pi-ano packages
 
-[pi-ano](https://github.com/AnoRebel/pi-ano) is fifteen packages for Pi Coding Agent. Thirteen are Pi
-extensions you install with `pi install npm:@anorebel/pi-ano-<name>`. `shared` is a library only, and
-`pi-ano` is the command-line tool that installs the rest. The extensions that other packages build
-on (`ui`, `settings`, `ask`, `automode`, `search`) also export their modules as libraries, on npm and
-JSR.
+[pi-ano](https://github.com/AnoRebel/pi-ano) is seven packages for Pi Coding Agent. Five are Pi
+packages you install with `pi install npm:@anorebel/pi-ano-<name>`; each holds one or more
+extensions, and any one extension can be switched off on its own (see
+[Turning one extension off](#turning-one-extension-off)). `shared` is a library only, and `pi-ano`
+is the command-line tool that installs the rest. `ui`, `automode` and `search` also export their
+modules as libraries, on npm and JSR.
 
 | Package | Kind | What it does |
 |---|---|---|
 | [`@anorebel/pi-ano`](pi-ano/README.md) | CLI | `pi-ano install`, `doctor`, `migrate` and `revert`: installs the extensions and moves settings off the packages they replace. |
-| [`@anorebel/pi-ano-shared`](shared/README.md) | Library | Per-package config files under `~/.pi/agent/pi-ano/`, dialog placement, the settings-owner contract, ANSI-safe overflow helpers, host probe and packaging checks. |
-| [`@anorebel/pi-ano-ui`](ui/README.md) | Extension + library | Sidebar (split column or widget), panel stack, activity status, palettes, `/ui`, and the dialog host the other packages open their forms in. |
-| [`@anorebel/pi-ano-settings`](settings/README.md) | Extension + library | `/settings-hub`, one tabbed settings screen. Other packages add tabs by registering a settings owner. Ships the General, Models, Tools, MCP and Jobs tabs. |
-| [`@anorebel/pi-ano-ask`](ask/README.md) | Extension + library | `ask_user_question` and `ask_user` tools: question forms, background questions, timeouts with a fallback. |
-| [`@anorebel/pi-ano-automode`](automode/README.md) | Extension + library | Permission gate on every tool call: rules, protected paths, optional classifier, approval dialog, audit log, `shift+tab` mode cycling, subagent relay. |
+| [`@anorebel/pi-ano-shared`](shared/README.md) | Library | Per-package config files under `~/.pi/agent/pi-ano/`, dialog placement, the settings-owner contract (`registerOwner`), ANSI-safe overflow helpers, host probe and packaging checks. |
+| [`@anorebel/pi-ano-ui`](ui/README.md) | Extensions + library | Sidebar (split column or widget), panel stack, activity status, tool cards, palettes, `/ui`, and the dialog host the other packages open their forms in. Also: the [`/settings-hub`](ui/README.md#settings-hub) with its General, Models, Tools, MCP, Jobs and Sessions tabs; the [TODOS, SUBAGENTS and DIAGNOSTICS panels](ui/README.md#todos-subagents-and-diagnostics-panels) fed by rpiv-todo, pi-ano-subagents or pi-subagents, and pi-lens; the [clipboard image preview](ui/README.md#clipboard-image-preview); the [prompt stash](ui/README.md#prompt-stash) (`alt+s`, `/stash`); and [`/diff`](ui/README.md#diff-review) review. |
+| [`@anorebel/pi-ano-automode`](automode/README.md) | Extensions + library | Permission gate on every tool call: rules, protected paths, optional classifier, approval dialog, audit log, `shift+tab` mode cycling, subagent relay. Also the [`ask_user` and `ask_user_question` tools](automode/README.md#ask-the-user-ask_user): question forms, background questions, timeouts with a fallback. |
 | [`@anorebel/pi-ano-search`](search/README.md) | Extension + library | `search` tool for the web, public code and URLs, with fallback providers, a cache, result references and optional ranking. |
 | [`@anorebel/pi-ano-subagents`](subagents/README.md) | Extension | `subagent` tool: fresh sessions, inspect or edit, run in parallel (1–4), chained, or as saved workflows with acceptance gates; built-in agents (including web `researcher` and `evidence-auditor` through pi-ano-search); `/council`; missions; detached runs that outlive Pi and schedules; forked-context children; per-agent memory, skills and extensions; background runs that survive `/reload`; worktree isolation with merge-back; nesting; messages between agents; a run guard; templates run by external agents over ACP (Claude Code, OpenCode, Gemini CLI); live cards, `@name` mentions and a Pi-style conversation viewer; `/btw` side questions kept out of the main agent's context; `/goal` goals with a confirmed plan, a progress line and an optional final audit; a fleet view; pi-subagents' `subagents:rpc:v1` and delegation API. Stays inactive when pi-subagents is installed. |
-| [`@anorebel/pi-ano-panels`](panels/README.md) | Extension | Todos, subagents and diagnostics sidebar panels, fed by rpiv-todo, pi-ano-subagents or pi-subagents, and pi-lens. |
-| [`@anorebel/pi-ano-misc`](misc/README.md) | Extension | `background` tool for shell jobs that survive Pi quitting and wake the agent when they end, with a `/jobs` dock, a footer segment and a JOBS panel; queue status key and opt-in environment defaults (`session-defaults.json`). |
-| [`@anorebel/pi-ano-clipboard`](clipboard/README.md) | Extension | Preview of a pasted clipboard image above the composer. |
-| [`@anorebel/pi-ano-diff-review`](diff-review/README.md) | Extension | `/diff`: Git changes overlay with a file list and diff, and "ask about this file". |
-| [`@anorebel/pi-ano-pringled`](pringled/README.md) | Extension | `/feedback` browser review of local changes, and the `/recap`, `/heads-up`, `/next` helpers. |
-| [`@anorebel/pi-ano-prompt-stash`](prompt-stash/README.md) | Extension | `alt+s` and `/stash`: save drafts and restore them from a searchable picker. |
-| [`@anorebel/pi-ano-memory`](memory/README.md) | Extension + library | Optional, off by default. Reviewable memory ported from pi-sleep-agent: captures while you work, consolidates in the background (current model, a chosen model or a CLI), injects approved and provisional memory; `/sleep` review, promote, refuse, doctor, mine. |
+| [`@anorebel/pi-ano-misc`](misc/README.md) | Extensions | `background` tool for shell jobs that survive Pi quitting and wake the agent when they end, with a `/jobs` dock, a footer segment and a JOBS panel; queue status key; opt-in environment defaults (`session-defaults.json`). Also the [pringled helpers](misc/README.md#pringled-helpers) (`/feedback` browser review, `/recap`, `/heads-up`, `/next`) and [memory](misc/README.md#memory), off by default: reviewable memory ported from pi-sleep-agent, with `/sleep`. |
+
+Until 0.18 the hub, the panels, clipboard, prompt-stash and diff-review were separate packages
+(`@anorebel/pi-ano-settings`, `-panels`, `-clipboard`, `-prompt-stash`, `-diff-review`), as were ask
+(`-ask`), pringled (`-pringled`) and memory (`-memory`). Their commands, settings, config files and
+session data are unchanged; `pi-ano migrate` replaces their entries in `settings.json` with the
+packages above. Those eight names stay on npm and JSR at 0.17.0, deprecated.
+
+### Turning one extension off
+
+Pi loads every extension a package lists, unless a filter on its entry in `settings.json` (or
+`pi config`) leaves one out. Paths are relative to the package:
+
+```json
+{ "source": "npm:@anorebel/pi-ano-ui", "extensions": ["-dist/prompt-stash/index.js"] }
+```
+
+| Package | Extension files |
+|---|---|
+| `ui` | `dist/hub/index.js` (settings hub), `dist/extension.js` (UI), `dist/clipboard/index.js`, `dist/diff-review/index.js`, `dist/prompt-stash/index.js`, `dist/panel-sources/todo.js`, `dist/panel-sources/workers.js`, `dist/panel-sources/lens.js` |
+| `automode` | `dist/ask/index.js` (ask), `dist/index.js` (automode) |
+| `misc` | `dist/background.js`, `dist/queue-status.js`, `dist/session-defaults.js`, `dist/pringled/index.js`, `dist/memory/index.js` |
+| `search`, `subagents` | `dist/index.js` |
+
+Keep the settings hub on if you want the other packages' tabs. Install `automode` before `ui` in
+`settings.json` (as `pi-ano install` and `migrate` do), so the permission gate sees each tool call
+before the tool cards do.
 
 ## How they connect
 
 Solid arrows are `@anorebel/*` dependencies in each `package.json`. Dashed arrows are runtime
-connections over Pi's event bus or session data: neither side imports the other, and each side
-keeps working when the other is not installed.
+connections over Pi's event bus or session data, between packages or between extensions inside one
+package: neither side imports the other, and each side keeps working when the other is switched
+off.
 
 ```mermaid
 flowchart LR
@@ -38,21 +58,25 @@ flowchart LR
   subgraph lib[Library]
     shared["shared"]
   end
-  subgraph ext[Extensions]
+  subgraph uipkg["ui package"]
     ui["ui"]
-    settings["settings"]
-    ask["ask"]
-    automode["automode"]
-    search["search"]
-    panels["panels"]
-    piasub["subagents"]
-    misc["misc"]
-    pringled["pringled"]
-    stash["prompt-stash"]
-    memory["memory"]
+    hub["settings hub"]
+    panels["panel sources"]
     clipboard["clipboard"]
     diff["diff-review"]
+    stash["prompt-stash"]
   end
+  subgraph autopkg["automode package"]
+    automode["automode"]
+    ask["ask"]
+  end
+  subgraph miscpkg["misc package"]
+    misc["background, queue status, session defaults"]
+    pringled["pringled"]
+    memory["memory"]
+  end
+  search["search"]
+  piasub["subagents"]
   subgraph third[Other Pi extensions]
     todo["rpiv-todo"]
     subagents["pi-subagents"]
@@ -62,39 +86,36 @@ flowchart LR
     queue["queue extension"]
   end
 
-  piano --> automode & search & shared
-  ui --> shared
-  settings --> shared & ui
-  ask --> shared & ui & settings
-  automode --> shared & settings & ui & ask
-  search --> shared & settings
-  panels --> shared & ui
-  misc --> shared
-  stash --> shared
-  pringled --> settings
-  memory --> shared & ui
+  piano --> autopkg & search & shared
+  uipkg --> shared
+  autopkg --> shared & uipkg
+  search --> shared
+  miscpkg --> shared & uipkg
+  piasub --> shared
 
   panels -. "pi-ano:panel:register:v1" .-> ui
   piasub -. "pi-ano:subagents:runs:v1" .-> panels
   automode -. "required child extension registry" .-> piasub
-  ui & ask & automode & search & pringled & memory & piasub -. "pi-ano:settings-owner:register:v1" .-> settings
-  diff & stash & pringled & memory -. "local-permissions:ui-lease" .-> settings
+  ui & ask & automode & search & misc & pringled & memory & piasub -. "pi-ano:settings-owner:register:v1" .-> hub
+  diff & stash & pringled & memory -. "local-permissions:ui-lease" .-> hub
   automode -. "relayed ask_user_question" .-> ask
   automode -. "required child extension registry" .-> subagents
   todo -. "rpiv-todo-state entries, todo results" .-> panels
   subagents -. "subagents:rpc:v1" .-> panels
   lens -. "pilens:diagnostics" .-> panels
-  jobs -. "host EventBus v1" .-> settings
-  mcp -. "/mcp handoff" .-> settings
+  jobs -. "host EventBus v1" .-> hub
+  mcp -. "/mcp handoff" .-> hub
   queue -. "queue-steer:state" .-> misc
 ```
 
-- **Panels → UI.** The UI listens on `pi-ano:panel:register:v1` from load time. `panels` registers
-  its `todos`, `subagents` and `diagnostics` contributions on each `session_start`, and the sidebar
-  draws them in place of its built-in placeholders. Without the UI, registration is a no-op.
-- **Settings owners → hub.** `ui`, `ask`, `automode`, `search` and `memory` each register a settings owner on
-  `pi-ano:settings-owner:register:v1` at `session_start`; the hub shows a tab only for owners that
-  registered. Without the hub, registration fails quietly and each package keeps its own command
+- **Panels → UI.** The UI listens on `pi-ano:panel:register:v1` from load time. The panel sources
+  register their `todos`, `subagents` and `diagnostics` contributions on each `session_start`, and the
+  sidebar draws them in place of its built-in placeholders. Without the UI extension, registration is
+  a no-op.
+- **Settings owners → hub.** `ui`, `ask`, `automode`, `search`, `misc` (Jobs), `pringled` (Helpers),
+  `memory` and `subagents` each register a settings owner on `pi-ano:settings-owner:register:v1` at
+  `session_start`, through `registerOwner` in `shared`; the hub shows a tab only for owners that
+  registered. Without the hub, registration fails quietly and each extension keeps its own command
   (`/ui`, `/ask-settings`, `/automode`, `/search`, `/sleep`).
 - **Automode → ask.** Automode answers `ask_user_question` calls relayed from subagents with ask's
   form, and child sessions get a forwarding `ask_user_question` tool. It registers its child

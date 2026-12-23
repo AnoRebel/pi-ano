@@ -62,7 +62,7 @@ export function assertSupportedPiHost(version: string): void {
   }
 }
 
-/** Events the SUBAGENTS panel (pi-ano-panels) reads: every run of this session, live first. */
+/** Events the SUBAGENTS panel (in pi-ano-ui) reads: every run of this session, live first. */
 export const RUNS_EVENT = "pi-ano:subagents:runs:v1";
 export const RUNS_REQUEST = "pi-ano:subagents:runs:request:v1";
 /** Any extension (or the panel) may ask for the fleet view, optionally opening one run's thread. */

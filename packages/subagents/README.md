@@ -729,7 +729,7 @@ running in the owning session, each sub-agent also loads the carriers automode r
 shared child-extension registry, and automode itself. Every tool call of a sub-agent is then
 approved in the owning session's dialog (with no routine allowances outside the workspace), and the
 sub-agent gets `ask_user_question`, which opens the
-[ask](https://github.com/AnoRebel/pi-ano/tree/main/packages/ask#readme) form in the owning
+[ask](https://github.com/AnoRebel/pi-ano/tree/main/packages/automode#ask-the-user-ask_user) form in the owning
 session. Without automode, sub-agents run without approvals and ask the agent, not you, through
 `contact_agent`. Runs that keep going through `/reload` keep the relay route they started with;
 if that route closed, their approval requests fail closed (the tool call is refused).

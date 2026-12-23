@@ -62,7 +62,7 @@ logged.
 
 ## How it connects
 
-- Registers the Search tab with [`@anorebel/pi-ano-settings`](https://github.com/AnoRebel/pi-ano/tree/main/packages/settings#readme).
+- Registers the Search tab with the settings hub in [`@anorebel/pi-ano-ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#settings-hub).
 - [`@anorebel/pi-ano`](https://github.com/AnoRebel/pi-ano/tree/main/packages/pi-ano#readme)'s `migrate` imports
   an old `~/.pi/agent/web-search.json` through this package's `./migrate`.
 

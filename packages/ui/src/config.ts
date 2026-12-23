@@ -55,7 +55,7 @@ export interface UiConfig {
   imageHover: boolean;
   /** Pi's footer folder line joins its stats line when both fit on one row. */
   compactFooter: boolean;
-  /** pi-ano-panels: remind the model of open rpiv-todo tasks after `todoReminderTurns` turns without a list update. */
+  /** TODOS panel: remind the model of open rpiv-todo tasks after `todoReminderTurns` turns without a list update. */
   todoReminder: boolean;
   todoReminderTurns: number;
 }

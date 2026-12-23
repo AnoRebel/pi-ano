@@ -7,10 +7,31 @@ bun run ci        # build + packaging + tests + render budget
 bun run pi-ano doctor
 ```
 
-Last run (0.13.0): build clean, packaging clean, **1105 tests pass, 1 skipped / 144 files**, every
+Last run (0.18.0): build clean, packaging clean (7 publishable packages), **1158 tests pass, 1 skipped / 150 files**, every
 render inside its budget (`docs/performance.md`). Doctor: workspace, host floor (Pi 1.7.0),
-settings and configs pass on Pi 1.10.0. Hosts in current use: Pi 1.10.0 and Pi-Bolt 1.6.0 (Pi 1.10)
-(Pi 1.10.0); the sections below record what was checked on the hosts of their time.
+settings and configs pass on Pi 1.11.0. Hosts in current use: Pi 1.11.0 and Pi-Bolt 1.6.0 (Pi 1.10); the sections below record what was checked on the hosts of their time.
+
+## Merging to seven packages (0.18.0, Pi 1.11 and Pi-Bolt 1.6.0)
+
+Checked on the `merge-packages` branch against 0.17.0 (a worktree of `main`):
+
+- **Registered surface unchanged:** a script that loads every extension file with a recording Pi
+  API listed the same commands, tools, flags, renderers and event handlers (60 lines across 17
+  extension files) on both.
+- **Handler order:** with automode installed first, `tool_call` runs automode, then ui, and
+  `tool_result` runs automode, then diff-review, the same as 0.17.0's default order.
+- **Packing:** `bun scripts/pack.ts` for ui (220 files), automode (80) and misc (47) includes every
+  extension entry, the moved licence and upstream notes, and resolved `@anorebel/*` versions.
+- **Migrate:** on a copy of a real settings file with the fifteen checkout paths, `--apply` removed
+  the eight retired entries and added automode, search, ui, misc and subagents in that order; other
+  keys unchanged. A test covers `npm:` entries of the retired names, with and without a version.
+- **Pi 1.11, live, with that migrated copy:** starts without extension errors; the hub shows General,
+  Models, Tools & safety, Ask, Automode, Search, MCP, Jobs, Sessions, Appearance, Helpers, Memory and
+  Subagents; 149 slash commands. With `"extensions": ["-dist/ask/index.js"]` on automode the Ask tab
+  is gone and every other tab stays.
+- **Pi-Bolt 1.6.0:** starts and opens the hub the same way. `compile --list` finds all 15 pi-ano
+  extension files: ui ×8, automode ×2, misc ×5 (pringled too, which 0.17.0's optional pi-feedback
+  peer kept out), search, subagents.
 
 ## Pi-Bolt 1.4.0 (Pi 1.7.0)
 

@@ -6,10 +6,10 @@ when you add its replacement.
 
 | Package you may have | Replaced by |
 |---|---|
-| `npm:pi-atelier` | `@anorebel/pi-ano-ui` (+ `@anorebel/pi-ano-panels`) |
+| `npm:pi-atelier` | `@anorebel/pi-ano-ui` |
 | `npm:pi-web-access` | `@anorebel/pi-ano-search` |
-| `npm:pi-ask-user` | `@anorebel/pi-ano-ask` |
-| `npm:@juicesharp/rpiv-ask-user-question` | `@anorebel/pi-ano-ask` (same `ask_user_question` contract) |
+| `npm:pi-ask-user` | `@anorebel/pi-ano-automode` (its ask extension) |
+| `npm:@juicesharp/rpiv-ask-user-question` | `@anorebel/pi-ano-automode` (its ask extension; same `ask_user_question` contract) |
 | `npm:pi-subagents` | `@anorebel/pi-ano-subagents` (built-in agents, chains, Markdown and script workflows, prompt shortcuts, background and detached runs, `/council`, missions, schedules, forked context, worktrees, fleet, LSP checks of edit runs, its extension API; [what is not carried over](../packages/subagents/README.md#replacing-pi-subagents)) |
 | `npm:pi-polish` | kept; pi-ano does not replace it |
 
@@ -25,7 +25,11 @@ replacement with `pi install npm:@anorebel/pi-ano-<name>`.
   prints a warning naming its features that pi-ano-subagents does not have: external CLI
   runners (workflow scripts, prompt shortcuts and LSP checks are carried over; the web
   research agents need `@anorebel/pi-ano-search`, which pi-ano installs);
-- adds every pi-ano extension package of your checkout by path;
+- adds every pi-ano extension package of your checkout by path, automode first so its gate runs
+  before the other packages' tool hooks;
+- replaces entries for the packages merged in 0.18 (`settings`, `panels`, `clipboard`,
+  `prompt-stash`, `diff-review`, `ask`, `pringled`, `memory`, by path or as `npm:@anorebel/pi-ano-<name>`)
+  with the package that now holds them (`ui`, `automode` or `misc`);
 - keeps every unrelated package as it is. A rerun changes nothing.
 
 It also converts two legacy configs when the new file does not exist yet (an existing pi-ano
@@ -47,9 +51,10 @@ or recognise is reported and skipped.
 When a recognised permissions config is found and the local extension
 `~/.pi/agent/extensions/permissions/` is present, `--apply` disables that extension so it does not
 gate tool calls alongside automode: it is moved to
-`~/.pi/agent/pi-ano/backups/extension-permissions-<timestamp>/`, and `ask` is added (the extension
-no longer registers `ask_user_question`). Without a recognised config the extension stays and
-`ask` is not added.
+`~/.pi/agent/pi-ano/backups/extension-permissions-<timestamp>/`, and automode's ask extension is
+kept (the permissions extension no longer registers `ask_user_question`). Without a recognised
+config the permissions extension stays, and automode is added with its ask extension filtered out
+(`"extensions": ["-dist/ask/index.js"]`), so the two don't both register `ask_user_question`.
 
 ```bash
 bun run pi-ano migrate            # dry run: removed, added and warnings
@@ -64,6 +69,31 @@ it back to `extensions/permissions/` (unless something is already there). It doe
 converted `automode.json` or `search.json`; the restored settings no longer load those packages,
 so they sit unused. `migrate --apply` always writes a backup, an empty `{}` when there was no
 `settings.json`. Restart or `/reload` afterwards.
+
+## From pi-ano 0.17 or earlier (fifteen packages)
+
+In 0.18 the settings hub, panels, clipboard, prompt-stash and diff-review moved into
+`@anorebel/pi-ano-ui`, ask into `@anorebel/pi-ano-automode`, and pringled and memory into
+`@anorebel/pi-ano-misc`. Nothing about how they work changed: the same commands, keys, settings
+tabs, config files under `~/.pi/agent/pi-ano/` and session data.
+
+- **From a checkout:** `bun run pi-ano migrate --apply` swaps the old entries for the new ones.
+- **From npm:** remove the old names and install the merged packages:
+
+  ```bash
+  pi remove npm:@anorebel/pi-ano-settings   # and -panels, -clipboard, -prompt-stash,
+                                            # -diff-review, -ask, -pringled, -memory
+  pi install npm:@anorebel/pi-ano-automode
+  pi install npm:@anorebel/pi-ano-ui
+  pi install npm:@anorebel/pi-ano-misc
+  ```
+
+  or run `bunx @anorebel/pi-ano install`, which does the same.
+
+The old packages stay on npm and JSR at 0.17.0, marked deprecated; they get no more updates.
+Keeping an old one next to its merged package registers the same commands and tools twice.
+If you had left one of them out on purpose, filter its extension out of the merged package
+instead (see [Turning one extension off](../packages/README.md#turning-one-extension-off)).
 
 ## Runtime configs
 

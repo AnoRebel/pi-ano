@@ -46,7 +46,7 @@ and `subagent`. Without a file, everything is `inline` except `settings`, which 
 
 Every other package except `clipboard`, `diff-review` and `pringled` depends on it. `registerOwner`
 emits `pi-ano:settings-owner:register:v1`, which
-[`@anorebel/pi-ano-settings`](https://github.com/AnoRebel/pi-ano/tree/main/packages/settings#readme) answers.
+the settings hub in [`@anorebel/pi-ano-ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#settings-hub) answers.
 
 See the [module map](https://github.com/AnoRebel/pi-ano/blob/main/docs/modules.md#anorebelpi-ano-shared).
 

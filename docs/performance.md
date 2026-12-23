@@ -77,7 +77,7 @@ not the parent's.
   entry, which Pi leaves out of the model context (`context-cost.test.ts` checks it). The fold's
   1-second ticker runs only while a thinking block streams.
 - **No system prompt changes by default.** No package edits the system prompt or injects hidden
-  context messages unless you turn on `@anorebel/pi-ano-memory` (below). The sidebar, panels, footer, dialogs, settings hub and automode decisions run in the
+  context messages unless you turn on memory (in `@anorebel/pi-ano-misc`, below). The sidebar, panels, footer, dialogs, settings hub and automode decisions run in the
   terminal only and never reach the model.
 - **One ask tool by default.** `ask_user_question` keeps the old name and schema for prompts that
   call it; turn it on with `legacyTool` in `pi-ano/ask.json` (`pi-ano migrate` does this when you
@@ -92,7 +92,7 @@ not the parent's.
 - **Messages you trigger.** `/diff` "explain", feedback comments and background `ask_user`
   answers arrive as ordinary follow-up messages, sized by what you wrote.
 
-### Memory (`@anorebel/pi-ano-memory`, off by default)
+### Memory (in `@anorebel/pi-ano-misc`, off by default)
 
 Off: nothing at all (no tool, no skill, no prompt text). On: one block appended to the system prompt
 by `before_agent_start`, capped by the injection budget (default 3,000 characters, about 750–850

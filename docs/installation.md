@@ -8,12 +8,18 @@ and a checkout build need Bun ≥ 1.4 (Node ≥ 22 works as a fallback for the b
 One package at a time:
 
 ```bash
-pi install npm:@anorebel/pi-ano-<name>   # e.g. ui, settings, ask, automode, search
+pi install npm:@anorebel/pi-ano-<name>   # automode, search, ui, misc or subagents
 ```
 
-Every extension package at once (`settings`, `ask`, `automode`, `search`, `ui`, `misc`,
-`clipboard`, `diff-review`, `pringled`, `prompt-stash`, `panels`, `subagents`, and `memory`, which
-stays off until you enable it):
+Install `automode` before `ui`, so the permission gate sees each tool call first. Each package
+holds several extensions (`ui` includes the settings hub, panels, clipboard preview, prompt stash
+and diff review; `automode` includes ask; `misc` includes the pringled helpers and memory); switch
+one off with a filter, see
+[Turning one extension off](../packages/README.md#turning-one-extension-off). Coming from 0.17 or
+earlier, see [migration.md](migration.md#from-pi-ano-017-or-earlier-fifteen-packages).
+
+Every extension package at once (`automode`, `search`, `ui`, `misc` and `subagents`; memory, in
+`misc`, stays off until you enable it):
 
 ```bash
 bunx @anorebel/pi-ano install

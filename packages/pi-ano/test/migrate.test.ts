@@ -212,6 +212,6 @@ test("entries for packages merged in 0.18 are replaced by the package they moved
   const plan = planMigration({ root, settings });
   expect(plan.removed).toEqual(["npm:@anorebel/pi-ano-memory@0.7.0", "/old/clone/packages/settings", "npm:@anorebel/pi-ano-ask"]);
   expect(plan.kept).toEqual(["npm:pi-lens"]);
-  expect(plan.added).toEqual(["ui", "automode", "search", "misc", "subagents"].map((name) => `${root}/packages/${name}`));
+  expect(plan.added).toEqual(["automode", "search", "ui", "misc", "subagents"].map((name) => `${root}/packages/${name}`));
   expect(RETIRED_PACKAGES).toMatchObject({ memory: "misc", settings: "ui", ask: "automode" });
 });

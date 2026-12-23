@@ -4,12 +4,35 @@ Small extensions for [pi-ano](https://github.com/AnoRebel/pi-ano). `background` 
 that keep going after the turn, and after Pi quits, and tells the agent when they end. `queue-status`
 shows a message queue's state as a status key. `session-defaults` sets environment variables from a
 file before the session starts, so you can give other extensions a baseline without editing your
-shell.
+shell. The pringled helpers add recap, heads-up and next-prompt suggestions, and memory (off by
+default) keeps reviewable notes between sessions.
 
 ## Install
 
 ```bash
 pi install npm:@anorebel/pi-ano-misc
+```
+
+Since 0.18 this package also holds what were `@anorebel/pi-ano-pringled` and `@anorebel/pi-ano-memory`.
+Their commands, settings and config files are unchanged. Memory stays off until you turn it on.
+
+### Extensions in this package
+
+| Extension | File | Adds |
+|---|---|---|
+| Background jobs | `dist/background.js` | The `background` tool, `/bg`, `/jobs`; see [Background jobs](#background-jobs) |
+| Queue status | `dist/queue-status.js` | The `queue-steer` status key |
+| Session defaults | `dist/session-defaults.js` | Environment variables from `session-defaults.json` |
+| Pringled helpers | `dist/pringled/index.js` | Recap, heads-up and next-prompt helpers; see [Pringled helpers](#pringled-helpers) |
+| Memory | `dist/memory/index.js` | Reviewable memory, off by default; see [Memory](#memory) |
+
+### Turning one extension off
+
+Each extension can be switched off on its own, with `pi config` or a filter on the package's
+entry in `settings.json` (paths are relative to the package):
+
+```json
+{ "source": "npm:@anorebel/pi-ano-misc", "extensions": ["-dist/memory/index.js"] }
 ```
 
 ## What it adds
@@ -131,9 +154,207 @@ Values must be strings.
 
 `queue-status` needs a queue extension that emits `queue-steer:state` on Pi's event bus; it does
 nothing without one. `background` works alone; with pi-ano-ui it adds the status-line button and the
-JOBS panel, and with pi-ano-settings the Jobs tab rows. All of it goes over Pi's event bus, so none of
-these packages depends on another. All three extensions use `@anorebel/pi-ano-shared` for config paths.
+JOBS panel, and with the settings hub (in pi-ano-ui) the Jobs tab rows. All of it goes over Pi's event
+bus. Memory opens its review dialog through pi-ano-ui's dialog host, so this package depends on it. All three extensions use `@anorebel/pi-ano-shared` for config paths.
 
 See the [module map](https://github.com/AnoRebel/pi-ano/blob/main/docs/modules.md#other-packages).
 
 MIT License
+
+## Pringled helpers
+
+<!-- Was @anorebel/pi-ano-pringled until 0.18. -->
+
+Feedback and helper commands for Pi Coding Agent. `/feedback` opens your local Git changes in a
+browser review (difit, through pi-feedback, an optional ~195 MB add-on) and sends your comments
+back to the agent. The helpers
+(`/recap`, `/heads-up`, `/next`) each make one extra request to the current model for a short
+recap, a warning about something you might have missed, or a suggested next prompt. Helpers are
+manual by default and can be switched to automatic for the session.
+
+### Browser review add-on
+
+The browser review needs pi-feedback's difit, which is not installed with pi-ano-misc: it is about
+195 MB (mermaid, react, express…), roughly nine tenths of a full pi-ano install. The first
+`/feedback` without it says so and offers to install it right there; or install it any time:
+
+```bash
+pi-ano feedback install      # or: bunx @anorebel/pi-ano feedback install
+pi-ano feedback status
+pi-ano feedback remove
+```
+
+The Helpers tab of `/settings-hub` has the same: **Browser review (/feedback)** shows where it is
+installed and its size, with **Install (~195 MB)** and **Remove**. Each takes effect without a
+reload. It goes into `~/.pi/agent/pi-ano/vendor/feedback` with `npm install --omit=dev
+--legacy-peer-deps --ignore-scripts pi-feedback@^0.1` (npm must be on `PATH`) and is never loaded as
+a Pi extension, so there is no second `/feedback`. A pi-feedback installed next to this package, as in a
+checkout, is used first.
+
+### What it adds
+
+| Command | Use |
+|---|---|
+| `/feedback [base]` | Reviews the working tree in the browser, against `base` or, by default, the remote's default branch (else `main`/`master`). Uses a temporary Git index, so your real index is untouched. Offers to install the [browser review add-on](#browser-review-add-on) when it is missing. Asks for a repository directory when the session is not in one. Click **Send to Pi** in the page, or run `/feedback` again, to send the comments as a follow-up message. Local sessions only. |
+| `/recap` | At most 40 words: what was done and what is next. |
+| `/heads-up` | One important tradeoff, assumption or unchecked result from the last task, or nothing. |
+| `/next` | Suggests your next message. While the composer is empty, `Tab` or `→` (or `/next accept`) puts it there without sending it; typing hides it, `Esc` dismisses it. |
+| `/helpers` | Shows each helper's mode. `/helpers <recap\|heads-up\|next> <on\|off>` makes it automatic for this session; the choice resets on reload. |
+
+Automatic helpers run after the agent finishes a turn you started: `next` every time, `heads-up`
+after 3 or more tool calls, `recap` 3 minutes after a reply once the branch has 3 user messages.
+Results appear as widgets above the composer and clear on your next input. Helpers need an idle
+terminal with no open approval or dialog.
+
+No config file of its own. To have Pi act on automatic heads-up notes itself, for example during a
+long run you're not watching, set pi-heads-up's key in Pi's `settings.json`; Pi's answer to a note
+gets no second look:
+
+```json
+{ "headsUp": { "send": true } }
+```
+
+### How it connects
+
+- Registers a settings owner (`pi-ano:settings-owner:register:v1`) each session, so
+  the settings hub in [`@anorebel/pi-ano-ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#settings-hub)
+  shows a Helpers tab whose toggles flip the same session-only flags as `/helpers`, plus the
+  browser review add-on's status, Install and Remove.
+- Stays quiet while another dialog holds a `local-permissions:ui-lease` (diff-review,
+  prompt-stash, the settings hub) and takes one itself while asking for a directory.
+- `/feedback` runs difit from pi-feedback (installed next to this package, or the add-on folder above), and serves
+  it through a small loopback proxy that adds the **Send to Pi** button.
+
+Prompts follow Pringled's MIT-licensed helpers; the review protocol follows pi-feedback (MIT).
+
+Part of [pi-ano](https://github.com/AnoRebel/pi-ano). MIT License
+
+## Memory
+
+<!-- Was @anorebel/pi-ano-memory until 0.18. -->
+
+Reviewable memory for Pi Coding Agent. While you work it captures observations (your prompts and
+which tools ran on which files). When the session goes quiet, a consolidation pass turns them into
+provisional candidates. Nothing becomes permanent until you promote it. A TypeScript port of
+[pi-sleep-agent](https://github.com/aydinnyunus/sleep) by Yunus Aydin (MIT); see
+[licenses/memory-UPSTREAM.md](licenses/memory-UPSTREAM.md) for what was ported and what was not.
+
+**Off by default.** Installing it changes nothing: no capture, no injected text, no model calls,
+zero tokens. Turn it on in `/settings-hub` → **Memory**, or set `"enabled": true` in
+`<agent dir>/pi-ano/memory.json`.
+
+**Part of this package, off by default**: installing pi-ano-misc changes nothing here until you
+turn memory on.
+
+### Tiers
+
+| Tier | What | Written by |
+|---|---|---|
+| T0 captured | Your prompts (`source=user`, kind `preference`) and tool events (`session touched src/a.ts via edit (ok)`, `session ran bash (failed)`, `source=agent`) | The extension, in-process; no processes spawned |
+| T1 provisional | Candidates proposed by consolidation or `mine` | The engine's proposals, after every gate |
+| T2 approved | Memory you promoted | Only `/sleep promote` |
+
+Safety, as upstream: secrets are redacted before any tier; text shaped like prompt injection,
+exfiltration, data egress, destructive commands or "according to the file…" is quarantined;
+directive-shaped text ("always…", "never…") is accepted only from you; prompts a program wrote
+(delegate briefs, "then reply DONE" probes, sessions spawned by a host) lose your provenance;
+model output is always `agent`/`observed` whatever it claims; a refusal is a recorded verdict and
+a paraphrase of a refused idea is refused again. A **preference** the agent inferred can only be
+promoted with `--confirmed-by-user` (or `c` in the review list), which records you as its source.
+
+Memory is scoped to the project (git root, else the working directory). `/sleep promote <id> --global`
+files an approved record for every project.
+
+### Commands
+
+| Command | Use |
+|---|---|
+| `/sleep` or `/sleep status` | Counts per tier, last sleep and last skipped attempt, recent approved/provisional/refused/quarantined |
+| `/sleep review` | Review list (TUI): `p` promote, `c` promote as confirmed by you, `r` refuse (asks why), `k` keep, Enter shows the full record. Text list in other modes |
+| `/sleep now [--dry-run]` | Consolidate now in the background, past the gates; `--dry-run` only reports what the gates say |
+| `/sleep show <id>` | Every field, both clocks, the supersede chain, how it is shown to the model |
+| `/sleep promote <id> [--confirmed-by-user] [--global] [--dry-run]` | T1 → T2 |
+| `/sleep refuse <id> [reason]` | Record that a candidate is wrong |
+| `/sleep demote <id> [note]` | Retract approved memory (kept on record) and re-open the candidate as refused |
+| `/sleep keep <id> [weeks]` | Park a candidate (default 8 weeks): the queue findings stop naming it |
+| `/sleep supersede <old> <new>` | `<old>` stops being valid now, `<new>` starts |
+| `/sleep doctor [--stale <value>]` | Read-only findings (below); `--stale` lists approved records still holding a changed value |
+| `/sleep mine [--dry-run]` | Instructions you typed in two or more sessions of a project become provisional preferences, without a model call |
+| `/sleep inject [preview] [query] [--full]` | Shows the block that would be injected here |
+| `/sleep prune [session]` | Archive captured records (all, or one session) |
+| `/sleep forget <id>` | Delete a candidate, an approved record or a quarantined entry for good |
+| `/sleep capture [--kind k] <text>` | Capture a note in your own words |
+
+### Consolidation
+
+A pass reads the newest 120 captures per project, plus the project's existing candidates (so it
+does not restate them), and asks the engine for `{"proposals": [...]}`. Upstream's
+`===PROPOSAL===` block format is accepted too. Every proposal then goes through the gates above.
+What the pass read is archived; captures it could not read stay when they are preferences,
+procedures or warnings. A failed or unparseable answer consumes nothing.
+
+**Engine** (settings → Memory → Engine):
+
+- **Current model**: Pi's active model, one request per project with captures.
+- **Specific model**: a `provider/id` from the Model row.
+- **Command**: an external CLI. The prompt goes on **stdin**; stdout must be JSON or text that
+  contains it. Presets: `claude -p --model haiku`, `codex exec -`, `opencode run`, `pi -p`; or edit
+  the Command row. The template is split into arguments without a shell (quotes group words; there
+  are no pipes, variables or redirections), runs in the project root with `PI_ANO_MEMORY_CHILD=1`
+  (a child Pi with this package stays off), and is stopped after the timeout (default 180 s).
+
+**When** (a list; none selected means manual only): after each run (upstream's wake), after N idle
+minutes, at session end (Pi tears extensions down on exit, so the pass runs at the next start), and
+the first session start after N hours (replacing upstream's nightly cron). Automatic passes run only
+in interactive sessions, in the background, one at a time across sessions (a lock), and stop when
+the session shuts down. Each one goes through the gates: at least **min records** captures (3),
+and **min interval** hours since the last pass (6), unless doctor findings add up to the **urgency**
+bar (2). A skipped attempt is recorded and shown by `/sleep status`.
+
+### Injection and token cost
+
+With memory on, `before_agent_start` appends one block to the system prompt: approved memory
+first, then (if **Include provisional** is on) provisional candidates marked unverified, with hosts,
+URLs, paths and ports masked. Each line is the record's opening claim plus a pointer
+(`[+412 chars: /sleep show c1a2b3c4]`), ranked by overlap with your prompt, newest first on ties,
+and packed into the **injection budget** (default 3,000 characters, about 750–850 tokens; the frame
+is about 450 characters). The block is built once per session, from the first prompt, and stays
+byte-identical on every turn until the store or the Memory settings change, so the provider's
+prompt cache keeps hitting. No tool is registered and no skill is listed.
+
+Consolidation costs one engine request per project with captures, with up to 120 short capture
+lines and 60 candidate summaries (typically 2–6k input tokens) and up to 4,000 output tokens.
+
+### Doctor findings
+
+Report only; nothing is dropped. `near-duplicate-candidates`, `contradicting-candidates` (names the
+older claim by `event_at`, else `ts`, and the `supersede` command to run), `stale-candidate-unrediscovered`,
+`unused-candidate-never-served`, `served-ignored`, `buffer-exceeds-consolidation-window`,
+`candidate-duplicates-memory`, `broken-supersede-link`, `quarantine-awaiting-review`,
+`stale-value-in-memory`. Quiet periods are per kind (stale / unused weeks): fact 4/8, preference
+13/26, procedure 8/12, warning 52/52.
+
+### Storage
+
+`<agent dir>/pi-ano/memory/` (`PI_CODING_AGENT_DIR` moves it): `store.json` (candidates, approved
+memory, sleep state; written atomically under a lock file shared by every session), `buffer/<session>.jsonl`,
+`archive/buffer/`, `quarantine.jsonl`. Settings live in `<agent dir>/pi-ano/memory.json`.
+
+### Coexistence
+
+Works next to pi-memory: different storage, no tools, no shared names. It registers `/sleep`, so
+uninstall pi-sleep-agent first if you used it. On Pi-Bolt (Pi 1.7 API) everything works the same;
+injection needs `before_agent_start`'s `systemPrompt` and is skipped on a host without it.
+
+### Settings
+
+Memory tab: Enabled, Scope, Include provisional, Injection budget, Engine, Model, Command preset,
+Command, Command timeout, When to consolidate, Idle minutes, Startup after, Min records, Min
+interval, Doctor urgency; counts (captured, provisional, approved, refused, quarantined, last
+sleep); actions Sleep now, Run doctor, Mine preferences, and Review candidates (prepares
+`/sleep review`). Every row applies at once; none needs a reload.
+
+### License
+
+MIT. Ported from pi-sleep-agent, MIT, Copyright (c) 2026 Yunus Aydin; both notices are in
+[licenses/memory-LICENSE](licenses/memory-LICENSE) and the repository's LICENSE.

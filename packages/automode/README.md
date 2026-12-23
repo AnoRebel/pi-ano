@@ -3,7 +3,8 @@
 A permission gate for Pi Coding Agent. Every tool call is checked before it runs: deny rules,
 protected paths, allow rules, an optional classifier, then a human approval dialog. Decisions are
 written to a bounded audit log. Subagent sessions forward their calls to the owning session over
-a local relay, so one human approves everything. The gate is off on a fresh install.
+a local relay, so one human approves everything. The gate is off on a fresh install. The package also holds the
+`ask_user` tool, which lets the model ask you questions.
 
 ![shift+tab cycling automode to Allow all, with its confirmation beside the sidebar](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/automode.png)
 
@@ -17,6 +18,28 @@ Then `/automode on`, or press `shift+tab`.
 
 As a library (gate, rules, classifier adapter, audit, legacy migration):
 `npm install @anorebel/pi-ano-automode` or `jsr:@anorebel/pi-ano-automode`, with subpaths `./migrate` and `./launcher`.
+
+Since 0.18 this package also holds what was `@anorebel/pi-ano-ask`: the `ask_user` tool. Its
+commands, settings and config file (`ask.json`) are unchanged.
+
+### Extensions in this package
+
+| Extension | File | Adds |
+|---|---|---|
+| Ask | `dist/ask/index.js` | The `ask_user` tool; see [Ask the user](#ask-the-user-ask_user) |
+| Automode | `dist/index.js` | The permission gate described below |
+
+### Turning one extension off
+
+Each extension can be switched off on its own, with `pi config` or a filter on the package's
+entry in `settings.json` (paths are relative to the package):
+
+```json
+{ "source": "npm:@anorebel/pi-ano-automode", "extensions": ["-dist/ask/index.js"] }
+```
+
+`pi-ano migrate` writes this filter for you while the legacy permissions extension, which has its
+own ask tool, is still active.
 
 ## What it adds
 
@@ -95,7 +118,7 @@ While the file is invalid the gate runs strict with no rules, never overwrites i
 - Opens its approval dialog through [`@anorebel/pi-ano-ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#readme)
   (placement `permissions` in `dialogs.json`).
 - Answers `ask_user_question` calls relayed from subagents with
-  [`@anorebel/pi-ano-ask`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ask#readme)'s form; child
+  the [ask](#ask-the-user-ask_user) form; child
   sessions get a forwarding `ask_user_question` tool.
 - Registers its child carrier in pi-subagents' global registry
   (`Symbol.for("pi-subagents.required-child-extensions.v1")`), with no import of pi-subagents.
@@ -107,7 +130,7 @@ While the file is invalid the gate runs strict with no rules, never overwrites i
   only for that exact call (tool and arguments), once, within two minutes. Calls automode allowed
   without asking you (rules, remembered calls, Allow all), MCP UI windows, other extensions' scripts
   and anything that doesn't match are left to the adapter's own approvals and `approveTools`.
-- Registers the Automode tab with [`@anorebel/pi-ano-settings`](https://github.com/AnoRebel/pi-ano/tree/main/packages/settings#readme).
+- Registers the Automode tab with the settings hub in [`@anorebel/pi-ano-ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#settings-hub).
 - pi-powerline-footer can show the `permissions` status key.
 - [`@anorebel/pi-ano`](https://github.com/AnoRebel/pi-ano/tree/main/packages/pi-ano#readme)'s `migrate` uses
   `migrateLegacyPermissions` to convert an old `permissions/config.json`.
@@ -116,5 +139,77 @@ While the file is invalid the gate runs strict with no rules, never overwrites i
 classifier are described in [docs/automode.md](https://github.com/AnoRebel/pi-ano/blob/main/docs/automode.md).
 
 Parts are adapted from pi-automode (MIT, Gagan Devagiri); see [UPSTREAM.md](UPSTREAM.md).
+
+MIT License
+
+## Ask the user (`ask_user`)
+
+<!-- Was @anorebel/pi-ano-ask until 0.18. -->
+
+Lets the model ask you questions. `ask_user` takes `single`, `multi` and `text` questions, can
+ask in the background and can time out to a fallback. The form opens inline above the composer
+through the pi-ano dialog host, with options, a custom answer and notes. Pending and answered
+questions are journalled in the session, so they survive `/reload` and resume.
+
+![Ask settings tab](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/ask.png)
+
+Remove `pi-ask-user` or `rpiv-ask-user-question` first: only one ask provider may be active, and
+duplicate tool registrations are reported at `session_start`. To keep the gate but use another ask
+tool, filter this extension out (see [Turning one extension off](#turning-one-extension-off)).
+
+### What it adds
+
+| Kind | Name | Use |
+|---|---|---|
+| Tool | `ask_user` | Questions of type `single`, `multi` or `text`. `background: true` returns `queued` at once and delivers the answer later as a message; `timeoutSeconds` applies each question's `fallback` on expiry (status `expired`). ~250 tokens per request. |
+| Tool | `ask_user_question` | The rpiv-ask-user-question contract (name, schema, limits, envelope, error codes). Opt-in with `legacyTool: true`; ~200 tokens per request. |
+| Command | `/answer` | Turns the last assistant message's prose questions into a form (one side call to the chat model). |
+| Command | `/ask-panel` | Opens the first waiting question. |
+| Command | `/ask-settings` | Prints placement, legacy tool and notification settings. |
+| Settings tab | Ask | Placement (saved to `dialogs.json`), legacy tool and notify (saved to `ask.json`) apply when chosen. The legacy tool is switched on or off at once (it is always registered, so it appears in the Tools tab even when off); on a Pi without tool switching it applies after `/reload` instead (marked `↻`; Ctrl+R in the hub reloads). Background and timeout are per call (read-only). |
+
+Keys in a form: `t` switches single/multi select, `Ctrl+L` answers later, Pi's paste key pastes
+files, images or text, `n` adds a note, `s` skips, `c` cancels with a reason.
+
+### In an editor (ACP)
+
+Under [pi-acp](https://github.com/svkozak/pi-acp) there is no terminal UI, so questions arrive as the
+editor's choice prompts: one per single-choice question, and for multi-choice one prompt per pick
+until you choose ✓ Done. pi-acp can't show text input yet, so free-text questions come back
+unanswered. Before, both tools failed there with `no_custom_ui`.
+
+### Configuration
+
+`~/.pi/agent/pi-ano/ask.json` (applies on `/reload`):
+
+```json
+{ "legacyTool": false, "notify": "bell" }
+```
+
+`notify` is `bell`, `osc9`, `osc777` or `off`. `ask_user_question` is not registered while the
+legacy local permissions extension (`~/.pi/agent/extensions/permissions/index.ts`) exists, because
+that extension provides it. `pi-ano migrate` turns `legacyTool` on for users of
+`rpiv-ask-user-question` or that extension.
+
+Form placement comes from `~/.pi/agent/pi-ano/dialogs.json`:
+
+```json
+{ "default": "inline", "perDialog": { "ask": "inline" } }
+```
+
+Placements are `inline`, `centered` or `auto`.
+
+### How it connects
+
+- Opens its form through [`@anorebel/pi-ano-ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#readme)'s
+  dialog host, marked as a question wait.
+- Registers the Ask tab with the settings hub in [`@anorebel/pi-ano-ui`](https://github.com/AnoRebel/pi-ano/tree/main/packages/ui#settings-hub)
+  when the hub is loaded.
+- [`@anorebel/pi-ano-automode`](https://github.com/AnoRebel/pi-ano/tree/main/packages/automode#readme) imports its
+  legacy executor to answer `ask_user_question` calls relayed from subagents.
+
+Full details: [docs/ask.md](https://github.com/AnoRebel/pi-ano/blob/main/docs/ask.md). Journal,
+delivery, `/answer` and paste are adapted from
+[pi-ask](https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-ask) (MIT, Gagan Devagiri).
 
 MIT License

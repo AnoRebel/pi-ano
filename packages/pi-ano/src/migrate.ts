@@ -33,8 +33,11 @@ export const SUBAGENTS_WARNING =
   "external CLI runners. " +
   "Roles become templates in ~/.pi/agent/subagent-templates/. Keep pi-subagents by re-adding it after migrate (pi-ano-subagents then stays inactive), or run pi-ano revert.";
 
-/** Workspace packages that declare a Pi extension entry. */
-export const PIANO_PACKAGES = ["ui", "automode", "search", "misc", "subagents"];
+/**
+ * Workspace packages that declare a Pi extension entry, in load order: automode first, so its
+ * permission gate sees each tool call before ui's tool cards do (as before the 0.18 merge).
+ */
+export const PIANO_PACKAGES = ["automode", "search", "ui", "misc", "subagents"];
 
 /**
  * Packages folded into another one in 0.18, and where they went. Their settings entries are

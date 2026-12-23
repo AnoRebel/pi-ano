@@ -49,7 +49,7 @@ test("published install installs every extension package from npm", () => {
   const commands: string[][] = [];
   const result = installPublished({ agentDir, run: (cmd) => (commands.push(cmd), 0) });
   expect(result.ok).toBe(true);
-  expect(commands.map((cmd) => cmd[2])).toEqual(["ui", "automode", "search", "misc", "subagents"].map((name) => `npm:@anorebel/pi-ano-${name}`));
+  expect(commands.map((cmd) => cmd[2])).toEqual(["automode", "search", "ui", "misc", "subagents"].map((name) => `npm:@anorebel/pi-ano-${name}`));
   expect(commands.some((cmd) => cmd[2] === "npm:@anorebel/pi-ano")).toBe(false);
 });
 
@@ -112,4 +112,17 @@ test("switching between npm and a checkout replaces the other source's pi-ano en
   const local = installLocal({ root, agentDir, run: () => 0 });
   expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")).packages).toEqual(["npm:other-extension"]);
   expect(local.replaced).toEqual(["npm:@anorebel/pi-ano-ui@0.0.9"]);
+});
+
+test("installing from npm drops the names retired in 0.18 and installs automode before ui", () => {
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ packages: ["npm:@anorebel/pi-ano-ask", { source: "npm:@anorebel/pi-ano-settings@0.17.0" }, "npm:@anorebel/pi-ano-ui", "npm:other"] }),
+  );
+  const commands: string[][] = [];
+  const result = installPublished({ agentDir, run: (cmd) => (commands.push(cmd), 0) });
+  expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")).packages).toEqual(["npm:@anorebel/pi-ano-ui", "npm:other"]);
+  expect(result.replaced).toEqual(["npm:@anorebel/pi-ano-ask", "npm:@anorebel/pi-ano-settings@0.17.0"]);
+  const order = commands.map((cmd) => cmd[2]);
+  expect(order.indexOf("npm:@anorebel/pi-ano-automode")).toBeLessThan(order.indexOf("npm:@anorebel/pi-ano-ui"));
 });

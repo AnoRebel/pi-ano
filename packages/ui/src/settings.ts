@@ -278,7 +278,7 @@ export function createUiOwner(read: () => UiConfig, write?: (next: UiConfig) => 
           scope: "Owner",
           kind: "toggle",
           value: config.todoReminder,
-          help: "With rpiv-todo and pi-ano-panels: when open tasks go untouched for the turns below, the next model request ends with a short list of them (~40 tokens plus ~10 per task, at most 10). Only while stale; never saved in the session.",
+          help: "With rpiv-todo: when open tasks go untouched for the turns below, the next model request ends with a short list of them (~40 tokens plus ~10 per task, at most 10). Only while stale; never saved in the session.",
         },
         {
           id: "ui:todoReminderTurns",

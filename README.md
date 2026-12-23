@@ -18,8 +18,8 @@ Each package has its own README; [packages/README.md](packages/README.md) shows 
 Install only the packages you want:
 
 ```bash
-pi install npm:@anorebel/pi-ano-ui
 pi install npm:@anorebel/pi-ano-automode
+pi install npm:@anorebel/pi-ano-ui
 ```
 
 Or install every published extension package at once with the CLI:
@@ -45,19 +45,16 @@ See [docs/installation.md](docs/installation.md); coming from other Pi extension
 |---|---|
 | `@anorebel/pi-ano` | `pi-ano` CLI: install, doctor, settings migration, revert |
 | `@anorebel/pi-ano-shared` | config store, overflow/ANSI primitives, host probe, display model, dialog placement, settings-owner contract |
-| `@anorebel/pi-ano-settings` | settings hub UI + owner registry + native Models/Tools/MCP/Jobs/Sessions owners |
-| `@anorebel/pi-ano-ui` | pane/sidebar, panels, status row (token rate, MCP activity), tool cards (diffs, grouped reads), image tokens, themes, modes, dialog host |
-| `@anorebel/pi-ano-ask` | `ask_user`, legacy `ask_user_question`, forms and queue |
-| `@anorebel/pi-ano-automode` | rule gate, protected paths, classifier, approval dialog, relay, audit |
+| `@anorebel/pi-ano-ui` | pane/sidebar, status row (token rate, MCP activity), tool cards (diffs, grouped reads), image tokens, themes, modes, dialog host; the settings hub (owner registry, native Models/Tools/MCP/Jobs/Sessions tabs); todo/subagents/diagnostics panels; clipboard image preview; prompt stash; `/diff` review (optional delta/diff-so-fancy formatting or a lazygit/tig/hunk handoff) |
+| `@anorebel/pi-ano-automode` | rule gate, protected paths, classifier, approval dialog, relay, audit; `ask_user`, legacy `ask_user_question`, forms and queue |
 | `@anorebel/pi-ano-search` | `search` tool: web, code, URL reader, cache, ranking |
 | `@anorebel/pi-ano-subagents` | `subagent` tool: parallel runs, chains and saved workflows, built-in agents (web research too), `/council` (plain or Fusion-style: blind scoring, repair, merge), missions, detached and scheduled runs, forked context, worktrees, messages between agents, run guard, external agents over ACP (Claude Code, OpenCode, Gemini CLI); live cards and `@name` mentions; `/btw` side questions the agent never sees; `/goal` goals you plan, confirm and track above the input; `/subagents` fleet; pi-subagents' extension API; inactive while pi-subagents is installed |
-| `@anorebel/pi-ano-panels` | todo/workers/lens panel adapters |
-| `@anorebel/pi-ano-misc` | `background` tool: shell jobs that outlive Pi and wake the agent when they end, `/jobs` dock (Shift+↓ from an empty input), footer segment, JOBS panel; queue status key, session defaults |
-| `@anorebel/pi-ano-clipboard` | clipboard image preview |
-| `@anorebel/pi-ano-diff-review` | git diff review overlay; optional delta/diff-so-fancy formatting or a lazygit/tig/hunk handoff |
-| `@anorebel/pi-ano-pringled` | feedback and helper commands (`/feedback`'s browser review is an optional ~195 MB add-on: `pi-ano feedback install`) |
-| `@anorebel/pi-ano-prompt-stash` | prompt stash and shortcut dialog |
-| `@anorebel/pi-ano-memory` | optional, off by default: reviewable memory (capture → consolidate → you approve), `/sleep`; port of pi-sleep-agent |
+| `@anorebel/pi-ano-misc` | `background` tool: shell jobs that outlive Pi and wake the agent when they end, `/jobs` dock (Shift+↓ from an empty input), footer segment, JOBS panel; queue status key, session defaults; pringled feedback and helper commands (`/feedback`'s browser review is an optional ~195 MB add-on: `pi-ano feedback install`); memory, off by default: reviewable memory (capture → consolidate → you approve), `/sleep`; port of pi-sleep-agent |
+
+Each package holds one or more extensions; switch any one off with a filter in `settings.json`
+(see [packages/README.md](packages/README.md#turning-one-extension-off)). Until 0.18 the settings
+hub, panels, clipboard, prompt-stash, diff-review, ask, pringled and memory were packages of their
+own; `pi-ano migrate` moves your settings over, and their config files stay as they are.
 
 `shared` is a library dependency of the others; you never install it on its own.
 
@@ -129,8 +126,8 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `@anorebel/pi-ano-prompt-stash`, `@anorebel/pi-ano-subagents` and
-`@anorebel/pi-ano-memory` (a port of pi-sleep-agent) keep their upstream MIT notices
-([packages/prompt-stash/LICENSE](packages/prompt-stash/LICENSE),
-[packages/subagents/LICENSE](packages/subagents/LICENSE), [packages/memory/LICENSE](packages/memory/LICENSE)). Upstream
+MIT, see [LICENSE](LICENSE). The prompt stash (in `@anorebel/pi-ano-ui`), `@anorebel/pi-ano-subagents`
+and memory (in `@anorebel/pi-ano-misc`, a port of pi-sleep-agent) keep their upstream MIT notices
+([packages/ui/licenses/prompt-stash-LICENSE](packages/ui/licenses/prompt-stash-LICENSE),
+[packages/subagents/LICENSE](packages/subagents/LICENSE), [packages/misc/licenses/memory-LICENSE](packages/misc/licenses/memory-LICENSE)). Upstream
 credits are in [upstream/ledger.yaml](upstream/ledger.yaml).

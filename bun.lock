@@ -9,6 +9,7 @@
         "@earendil-works/pi-coding-agent": "catalog:",
         "@earendil-works/pi-tui": "catalog:",
         "@types/node": "catalog:",
+        "pi-feedback": "^0.1.0",
         "typebox": "^1.4.8",
         "typescript": "catalog:",
       },
@@ -36,19 +37,12 @@
         "@anorebel/pi-ano-shared": "workspace:*",
         "@anorebel/pi-ano-ui": "workspace:*",
       },
-      "devDependencies": {
-        "pi-feedback": "^0.1.0",
-      },
       "peerDependencies": {
         "@earendil-works/pi-ai": "*",
         "@earendil-works/pi-coding-agent": "*",
         "@earendil-works/pi-tui": "*",
-        "pi-feedback": "^0.1.0",
         "typebox": "*",
       },
-      "optionalPeers": [
-        "pi-feedback",
-      ],
     },
     "packages/pi-ano": {
       "name": "@anorebel/pi-ano",
