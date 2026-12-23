@@ -8,7 +8,7 @@
 ![pi-ano sidebar and status row](docs/images/ui-default.png)
 
 A toolkit of extensions for Pi Coding Agent: one package per capability (UI, settings hub, ask,
-automode, search and more). Runs on Pi 1.10 and Pi-Bolt 1.6 (Pi 1.7 API floor). Nothing here
+automode, search and more). Runs on Pi 1.11 and Pi-Bolt 1.6 (Pi 1.7 API floor). Nothing here
 patches Pi.
 
 Each package has its own README; [packages/README.md](packages/README.md) shows how they fit together.

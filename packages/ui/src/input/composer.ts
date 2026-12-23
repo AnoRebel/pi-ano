@@ -13,6 +13,7 @@
  */
 import { stripVTControlCharacters } from "node:util";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { visualLayout, type LayoutEditor, type VisualLine } from "./visual-layout.js";
 
 export type ComposerDensity = "comfortable" | "compact";
 
@@ -203,7 +204,6 @@ export function composerLabels(src: ComposerSource, width: number): { left: stri
   return { left: src.project ? ` ${fg("accent", src.project)} ` : "", right: parts.length ? ` ${parts.join(fg("muted", " · "))} ` : "" };
 }
 
-type VisualLine = { logicalLine: number; startCol: number; length: number };
 
 /** Editor internals the frame and the wheel read; every one is feature-detected. */
 export interface ComposerEditor {
@@ -218,17 +218,19 @@ export interface ComposerEditor {
   scrollOffset?: number;
   renderedVisibleLineCount?: number;
   buildVisualLineMap?(width: number): VisualLine[];
-  findCurrentVisualLine?(lines: VisualLine[]): number;
-  moveToVisualLine?(lines: VisualLine[], from: number, to: number): void;
+  getVisualLayout?: LayoutEditor["getVisualLayout"];
+  findCurrentVisualLine?(layout: unknown): number;
+  moveToVisualLine?(layout: unknown, from: number, to: number): void;
 }
 
 /** Wheel over an overflowing prompt scrolls it; false when there is nothing to scroll or no internals. */
 export function scrollComposerByLines(editor: ComposerEditor, delta: number): boolean {
   if (!Number.isFinite(delta) || delta === 0) return false;
   const width = editor.lastWidth;
-  if (!width || typeof editor.buildVisualLineMap !== "function" || typeof editor.moveToVisualLine !== "function") return false;
-  const visualLines = editor.buildVisualLineMap(width);
-  if (!Array.isArray(visualLines) || visualLines.length === 0) return false;
+  if (!width || typeof editor.moveToVisualLine !== "function") return false;
+  const layout = visualLayout(editor, width);
+  const visualLines = layout?.rows;
+  if (!layout || !visualLines || visualLines.length === 0) return false;
   const maxVisible = Math.max(1, editor.renderedVisibleLineCount || visualLines.length);
   const maxOffset = Math.max(0, visualLines.length - maxVisible);
   if (maxOffset === 0) return false;
@@ -236,9 +238,9 @@ export function scrollComposerByLines(editor: ComposerEditor, delta: number): bo
   const steps = Math.max(1, Math.round(Math.abs(delta)));
   const desired = Math.max(0, Math.min(maxOffset, currentOffset + (delta < 0 ? -1 : 1) * steps));
   if (desired === currentOffset) return true;
-  const currentLine = typeof editor.findCurrentVisualLine === "function" ? editor.findCurrentVisualLine(visualLines) : currentOffset;
+  const currentLine = typeof editor.findCurrentVisualLine === "function" ? editor.findCurrentVisualLine(layout.handle) : currentOffset;
   const rel = Math.max(0, Math.min(maxVisible - 1, currentLine - currentOffset));
-  editor.moveToVisualLine(visualLines, currentLine, desired + rel);
+  editor.moveToVisualLine(layout.handle, currentLine, desired + rel);
   editor.scrollOffset = desired;
   return true;
 }

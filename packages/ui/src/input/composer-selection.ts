@@ -24,6 +24,7 @@ import {
   type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { paintColumns, paintSelectedContent } from "./composer.js";
+import { hasVisualLayout, visualLayout, type LayoutEditor } from "./visual-layout.js";
 
 export type ComposerSelectionEditor = {
   getText(): string;
@@ -151,6 +152,7 @@ type EditorInternals = {
   moveToLineEnd?: () => void;
   expandPasteMarkers?: (text: string) => string;
   buildVisualLineMap?: (width: number) => VisualLine[];
+  getVisualLayout?: LayoutEditor["getVisualLayout"];
   segment?: (text: string, mode: "grapheme" | "word") => Iterable<{ segment: string; index: number }>;
   lastWidth?: number;
   scrollOffset?: number;
@@ -229,9 +231,9 @@ function supportsRanges(editor: unknown): editor is EditorInternals {
     && typeof value.moveToLineStart === "function" && typeof value.moveToLineEnd === "function";
 }
 
-function hasLayout(editor: unknown): editor is EditorInternals & Required<Pick<EditorInternals, "buildVisualLineMap" | "segment" | "lastWidth" | "scrollOffset" | "renderedVisibleLineCount" | "paddingX">> {
+function hasLayout(editor: unknown): editor is EditorInternals & Required<Pick<EditorInternals, "segment" | "lastWidth" | "scrollOffset" | "renderedVisibleLineCount" | "paddingX">> {
   const value = editor as Partial<EditorInternals>;
-  return Array.isArray(value.state?.lines) && typeof value.buildVisualLineMap === "function" && typeof value.segment === "function"
+  return Array.isArray(value.state?.lines) && hasVisualLayout(value) && typeof value.segment === "function"
     && Number.isInteger(value.lastWidth) && Number.isInteger(value.scrollOffset) && Number.isInteger(value.renderedVisibleLineCount)
     && Number.isInteger(value.paddingX);
 }
@@ -272,7 +274,7 @@ export function mapScreenSelection(
   const [first, last] = anchor.row < focus.row || (anchor.row === focus.row && anchor.col <= focus.col) ? [anchor, focus] : [focus, anchor];
   if (first.row === last.row && first.col === last.col) return undefined;
   const rows = editor.renderedVisibleLineCount;
-  const visual = editor.buildVisualLineMap(editor.lastWidth);
+  const visual = visualLayout(editor, editor.lastWidth)?.rows ?? [];
   const pad = effectivePadding(editor.paddingX, origin.width);
   const lines = editor.state.lines;
   const chunkOf = (y: number): { vl: VisualLine; chunk: string } | undefined => {
@@ -621,7 +623,7 @@ export class ComposerSelectionController {
         if (!isWhole(range) || lines.length < 3) return lines;
         return lines.map((line, index) => (index === 0 || index === lines.length - 1 ? line : paintSelectedContent(line)));
       }
-      const visual = editor.buildVisualLineMap(editor.lastWidth);
+      const visual = visualLayout(editor, editor.lastWidth)?.rows ?? [];
       const pad = effectivePadding(editor.paddingX, width);
       const text = editor.state.lines;
       const out = lines.slice();

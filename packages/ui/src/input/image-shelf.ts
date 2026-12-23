@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { getCapabilities, Image, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { shelfImageRows } from "../layout/presets.js";
 import type { ImagePeek } from "./image-tokens.js";
+import { hasVisualLayout, visualLayout, type LayoutEditor } from "./visual-layout.js";
 
 /** Editor internals needed to map a pointer to a text position; all optional, all feature-detected. */
 export interface PointerEditor {
@@ -19,6 +20,7 @@ export interface PointerEditor {
   paddingX?: number;
   state?: { lines?: string[] };
   buildVisualLineMap?(width: number): Array<{ logicalLine: number; startCol: number; length: number }>;
+  getVisualLayout?: LayoutEditor["getVisualLayout"];
 }
 
 /**
@@ -27,9 +29,9 @@ export interface PointerEditor {
  * column here; image tokens are ASCII, which is all hover needs.
  */
 export function textPositionAt(editor: PointerEditor, x: number, y: number, width: number): { line: number; col: number } | undefined {
-  if (typeof editor.buildVisualLineMap !== "function" || !editor.lastWidth || !Array.isArray(editor.state?.lines)) return undefined;
+  if (!hasVisualLayout(editor) || !editor.lastWidth || !Array.isArray(editor.state?.lines)) return undefined;
   if (y <= 0 || y > (editor.renderedVisibleLineCount ?? 0)) return undefined;
-  const visual = editor.buildVisualLineMap(editor.lastWidth)[(editor.scrollOffset ?? 0) + y - 1];
+  const visual = visualLayout(editor, editor.lastWidth)?.rows[(editor.scrollOffset ?? 0) + y - 1];
   if (!visual) return undefined;
   const padding = Math.min(editor.paddingX ?? 0, Math.max(0, Math.floor((width - 1) / 2)));
   const column = x - padding;
