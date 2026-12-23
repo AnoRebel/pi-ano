@@ -1,5 +1,12 @@
 # @anorebel/pi-ano-ui
 
+## 0.17.0
+
+### Patch Changes
+
+- 3ee055d: Pi 1.11 support: text selection, hover and click mapping in the input, and wheel scrolling of a long prompt read the editor's wrapped rows through Pi 1.11's `getVisualLayout` (Pi 1.10 and earlier keep `buildVisualLineMap`). Without this, on Pi 1.11 a mouse drag in the input, Shift+arrows continuing a drag, the selection highlight and image-token hover did nothing.
+- @anorebel/pi-ano-shared@0.17.0
+
 ## 0.16.0
 
 ### Minor Changes

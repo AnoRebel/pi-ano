@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano-misc",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Background shell jobs, queue status and session defaults for Pi Coding Agent",
   "license": "MIT",
   "author": "Ano Rebel",
