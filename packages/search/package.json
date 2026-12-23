@@ -33,8 +33,7 @@
     }
   },
   "dependencies": {
-    "@anorebel/pi-ano-shared": "workspace:*",
-    "@anorebel/pi-ano-settings": "workspace:*"
+    "@anorebel/pi-ano-shared": "workspace:*"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

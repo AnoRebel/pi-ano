@@ -1,7 +1,7 @@
 {
   "name": "@anorebel/pi-ano-misc",
   "version": "0.17.0",
-  "description": "Background shell jobs, queue status and session defaults for Pi Coding Agent",
+  "description": "Background shell jobs, queue status, session defaults, pringled model helpers and optional sleep-time memory for Pi Coding Agent",
   "license": "MIT",
   "author": "Ano Rebel",
   "repository": {
@@ -24,21 +24,35 @@
     "extensions": [
       "./dist/background.js",
       "./dist/queue-status.js",
-      "./dist/session-defaults.js"
+      "./dist/session-defaults.js",
+      "./dist/pringled/index.js",
+      "./dist/memory/index.js"
     ]
   },
   "dependencies": {
-    "@anorebel/pi-ano-shared": "workspace:*"
+    "@anorebel/pi-ano-shared": "workspace:*",
+    "@anorebel/pi-ano-ui": "workspace:*"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*",
-    "typebox": "*"
+    "typebox": "*",
+    "@earendil-works/pi-ai": "*",
+    "pi-feedback": "^0.1.0"
   },
   "files": [
-    "dist"
+    "dist",
+    "licenses"
   ],
   "scripts": {
     "build": "bunx tsc -b"
+  },
+  "peerDependenciesMeta": {
+    "pi-feedback": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "pi-feedback": "^0.1.0"
   }
 }

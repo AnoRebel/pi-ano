@@ -1,7 +1,7 @@
 {
   "name": "@anorebel/pi-ano-ui",
   "version": "0.17.0",
-  "description": "Sidebar pane, panels, status row, transcript and dialog host for Pi Coding Agent",
+  "description": "Sidebar, panels, status row, transcript, dialogs, the /settings-hub, clipboard images, prompt stash and diff review for Pi Coding Agent",
   "license": "MIT",
   "author": "Ano Rebel",
   "repository": {
@@ -33,14 +33,22 @@
   },
   "files": [
     "dist",
-    "themes"
+    "themes",
+    "licenses"
   ],
   "scripts": {
     "build": "bunx tsc -b"
   },
   "pi": {
     "extensions": [
-      "./dist/extension.js"
+      "./dist/hub/index.js",
+      "./dist/extension.js",
+      "./dist/panel-sources/todo.js",
+      "./dist/panel-sources/workers.js",
+      "./dist/panel-sources/lens.js",
+      "./dist/clipboard/index.js",
+      "./dist/prompt-stash/index.js",
+      "./dist/diff-review/index.js"
     ],
     "themes": [
       "./themes/*.json"

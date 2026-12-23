@@ -30,4 +30,4 @@ entries:
     repo: aydinnyunus/sleep
     pinned: 0.8.26
     license: MIT
-    notes: Ported to TypeScript as packages/memory (no Python). Tiers, safety gates, review verdicts, doctor, gates, mine and indexed injection follow sleepkit; replay measurement, LLM contradiction adjudication, the pending/ file channel, multi-agent installers and the nightly scheduler are not ported (see packages/memory/README.md).
+    notes: Ported to TypeScript as packages/misc/src/memory (no Python). Tiers, safety gates, review verdicts, doctor, gates, mine and indexed injection follow sleepkit; replay measurement, LLM contradiction adjudication, the pending/ file channel, multi-agent installers and the nightly scheduler are not ported (see packages/misc/README.md).

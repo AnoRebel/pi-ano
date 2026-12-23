@@ -40,12 +40,12 @@ export function writeAtomic(path: string, text: string): void {
 }
 
 /** True when `root` is a pi-ano checkout (an npm install of the CLI has no packages/ tree). */
-export const hasCheckout = (root: string): boolean => existsSync(join(root, "packages", "settings", "package.json"));
+export const hasCheckout = (root: string): boolean => existsSync(join(root, "packages", "ui", "package.json"));
 
 export function assertCheckout(root: string): void {
   if (!hasCheckout(root)) {
     throw new Error(
-      `no pi-ano checkout at ${root} (packages/settings/package.json is missing); run the CLI from a clone or set PI_ANO_ROOT`,
+      `no pi-ano checkout at ${root} (packages/ui/package.json is missing); run the CLI from a clone or set PI_ANO_ROOT`,
     );
   }
 }

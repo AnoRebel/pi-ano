@@ -15,9 +15,9 @@ import { contextPanel, todosPanel, subagentsPanel } from "../../packages/ui/src/
 import { filesPanel, type FileChange } from "../../packages/ui/src/panels/files";
 import { decorateCallouts } from "../../packages/ui/src/transcript/callouts";
 import { installTurnSummary } from "../../packages/ui/src/transcript/turn-summary";
-import { createSettingsHubView } from "../../packages/settings/src/view";
-import { createHubState } from "../../packages/settings/src/state";
-import { modelChoices } from "../../packages/settings/src/editors";
+import { createSettingsHubView } from "../../packages/ui/src/hub/view";
+import { createHubState } from "../../packages/ui/src/hub/state";
+import { modelChoices } from "../../packages/ui/src/hub/editors";
 import { Editor } from "@earendil-works/pi-tui";
 import { decorateComposer } from "../../packages/ui/src/input/composer";
 import { AssistantMessageComponent, initTheme } from "@earendil-works/pi-coding-agent";

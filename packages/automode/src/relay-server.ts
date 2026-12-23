@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { realpathSync, statSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { executeLegacy, legacySchema, errorResult } from "@anorebel/pi-ano-ask";
+import { executeLegacy, legacySchema, errorResult } from "./ask/index.js";
 import { forwardDecision, forwardQuestion, serve, type PermissionDecision, type QuestionReply, type Route } from "./bridge.js";
 import type { Request } from "./types.js";
 

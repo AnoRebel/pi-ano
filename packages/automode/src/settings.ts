@@ -1,4 +1,4 @@
-import type { SettingsOwner, SettingsRow } from "@anorebel/pi-ano-settings/owners";
+import type { SettingsOwner, SettingsRow } from "@anorebel/pi-ano-shared";
 import type { GateConfig } from "./config.js";
 import type { PermissionMode } from "./status.js";
 

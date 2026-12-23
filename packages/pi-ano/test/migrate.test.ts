@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { applyLegacy, planLegacy } from "../src/legacy";
-import { enableLegacyAskTool, hadLegacyAskTool, isMigrationApplied, planMigration } from "../src/migrate";
+import { enableLegacyAskTool, hadLegacyAskTool, isMigrationApplied, planMigration, RETIRED_PACKAGES } from "../src/migrate";
 
 let root: string;
 let agentDir: string;
@@ -26,7 +26,7 @@ test("the plan replaces duplicate providers and adds local packages", () => {
   };
   const plan = planMigration({ root, settings });
   expect(plan.removed).toEqual(["npm:pi-atelier", "npm:pi-web-access"]);
-  expect(plan.next.packages).toEqual(expect.arrayContaining([{ source: `${root}/packages/ask` }]));
+  expect(plan.next.packages).toEqual(expect.arrayContaining([{ source: `${root}/packages/automode` }]));
   expect(plan.kept).toContain("npm:pi-lens");
   expect(plan.next.theme).toBe("system");
   expect(plan.warnings.join(" ")).toContain("docs/migration.md");
@@ -38,19 +38,19 @@ test("applying the plan is idempotent", () => {
   expect(isMigrationApplied(first.next)).toBe(true);
   const second = planMigration({ root, settings: first.next });
   expect(second.removed).toEqual([]);
-  expect(second.added).toHaveLength(12);
+  expect(second.added).toHaveLength(5);
 });
 
 test("the plan never drops unrelated packages", () => {
   const settings = { packages: ["npm:pi-lens", "npm:pi-memory", { source: "npm:pi-pigment", themes: [] }] };
   const plan = planMigration({ root, settings });
   expect(plan.removed).toEqual([]);
-  expect(plan.next.packages).toHaveLength(3 + 12);
+  expect(plan.next.packages).toHaveLength(3 + 5);
 });
 
 test("a missing packages array is created, not crashed", () => {
   const plan = planMigration({ root, settings: { theme: "dark" } });
-  expect(plan.added).toHaveLength(12);
+  expect(plan.added).toHaveLength(5);
   expect(Array.isArray(plan.next.packages)).toBe(true);
 });
 
@@ -62,12 +62,13 @@ test("applied settings still parse and keep their other keys", () => {
   expect(JSON.parse(readFileSync(path, "utf8")).model).toBe("x");
 });
 
-test("versioned duplicate sources are still replaced, and ask is skipped while permissions is active", () => {
+test("versioned duplicate sources are still replaced, and ask is filtered out of automode while permissions is active", () => {
   const settings = { packages: ["npm:pi-ask-user@0.16.0", "npm:pi-polish@0.1.19"] };
   const plan = planMigration({ root, settings, skipAsk: true });
   expect(plan.removed).toEqual(["npm:pi-ask-user@0.16.0"]);
-  expect(plan.added.some((source) => source.endsWith("/packages/ask"))).toBe(false);
-  expect(plan.added).toHaveLength(11);
+  expect(plan.added).toHaveLength(5);
+  expect(plan.next.packages).toContainEqual({ source: `${root}/packages/automode`, extensions: ["-dist/ask/index.js"] });
+  expect(planMigration({ root, settings }).next.packages).toContainEqual({ source: `${root}/packages/automode` });
 });
 
 test("npm:pi-subagents is replaced by the subagents package, with a warning naming what is not carried over", () => {
@@ -95,7 +96,7 @@ test("a rerun from another clone replaces earlier pi-ano entries instead of dupl
   expect(plan.kept).toEqual(["/opt/unrelated/packages/tools", "npm:pi-lens"]);
   const sources = (plan.next.packages as unknown[]).map((entry) => (typeof entry === "string" ? entry : (entry as { source: string }).source));
   expect(new Set(sources).size).toBe(sources.length);
-  expect(sources.filter((source) => source.endsWith("/packages/ask"))).toEqual([`${root}/packages/ask`]);
+  expect(sources.filter((source) => /\/packages\/(ask|settings|automode)\/?$/.test(source))).toEqual([`${root}/packages/automode`]);
   const again = planMigration({ root, settings: plan.next });
   expect(again.next.packages).toEqual(plan.next.packages);
 });
@@ -206,10 +207,11 @@ test("a checkout path with a trailing slash gives clean package paths, and repai
   expect(JSON.stringify(plan.next)).not.toContain("//packages");
 });
 
-test("migrate neither adds nor removes an optional package such as memory", () => {
-  const settings = { packages: ["npm:@anorebel/pi-ano-memory@0.7.0", "/old/clone/packages/memory"] };
+test("entries for packages merged in 0.18 are replaced by the package they moved into", () => {
+  const settings = { packages: ["npm:@anorebel/pi-ano-memory@0.7.0", "/old/clone/packages/settings", "npm:@anorebel/pi-ano-ask", "npm:pi-lens"] };
   const plan = planMigration({ root, settings });
-  expect(plan.added.some((path) => path.endsWith("/memory"))).toBe(false);
-  expect(plan.removed).toEqual([]);
-  expect((plan.next.packages as unknown[]).slice(0, 2)).toEqual(settings.packages);
+  expect(plan.removed).toEqual(["npm:@anorebel/pi-ano-memory@0.7.0", "/old/clone/packages/settings", "npm:@anorebel/pi-ano-ask"]);
+  expect(plan.kept).toEqual(["npm:pi-lens"]);
+  expect(plan.added).toEqual(["ui", "automode", "search", "misc", "subagents"].map((name) => `${root}/packages/${name}`));
+  expect(RETIRED_PACKAGES).toMatchObject({ memory: "misc", settings: "ui", ask: "automode" });
 });

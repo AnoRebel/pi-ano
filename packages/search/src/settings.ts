@@ -1,4 +1,4 @@
-import type { SettingsOwner, SettingsRow } from "@anorebel/pi-ano-settings/owners";
+import type { SettingsOwner, SettingsRow } from "@anorebel/pi-ano-shared";
 import { KEY_ENV, type KeyName, type SearchConfig } from "./config.js";
 import { applyPanelChoice, keyStatus, PROVIDER_INFO } from "./panel.js";
 

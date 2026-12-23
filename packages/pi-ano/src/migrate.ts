@@ -34,26 +34,31 @@ export const SUBAGENTS_WARNING =
   "Roles become templates in ~/.pi/agent/subagent-templates/. Keep pi-subagents by re-adding it after migrate (pi-ano-subagents then stays inactive), or run pi-ano revert.";
 
 /** Workspace packages that declare a Pi extension entry. */
-export const PIANO_PACKAGES = [
-  "settings",
-  "ask",
-  "automode",
-  "search",
-  "ui",
-  "misc",
-  "clipboard",
-  "diff-review",
-  "pringled",
-  "prompt-stash",
-  "panels",
-  "subagents",
-];
+export const PIANO_PACKAGES = ["ui", "automode", "search", "misc", "subagents"];
 
-/** Installed by `pi-ano install` but not added by `migrate`: they replace nothing and start off. */
-export const OPTIONAL_PACKAGES = ["memory"];
+/**
+ * Packages folded into another one in 0.18, and where they went. Their settings entries are
+ * replaced by the package they moved into; their config files are unchanged.
+ */
+export const RETIRED_PACKAGES: Readonly<Record<string, string>> = {
+  settings: "ui",
+  panels: "ui",
+  clipboard: "ui",
+  "prompt-stash": "ui",
+  "diff-review": "ui",
+  ask: "automode",
+  pringled: "misc",
+  memory: "misc",
+};
+
+/** Installed by `pi-ano install` but not added by `migrate`. None since memory moved into misc (off until enabled). */
+export const OPTIONAL_PACKAGES: string[] = [];
+
+/** The ask_user_question extension inside automode, excluded by a settings filter when skipped. */
+export const ASK_EXTENSION = "dist/ask/index.js";
 
 /** Every workspace dir an earlier migration may have pointed at, including the meta package. */
-const KNOWN_DIRS = [...PIANO_PACKAGES, ...OPTIONAL_PACKAGES, "pi-ano", "shared"];
+const KNOWN_DIRS = [...PIANO_PACKAGES, ...Object.keys(RETIRED_PACKAGES), ...OPTIONAL_PACKAGES, "pi-ano", "shared"];
 
 /** Recognises pi-ano entries from any clone (including the paths being added) or from npm. */
 export const isPianoSource = (source: string): boolean =>
@@ -78,7 +83,7 @@ export function planMigration(options: MigrationOptions): MigrationPlan {
   const packages = Array.isArray(options.settings.packages) ? (options.settings.packages as unknown[]) : [];
   const removed: string[] = [];
   const kept: string[] = [];
-  const added = PIANO_PACKAGES.filter((name) => !(options.skipAsk && name === "ask")).map((name) => join(options.root, "packages", name));
+  const added = PIANO_PACKAGES.map((name) => join(options.root, "packages", name));
 
   const keptPackages = packages.filter((entry) => {
     const source = sourceOf(entry);
@@ -102,7 +107,11 @@ export function planMigration(options: MigrationOptions): MigrationPlan {
 
   const next = {
     ...options.settings,
-    packages: [...keptPackages, ...added.map((source) => ({ source }))],
+    packages: [
+      ...keptPackages,
+      // Skipping ask keeps automode and filters out only its ask_user_question extension.
+      ...added.map((source) => (options.skipAsk && source.endsWith("/packages/automode") ? { source, extensions: [`-${ASK_EXTENSION}`] } : { source })),
+    ],
   };
 
   return {

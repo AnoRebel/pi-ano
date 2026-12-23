@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { registerOwner, type RegisteredOwner } from "@anorebel/pi-ano-settings/owners";
+import { registerOwner, type RegisteredOwner } from "@anorebel/pi-ano-shared";
 import { createSearchCache } from "./cache.js";
 import { DEFAULT_SEARCH_CONFIG, KEY_NAMES, loadSearchConfig, resolveKey, saveSearchConfig, type KeyName, type SearchConfig } from "./config.js";
 import { formatHits, SearchOutputSchema, structuredResult } from "./format.js";

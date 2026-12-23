@@ -24,33 +24,32 @@ const backups = () => join(agentDir, "pi-ano", "backups");
 
 test("local install refuses to run outside a pi-ano checkout", () => {
   const commands: string[][] = [];
-  expect(() => installLocal({ root, agentDir, run: (cmd) => (commands.push(cmd), 0) })).toThrow("packages/settings/package.json");
+  expect(() => installLocal({ root, agentDir, run: (cmd) => (commands.push(cmd), 0) })).toThrow("packages/ui/package.json");
   expect(commands).toEqual([]);
 });
 
 test("local install with zero candidates is a failure", () => {
-  mkdirSync(join(root, "packages", "settings"), { recursive: true });
-  writeFileSync(join(root, "packages", "settings", "package.json"), JSON.stringify({ name: "@anorebel/pi-ano-settings" }));
+  mkdirSync(join(root, "packages", "ui"), { recursive: true });
+  writeFileSync(join(root, "packages", "ui", "package.json"), JSON.stringify({ name: "@anorebel/pi-ano-ui" }));
   const result = installLocal({ root, agentDir, run: () => 0 });
   expect(result.ok).toBe(false);
   expect(result.installed).toEqual([]);
 });
 
 test("local install installs each extension package from the checkout", () => {
-  writeExtension("settings");
-  writeExtension("ask");
+  writeExtension("ui");
+  writeExtension("automode");
   const commands: string[][] = [];
   const result = installLocal({ root, agentDir, run: (cmd) => (commands.push(cmd), 0) });
   expect(result.ok).toBe(true);
-  expect(commands).toContainEqual(["pi", "install", join(root, "packages", "ask")]);
+  expect(commands).toContainEqual(["pi", "install", join(root, "packages", "automode")]);
 });
 
 test("published install installs every extension package from npm", () => {
   const commands: string[][] = [];
   const result = installPublished({ agentDir, run: (cmd) => (commands.push(cmd), 0) });
   expect(result.ok).toBe(true);
-  expect(commands).toContainEqual(["pi", "install", "npm:@anorebel/pi-ano-settings"]);
-  expect(commands).toContainEqual(["pi", "install", "npm:@anorebel/pi-ano-memory"]);
+  expect(commands.map((cmd) => cmd[2])).toEqual(["ui", "automode", "search", "misc", "subagents"].map((name) => `npm:@anorebel/pi-ano-${name}`));
   expect(commands.some((cmd) => cmd[2] === "npm:@anorebel/pi-ano")).toBe(false);
 });
 

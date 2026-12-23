@@ -1,7 +1,7 @@
 {
   "name": "@anorebel/pi-ano-automode",
   "version": "0.17.0",
-  "description": "Permission gate for Pi Coding Agent: rules, protected paths, classifier, approval dialog and audit",
+  "description": "Permission gate (rules, protected paths, classifier, approval dialog, audit) and the ask_user_question tool for Pi Coding Agent",
   "license": "MIT",
   "author": "Ano Rebel",
   "repository": {
@@ -41,9 +41,7 @@
   },
   "dependencies": {
     "@anorebel/pi-ano-shared": "workspace:*",
-    "@anorebel/pi-ano-settings": "workspace:*",
-    "@anorebel/pi-ano-ui": "workspace:*",
-    "@anorebel/pi-ano-ask": "workspace:*"
+    "@anorebel/pi-ano-ui": "workspace:*"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
@@ -59,6 +57,7 @@
   },
   "pi": {
     "extensions": [
+      "./dist/ask/index.js",
       "./dist/index.js"
     ]
   }

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_GATE_CONFIG, loadGateConfig, saveGateConfig } from "../src/config";
-import { createOwnerRegistry, OWNER_REGISTER_EVENT } from "@anorebel/pi-ano-settings/owners";
+import { createOwnerRegistry, OWNER_REGISTER_EVENT } from "@anorebel/pi-ano-shared";
 import automode from "../src/index";
 import { ALLOW_ALL_CONFIRM, createAutomodeOwner } from "../src/settings";
 

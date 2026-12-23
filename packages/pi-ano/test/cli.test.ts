@@ -39,7 +39,7 @@ test("the default root is the checkout holding the CLI, not the working director
 test("migrate refuses a root without a pi-ano checkout", () => {
   const result = run(["migrate"], { PI_ANO_ROOT: home });
   expect(result.code).not.toBe(0);
-  expect(result.out).toContain("packages/settings/package.json");
+  expect(result.out).toContain("packages/ui/package.json");
 });
 
 test("migrate --apply reports unreadable settings instead of crashing", () => {
@@ -85,9 +85,9 @@ test("migrate converts legacy configs, parks the legacy permissions extension an
   expect(JSON.parse(readFileSync(join(agentDir, "pi-ano", "automode.json"), "utf8")).rules).toEqual([{ kind: "deny", match: "path", pattern: "secrets/**" }]);
   expect(JSON.parse(readFileSync(join(agentDir, "pi-ano", "search.json"), "utf8")).providers).toEqual(["duckduckgo"]);
   expect(existsSync(join(agentDir, "extensions", "permissions"))).toBe(false);
-  // With the legacy extension parked, ask is installed again.
-  const sources: string[] = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")).packages.map((entry: { source: string }) => entry.source);
-  expect(sources.some((source) => source.endsWith("/packages/ask"))).toBe(true);
+  // With the legacy extension parked, ask is installed again: automode carries no filter excluding it.
+  const entries: { source: string; extensions?: string[] }[] = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")).packages;
+  expect(entries.find((entry) => entry.source.endsWith("/packages/automode"))).toEqual({ source: expect.stringMatching(/\/packages\/automode$/) });
 
   const reverted = run(["revert"]);
   expect(reverted.code).toBe(0);
