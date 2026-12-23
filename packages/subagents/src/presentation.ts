@@ -36,6 +36,8 @@ export class HumanState {
   private readonly sides = new Map<string, number>();
   private readonly read = new Map<string, string>();
   readonly drafts = new Map<string, Draft>();
+  /** Settled runs the person cleared away: hidden from the roster, panel and fleet; their artifacts stay. */
+  readonly dismissed = new Set<string>();
   selected?: string;
   open?: string;
   /** The current side thread's run: listed in the roster even once it answered. */
@@ -58,10 +60,10 @@ export class HumanState {
   unread(run: RunRecord): boolean { return this.read.get(run.id) !== this.revision(run); }
   visible(runs: RunRecord[]): RunRecord[] {
     this.remember(runs);
-    return runs.filter(run => isLive(run.state) || run.id === this.keep);
+    return runs.filter(run => !this.dismissed.has(run.id) && (isLive(run.state) || run.id === this.keep));
   }
   recent(runs: RunRecord[]): RunRecord[] {
-    return runs.filter(run => !isLive(run.state) && !this.unread(run) && run.id !== this.selected && run.id !== this.open).slice(-6).reverse();
+    return runs.filter(run => !isLive(run.state) && !this.dismissed.has(run.id) && !this.unread(run) && run.id !== this.selected && run.id !== this.open).slice(-6).reverse();
   }
   draft(run: RunRecord): Draft {
     let draft = this.drafts.get(run.id);

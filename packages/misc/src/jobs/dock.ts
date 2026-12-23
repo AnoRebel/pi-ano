@@ -10,6 +10,8 @@ export interface DockActions {
   /** Copies text to the clipboard; undefined when the host has no clipboard. */
   copy?(text: string): Promise<void>;
   seen(job: Job): void;
+  /** Deletes a finished job's folder and log. */
+  remove?(job: Job): void;
   /** The dock closed. */
   closed(): void;
 }
@@ -36,7 +38,7 @@ export class JobsDock implements Component, Focusable {
   /** Lines scrolled up from the bottom of the detail output; 0 follows the tail. */
   private scroll = 0;
   private note = "";
-  private confirm?: { ids: string[]; label: string };
+  private confirm?: { ids: string[]; label: string; remove?: boolean };
   private cache?: { id: string; size: number; lines: string[] };
   private readonly tick: ReturnType<typeof setInterval>;
   private closed = false;
@@ -91,10 +93,10 @@ export class JobsDock implements Component, Focusable {
     const jobs = this.list();
     const job = this.current(jobs);
     if (this.confirm) {
-      const { ids, label } = this.confirm;
+      const { ids, label, remove } = this.confirm;
       this.confirm = undefined;
-      if (matchesKey(data, "enter") || matchesKey(data, "y")) void this.stop(jobs.filter(item => ids.includes(item.id)), label);
-      else this.note = "Not stopped";
+      if (matchesKey(data, "enter") || matchesKey(data, "y")) void this.stop(jobs.filter(item => ids.includes(item.id)), label, remove);
+      else this.note = remove ? "Kept" : "Not stopped";
       this.tui.requestRender(); return;
     }
     this.note = "";
@@ -129,7 +131,21 @@ export class JobsDock implements Component, Focusable {
       this.confirm = { ids: running.map(item => item.id), label: `${running.length} job${running.length === 1 ? "" : "s"}` };
       return;
     }
+    if (matchesKey(data, "shift+x")) {
+      const ended = jobs.filter(item => item.state !== "running");
+      if (!this.actions.remove) return;
+      if (!ended.length) { this.note = "Nothing finished to clear"; return; }
+      this.confirm = { ids: ended.map(item => item.id), label: `${ended.length} finished job${ended.length === 1 ? "" : "s"}`, remove: true };
+      return;
+    }
     if (!job) return;
+    if (matchesKey(data, "x") || matchesKey(data, "delete")) {
+      if (!this.actions.remove) return;
+      if (job.state === "running") { this.confirm = { ids: [job.id], label: job.name, remove: true }; return; }
+      this.removeJobs([job]);
+      this.note = `Cleared ${job.name}`;
+      return;
+    }
     if (matchesKey(data, "k")) {
       if (job.state !== "running") this.note = `${job.name} already ended`;
       else this.confirm = { ids: [job.id], label: job.name };
@@ -146,12 +162,26 @@ export class JobsDock implements Component, Focusable {
     }
   }
 
-  private async stop(jobs: Job[], label: string): Promise<void> {
-    this.note = `Stopping ${label}…`;
+  private removeJobs(jobs: Job[]): number {
+    let failed = 0;
+    for (const job of jobs) { try { this.actions.remove!(job); } catch { failed++; } }
+    if (this.detail && jobs.some(job => job.id === this.detail)) { this.detail = undefined; this.scroll = 0; }
+    this.cache = undefined;
+    return failed;
+  }
+
+  private async stop(jobs: Job[], label: string, remove = false): Promise<void> {
+    const running = jobs.filter(job => job.state === "running");
+    this.note = running.length ? `Stopping ${label}…` : `Clearing ${label}…`;
     this.tui.requestRender();
-    const results = await Promise.allSettled(jobs.map(job => this.actions.kill(job)));
+    const results = await Promise.allSettled(running.map(job => this.actions.kill(job)));
     const failed = results.filter(result => result.status === "rejected").length;
-    this.note = failed ? `Could not stop ${failed} of ${jobs.length}` : `Stopped ${label}`;
+    if (remove) {
+      // A job that would not stop keeps its folder: deleting it would lose the only handle on a live process.
+      const stopped = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+      const gone = this.removeJobs([...jobs.filter(job => job.state !== "running"), ...stopped]);
+      this.note = failed || gone ? `Could not clear ${failed + gone} of ${jobs.length}` : `Cleared ${label}`;
+    } else this.note = failed ? `Could not stop ${failed} of ${jobs.length}` : `Stopped ${label}`;
     this.cache = undefined;
     if (!this.closed) this.tui.requestRender();
   }
@@ -180,7 +210,9 @@ export class JobsDock implements Component, Focusable {
     const running = jobs.filter(item => item.state === "running").length;
     const out: string[] = [];
     const hints = (keys: string) => this.confirm
-      ? t.fg("warning", fit(`Stop ${this.confirm.label}? Enter or y stops it; any other key keeps it running`))
+      ? t.fg("warning", fit(this.confirm.remove
+        ? `Clear ${this.confirm.label}?${this.confirm.ids.some(id => jobs.find(item => item.id === id)?.state === "running") ? " It is still running and will be stopped." : ""} Enter or y clears; any other key keeps it`
+        : `Stop ${this.confirm.label}? Enter or y stops it; any other key keeps it running`))
       : t.fg("dim", fit(this.note ? `${this.note} · ${keys}` : keys));
     if (this.detail && job) {
       out.push(t.fg("accent", fit(`${ICON[job.state]} ${job.name} · ${stateText(job)} · ${duration(job, now)}`)));
@@ -196,7 +228,7 @@ export class JobsDock implements Component, Focusable {
       for (let i = shown.length || 1; i < Math.min(height, 4); i++) out.push("");
       const where = this.scroll ? `paused · ${this.scroll} lines up · End follows` : job.state === "running" ? "following" : `${lines.length} lines`;
       out.push(rule);
-      out.push(hints(`${where} · ← back · ↑↓ PgUp PgDn scroll · ${job.state === "running" ? "k stop · " : ""}R rerun · c copy log path · Esc close`));
+      out.push(hints(`${where} · ← back · ↑↓ PgUp PgDn scroll · ${job.state === "running" ? "k stop · " : ""}R rerun · c copy log path · x clear · Esc close`));
       return out;
     }
     const finished = jobs.length - running;
@@ -218,7 +250,7 @@ export class JobsDock implements Component, Focusable {
       for (const text of tail) out.push(t.fg("muted", fit(`  ${text}`)));
     }
     out.push(rule);
-    out.push(hints(`↑↓ select · Enter details${job?.state === "running" ? " · k stop" : ""}${running ? " · K stop all" : ""} · R rerun · c copy log path · Esc close`));
+    out.push(hints(`↑↓ select · Enter details${job?.state === "running" ? " · k stop" : ""}${running ? " · K stop all" : ""} · R rerun · c copy log path · x clear · X clear finished · Esc close`));
     return out;
   }
 }

@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -207,4 +208,36 @@ test("Shift+Down opens the dock only from an empty input; with text it is left t
   expect(notes).toEqual([]);
   await handler(at(""));
   expect(notes).toHaveLength(1);
+});
+
+test("the dock clears a finished job, asks before clearing a running one, and X clears every finished job", async () => {
+  const { JobsDock } = await import("../src/jobs/dock");
+  const { removeJob } = await import("../src/jobs/store");
+  const root = path.join(temp, "clear");
+  const done = startJob(root, { command: "true", cwd: temp, owner: "s1" });
+  const failed = startJob(root, { command: "exit 2", cwd: temp, owner: "s1" });
+  for (let i = 0; i < 100 && listJobs(root).some(job => job.state === "running"); i++) await new Promise(resolve => setTimeout(resolve, 20));
+  const live = startJob(root, { command: "sleep 30", cwd: temp, owner: "s1" });
+  const tui = { requestRender() {}, terminal: { rows: 30 } } as never;
+  const theme = { fg: (_: string, text: string) => text } as never;
+  const dock = new JobsDock(tui, theme, {
+    jobs: () => listJobs(root), kill: job => killJob(job), rerun: job => job, seen() {}, closed() {},
+    remove: job => removeJob(job),
+  }, () => {});
+  assert.throws(() => removeJob(readJob(live.dir)!), /still running/);
+  const order = () => dock.render(120).join("\n");
+  assert.match(order(), /x clear/);
+  // The newest (running) job is selected first: x asks, and another key keeps it.
+  dock.handleInput("x");
+  assert.match(order(), /still running and will be stopped/);
+  dock.handleInput("n");
+  assert.equal(readJob(live.dir)?.state, "running");
+  dock.handleInput("X"); dock.handleInput("y");
+  for (let i = 0; i < 50 && listJobs(root).length !== 1; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(listJobs(root).map(job => job.id), [live.id]);
+  assert.ok(![done.id, failed.id].some(id => listJobs(root).some(job => job.id === id)));
+  dock.handleInput("x"); dock.handleInput("y");
+  for (let i = 0; i < 150 && listJobs(root).length; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(listJobs(root), []);
+  dock.dispose?.();
 });

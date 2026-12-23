@@ -41,6 +41,8 @@ export function threadOverlay() {
     ...(columnLease()?.side === "left" ? { col: reserved } : {}) };
 }
 
+const HINT = "↑↓ select · Enter open · s stop · r resume · x clear · X clear finished · Esc close";
+
 export interface FleetActions {
   runs(): RunRecord[];
   chains(): ChainRecord[];
@@ -50,6 +52,8 @@ export interface FleetActions {
   subscribe(listener: () => void): () => void;
   /** Messages a run sent or received. */
   mail?(id: string): number;
+  /** Clears settled runs from the roster, panel and fleet. */
+  dismiss?(ids: string[]): void;
 }
 
 interface Row { id: string; depth: number; chain?: ChainRecord; run?: RunRecord }
@@ -76,7 +80,9 @@ export function fleetRows(runs: RunRecord[], chains: ChainRecord[]): Row[] {
 export class FleetView implements Component, Focusable {
   focused = true;
   private selected = 0;
-  private note = "↑↓ select · Enter open · s stop · r resume · Esc close";
+  private note = HINT;
+  /** Set when the pending confirmation also clears the run once it stopped. */
+  private confirmClear = false;
   private confirm?: string;
   private readonly unsubscribe: () => void;
   private readonly tick: ReturnType<typeof setInterval>;
@@ -93,14 +99,16 @@ export class FleetView implements Component, Focusable {
   }
   dispose(): void { clearInterval(this.tick); this.unsubscribe(); this.done(); }
   invalidate(): void {}
-  private rows(): Row[] { return fleetRows(this.actions.runs(), this.actions.chains()); }
+  private rows(): Row[] { return fleetRows(this.actions.runs().filter(run => !this.state.dismissed.has(run.id)), this.actions.chains()); }
   handleInput(data: string): void {
     const rows = this.rows();
     const row = rows[Math.min(this.selected, rows.length - 1)];
     if (this.confirm) {
-      if (matchesKey(data, "enter") || data === "y") void this.act(() => this.actions.stop(this.confirm!), "Stop requested");
-      else this.note = "Stop cancelled";
-      this.confirm = undefined;
+      const id = this.confirm, clear = this.confirmClear;
+      if (matchesKey(data, "enter") || data === "y") {
+        void this.act(async () => { await this.actions.stop(id); if (clear) this.actions.dismiss?.([id]); }, clear ? "Stopped and cleared" : "Stop requested");
+      } else this.note = "Stop cancelled";
+      this.confirm = undefined; this.confirmClear = false;
       this.tui.requestRender(); return;
     }
     if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c") || data === "q") { this.dispose(); return; }
@@ -114,6 +122,14 @@ export class FleetView implements Component, Focusable {
       if (!live) this.note = "Already settled";
       else { this.confirm = row.id; this.note = "Stop it? Enter or y confirms, any other key cancels"; }
     } else if (row?.run && data === "r") void this.act(() => this.actions.resume(row.run!.id), "Resume requested");
+    else if (row?.run && this.actions.dismiss && (data === "x" || matchesKey(data, "delete"))) {
+      if (isLive(row.run.state)) { this.confirm = row.id; this.confirmClear = true; this.note = "Still running: stop and clear it? Enter or y confirms, any other key cancels"; }
+      else { this.actions.dismiss([row.run.id]); this.note = "Cleared"; }
+    } else if (this.actions.dismiss && data === "X") {
+      const settled = this.actions.runs().filter(run => !isLive(run.state) && !this.state.dismissed.has(run.id)).map(run => run.id);
+      if (settled.length) this.actions.dismiss(settled);
+      this.note = settled.length ? `Cleared ${settled.length} finished run${settled.length === 1 ? "" : "s"}` : "Nothing finished to clear";
+    }
     this.tui.requestRender();
   }
   private async act(work: () => Promise<void>, ok: string): Promise<void> {

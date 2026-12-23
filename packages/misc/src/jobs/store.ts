@@ -209,6 +209,12 @@ export function tailLines(file: string, lines: number, maxBytes = 16384): { text
   return { text: shown.join("\n"), total, truncated: from > 0 || shown.length < all.length };
 }
 
+/** Deletes one finished job's folder and log. A running job is refused: its folder is how it is found and stopped. */
+export function removeJob(job: Pick<Job, "dir" | "state" | "id">): void {
+  if (job.state === "running") throw new Error(`${job.id} is still running; stop it first`);
+  rmSync(job.dir, { recursive: true, force: true });
+}
+
 /** Removes finished jobs that ended more than `ageMs` ago. Returns how many. */
 export function prune(root: string, ageMs: number, now = Date.now()): number {
   let removed = 0;

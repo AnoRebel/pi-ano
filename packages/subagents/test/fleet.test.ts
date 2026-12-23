@@ -99,3 +99,31 @@ test("doctor reports configuration, agents, workflows, git, artifacts and unmerg
   assert.match(broken.join("\n"), /warn legacy minimalSubagents settings; move them to pi-ano\/subagents\.json/);
   assert.match(broken.join("\n"), /minimal-subagents is no longer used and can be deleted/);
 });
+
+test("x clears a finished run, asks before stopping a live one, X clears every finished run", async () => {
+  const { FleetView } = await import("../src/fleet.ts");
+  const { HumanState } = await import("../src/presentation.ts");
+  const runs = [run("a", { state: "completed" }), run("b"), run("c", { state: "failed" })];
+  const state = new HumanState(), stopped: string[] = [];
+  const tui = { requestRender() {}, terminal: { rows: 30 } } as never;
+  const theme = { fg: (_: string, text: string) => text } as never;
+  const view = new FleetView(tui, theme, {
+    runs: () => runs, chains: () => [], open() {}, async resume() {}, subscribe: () => () => {},
+    async stop(id) { stopped.push(id); const live = runs.find(item => item.id === id)!; live.state = "stopped"; },
+    dismiss(ids) { for (const id of ids) state.dismissed.add(id); },
+  }, state, () => {});
+  view.handleInput("x");                                    // a: finished
+  assert.deepEqual([...state.dismissed], ["a"]);
+  view.handleInput("x");                                    // b: live, now first row
+  assert.deepEqual(stopped, []);
+  view.handleInput("n");                                    // any other key keeps it
+  assert.deepEqual(stopped, []);
+  view.handleInput("x"); view.handleInput("y");
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(stopped, ["b"]);
+  assert.ok(state.dismissed.has("b"));
+  view.handleInput("X");
+  assert.deepEqual([...state.dismissed].sort(), ["a", "b", "c"]);
+  assert.deepEqual(state.visible(runs), []);
+  assert.deepEqual(parseCommand("clear"), { action: "clear" });
+});

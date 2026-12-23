@@ -249,7 +249,7 @@ export default function subagents(pi: ExtensionAPI): void {
   /** Display-only run list for the SUBAGENTS panel; sent even before the first run so the panel knows this source. */
   function publishRuns(sessionId: string): void {
     if (!installed) return;
-    const runs = host?.owner === sessionId ? host.own.manager.list() : [];
+    const runs = host?.owner === sessionId ? host.own.manager.list().filter(run => !host!.widget.state?.dismissed.has(run.id)) : [];
     emit(RUNS_EVENT, { version: 1, sessionId, runs: runs.map(run => ({
       id: run.id, name: host!.widget.state!.name(run), state: run.state, startedAt: Date.parse(run.startedAt),
       ...(run.endedAt ? { endedAt: Date.parse(run.endedAt) } : {}), ...(cost(run) ? { cost: cost(run) } : {}),
@@ -542,6 +542,16 @@ export default function subagents(pi: ExtensionAPI): void {
       },
     };
   }
+  /** Hides settled runs from the roster, the SUBAGENTS panel and the fleet. Reports and transcripts stay on disk. */
+  function dismissRuns(state: Host, ids: string[]): number {
+    const human = state.widget.state!;
+    const live = new Set([...state.own.manager.list(), ...state.bg.runs()].filter(run => isLive(run.state)).map(run => run.id));
+    let cleared = 0;
+    for (const id of ids) if (!live.has(id) && !human.dismissed.has(id)) { human.dismissed.add(id); cleared++; }
+    if (human.keep && human.dismissed.has(human.keep)) human.keep = undefined;
+    draw(); publishRuns(state.owner);
+    return cleared;
+  }
   function fleetActions(state: Host): FleetActions {
     return {
       runs: () => [...state.own.manager.list(), ...state.bg.runs()],
@@ -552,6 +562,7 @@ export default function subagents(pi: ExtensionAPI): void {
       resume: async id => { await resumeAny(state, id); },
       subscribe: listener => { inspectors.add(listener); return () => { inspectors.delete(listener); }; },
       mail: id => state.own.manager.has(id) ? state.own.mail.thread(id).length : 0,
+      dismiss: ids => dismissRuns(state, ids),
     };
   }
 
@@ -1274,7 +1285,7 @@ export default function subagents(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("subagents", {
-    description: "Sub-agents fleet and control: /subagents [id | doctor | cost | cleanup | missions | schedules | resume|stop <id> | steer|followUp|reply <id> <text> | merge <id> diff|apply|discard | mission|schedule pause|resume|remove <id>]",
+    description: "Sub-agents fleet and control: /subagents [id | doctor | cost | cleanup | clear | missions | schedules | resume|stop <id> | steer|followUp|reply <id> <text> | merge <id> diff|apply|discard | mission|schedule pause|resume|remove <id>]",
     async handler(args, ctx) {
       try {
         const request = parseCommand(args);
@@ -1312,6 +1323,12 @@ export default function subagents(pi: ExtensionAPI): void {
         const state = await current(ctx);
         const manager = state.own.manager;
         if (request.action === "list") { draw(); await fleet(ctx); return; }
+        if (request.action === "clear") {
+          const settled = [...manager.list(), ...state.bg.runs()].filter(run => !isLive(run.state)).map(run => run.id);
+          const cleared = dismissRuns(state, settled);
+          ctx.ui.notify(cleared ? `Cleared ${cleared} finished run${cleared === 1 ? "" : "s"}; their reports stay on disk.` : "Nothing finished to clear.", "info");
+          return;
+        }
         if (request.action === "missions" || request.action === "mission") {
           const result = await manageMission(state, request.action === "missions" ? "list" : request.op, request.action === "mission" ? request.id : undefined);
           ctx.ui.notify("missions" in result && result.missions ? (result.missions.length ? result.missions.map(view => `${view.id.slice(0, 8)} ${view.title} · ${view.state} · step ${view.step}/${view.steps}${view.verdict ? ` · review ${view.verdict}` : ""}${view.runner ? " · detached" : ""}`).join("\n") : "No missions in this project.") : (result as { note: string }).note, "info");

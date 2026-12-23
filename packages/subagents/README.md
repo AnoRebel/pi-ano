@@ -599,7 +599,10 @@ checked. `/subagents doctor` shows which servers would start.
 
 - **`/subagents`** (or `ctrl+alt+s`) opens the fleet: chains with their runs, nested runs under
   their parents, state, current tool, usage, worktree branch and message count. Enter opens a
-  run's thread, `s` stops (with confirmation), `r` resumes. It follows pi-ano's dialog placement
+  run's thread, `s` stops (with confirmation), `r` resumes. `x` (or Delete) clears a finished
+  run from the fleet, the list under the input and the SUBAGENTS panel; on a running run it asks,
+  then stops and clears it. `X` clears every finished run, and so does `/subagents clear`. Clearing
+  only hides a run for this session: its report and transcript stay on disk. It follows pi-ano's dialog placement
   (`subagent` in `dialogs.json`); in RPC mode it prints as text.
 - The **thread** shows a run's conversation live, with buttons for details (including messages,
   board, worktree and run guard), tool output, stop, resume, and whether a typed message steers

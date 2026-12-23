@@ -66,7 +66,8 @@ grows unchecked. Finished jobs older than the retention period are removed when 
 `/jobs` or Shift+↓ from an empty input (or a click on the `[bg …]` button in pi-ano-ui's status line)
 opens the dock at the bottom of the main column: every job of the project, running first, with the selected job's last
 output lines. `/jobs <id>` opens one job; `/jobs logs <id>` prints its last 40 lines and `/jobs kill <id>`
-stops it, without opening the dock.
+stops it, without opening the dock. `/jobs clear` removes every finished job (its folder and log) and
+leaves running ones alone.
 
 ![The jobs dock: a running dev server and a finished build, with the selected job's output tail](https://raw.githubusercontent.com/AnoRebel/pi-ano/main/docs/images/jobs-dock.png)
 
@@ -83,6 +84,8 @@ Background jobs need Linux or macOS; on Windows, starting one fails with a clear
 | ← | | back to the list |
 | `k` | stop the job (asks first) | same |
 | `K` | stop every running job (asks first) | same |
+| `x`, Delete | clear the job: removes its folder and log. A running job asks first, is stopped, then cleared | same |
+| `X` | clear every finished job (asks first); running jobs are kept | same |
 | `R` | run the command again as a new job | same |
 | `c` | copy the log path | same |
 | Esc, `q` | close | close |

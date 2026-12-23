@@ -9,7 +9,7 @@ import {
 import { createJobsSettingsOwner, readJobsConfig, type JobsConfig } from "./jobs/config.ts";
 import { dockOrder, JobsDock } from "./jobs/dock.ts";
 import {
-  capLog, claim, duration, jobsRoot, killJob, listJobs, logSize, markSeen, pidAlive, prune, readRange, startJob, stateText, tailLines, clean, type Job,
+  capLog, claim, duration, removeJob, jobsRoot, killJob, listJobs, logSize, markSeen, pidAlive, prune, readRange, startJob, stateText, tailLines, clean, type Job,
 } from "./jobs/store.ts";
 
 export const backgroundSchema = Type.Object({
@@ -176,6 +176,7 @@ export default function background(pi: ExtensionAPI): void {
       await context.ui.custom<void>((tui, theme, _keys, done) => new JobsDock(tui, theme, {
         jobs, kill: stopByPerson, rerun, ...(copy ? { copy } : {}),
         seen: job => { markSeen(job); lastKey = ""; poll(); },
+        remove: job => { removeJob(job); lastKey = ""; poll(); },
         closed: () => { dockOpen = false; },
       }, () => done(), id), {
         overlay: true,
@@ -276,9 +277,15 @@ export default function background(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("jobs", {
-    description: "Background jobs: the dock; /jobs <id> opens one, /jobs logs <id> prints its output, /jobs kill <id> stops it",
+    description: "Background jobs: the dock; /jobs <id> opens one, /jobs logs <id> prints its output, /jobs kill <id> stops it, /jobs clear removes finished jobs",
     handler: async (args, context) => {
       const [verb, id, extra] = args.trim().split(/\s+/);
+      if (verb === "clear" && !id) {
+        let cleared = 0;
+        for (const job of jobs()) if (job.state !== "running") { try { removeJob(job); cleared++; } catch { /* Pruned meanwhile. */ } }
+        lastKey = ""; poll();
+        return context.ui.notify(cleared ? `Cleared ${cleared} finished job${cleared === 1 ? "" : "s"}. Running jobs are kept.` : "Nothing finished to clear.", "info");
+      }
       if (verb !== "logs" && verb !== "kill") return openDock(context, verb || undefined);
       if (!id || extra) return context.ui.notify(`Usage: /jobs ${verb} <id>`, "warning");
       let job: Job;
