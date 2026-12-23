@@ -65,6 +65,24 @@ describe("runDoctor", () => {
     expect(report.checks.find((check) => check.id === "settings")?.ok).toBe(false);
   });
 
+  test("fails on local package paths that do not exist, and accepts existing and remote ones", () => {
+    mkdirSync(join(agentDir, "pkgs", "ui"), { recursive: true });
+    const gone = join(root, "packages", "settings");
+    writeFileSync(
+      join(agentDir, "settings.json"),
+      JSON.stringify({ packages: ["./pkgs/ui", join(agentDir, "pkgs", "ui", "/"), "npm:x", "git:github.com/a/b", "https://example.com/p.git", { source: gone }, "./pkgs/old"] }),
+    );
+    const check = runDoctor({ root, agentDir, hostVersion: "1.8.0" }).checks.find((c) => c.id === "settings");
+    expect(check?.ok).toBe(false);
+    expect(check?.detail).toBe(`package paths that do not exist: ${gone}, ./pkgs/old (pi-ano migrate replaces renamed pi-ano packages)`);
+  });
+
+  test("passes when every local package path exists", () => {
+    mkdirSync(join(agentDir, "pkgs", "ui"), { recursive: true });
+    writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: ["./pkgs/ui", "npm:x"] }));
+    expect(runDoctor({ root, agentDir, hostVersion: "1.8.0" }).checks.find((c) => c.id === "settings")?.ok).toBe(true);
+  });
+
   test("fails on duplicate status keys in the powerline layout", () => {
     writeFileSync(
       join(agentDir, "settings.json"),

@@ -25,7 +25,7 @@ Bun ≥ 1.4 or Node ≥ 22, and `pi` on your `PATH`.
 | `install:local` | Installs every package of a checkout that declares a Pi extension, by path. |
 | `install --feedback` | Also installs `/feedback`'s browser review add-on (below). Without it, `install` prints one line saying the add-on is available. |
 | `feedback install\|remove\|status` | The optional browser review add-on for pringled's `/feedback`: pi-feedback's difit, about 195 MB, in `~/.pi/agent/pi-ano/vendor/feedback`. Runs `npm` from your `PATH`; never registered as a Pi package. Pi picks the change up without a reload. |
-| `doctor` | Checks the host version floor (Pi 1.7.0), duplicate package sources and powerline status keys in `settings.json`, and that every pi-ano config parses; in a checkout, also that the packages are packaging-clean. Default when no command is given. |
+| `doctor` | Checks the host version floor (Pi 1.7.0), duplicate package sources and powerline status keys in `settings.json`, local package paths there that no longer exist, and that every pi-ano config parses; in a checkout, also that the packages are packaging-clean. Default when no command is given. |
 | `migrate [--apply]` | Dry run by default. Removes the packages pi-ano replaces, adds the checkout's packages by path, converts old permissions and web-search configs, and parks the legacy permissions extension. `--apply` writes, with a backup. Checkout only. |
 | `revert` | Restores the newest `settings-*` backup (the current file is kept as `settings-*-pre-revert.json`) and the parked permissions extension, if that run parked one. |
 

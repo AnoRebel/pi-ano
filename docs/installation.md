@@ -97,7 +97,7 @@ Use `bunx @anorebel/pi-ano <command>` from npm, or `bun run pi-ano <command>` in
 | `install:local` | install every extension package of a checkout by path |
 | `install --feedback` | also install `/feedback`'s ~195 MB browser review add-on |
 | `feedback install\|remove\|status` | manage that add-on (npm from `PATH`, into `~/.pi/agent/pi-ano/vendor/feedback`) |
-| `doctor` | host floor, settings duplicates, config parse; workspace packaging too in a checkout |
+| `doctor` | host floor, settings duplicates and local package paths that no longer exist, config parse; workspace packaging too in a checkout |
 | `migrate` | dry-run settings migration; `--apply` writes with a backup (checkout only); see [migration.md](migration.md) |
 | `revert` | restore the newest `settings-*` backup; the current file is kept as `settings-*-pre-revert.json` |
 

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { checkRepo } from "@anorebel/pi-ano-shared";
 
 export interface DoctorCheck {
@@ -108,6 +109,13 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
       const duplicateKeys = duplicates(statusKeys);
       if (duplicateSources.length > 0) problems.push(`duplicate package sources: ${duplicateSources.join(", ")}`);
       if (duplicateKeys.length > 0) problems.push(`duplicate status keys: ${duplicateKeys.join(", ")}`);
+      // Local paths only (npm:, git: and URLs are fetched by Pi); a missing one fails to load on start.
+      const missing = sources.filter((source) => {
+        if (!/^(\/|\.{1,2}\/|~(\/|$))/.test(source)) return false;
+        const expanded = source.startsWith("~") ? join(homedir(), source.slice(1)) : source;
+        return !existsSync(isAbsolute(expanded) ? expanded : resolve(dirname(settingsPath), expanded));
+      });
+      if (missing.length > 0) problems.push(`package paths that do not exist: ${missing.join(", ")} (pi-ano migrate replaces renamed pi-ano packages)`);
       checks.push({
         id: "settings",
         ok: problems.length === 0,

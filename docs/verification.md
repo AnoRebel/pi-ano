@@ -7,7 +7,7 @@ bun run ci        # build + packaging + tests + render budget
 bun run pi-ano doctor
 ```
 
-Last run (0.18.0): build clean, packaging clean (7 publishable packages), **1158 tests pass, 1 skipped / 150 files**, every
+Last run (0.18.0): build clean, packaging clean (7 publishable packages), **1160 tests pass, 1 skipped / 150 files**, every
 render inside its budget (`docs/performance.md`). Doctor: workspace, host floor (Pi 1.7.0),
 settings and configs pass on Pi 1.11.0. Hosts in current use: Pi 1.11.0 and Pi-Bolt 1.6.0 (Pi 1.10); the sections below record what was checked on the hosts of their time.
 
