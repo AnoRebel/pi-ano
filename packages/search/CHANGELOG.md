@@ -1,5 +1,11 @@
 # @anorebel/pi-ano-search
 
+## 0.19.1
+
+### Patch Changes
+
+- @anorebel/pi-ano-shared@0.19.1
+
 ## 0.19.0
 
 ### Patch Changes
