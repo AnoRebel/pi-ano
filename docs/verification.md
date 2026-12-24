@@ -29,6 +29,15 @@ settings and configs pass on Pi 1.11.0. Hosts in current use: Pi 1.11.0 and Pi-B
 - Automode tests: read-only sub-agent calls pass headless; edit and ACP tasks still ask; a `report.md` symlinked or hard-linked elsewhere, other agent-dir files and a symlink named
   `SKILL.md` to another file are still refused.
 
+## ACP agents and the run guard's repeat check
+
+- `claude-agent-acp` announces a call as a bare "Terminal" without input, then streams the input in
+  pieces. The guard compared the announcements, so ten different commands in a row looked like one
+  repeated call and the run was stopped. Calls are now compared when they finish; the transcript
+  records the real command instead of `Terminal {}`.
+- Tests: 12 different commands complete, 12 calls without any input complete, one command repeated
+  still trips the guard. Real `claude-agent-acp` 0.117.1 (`haiku`): 14 separate commands, completed.
+
 ## Pi-Bolt 1.7.2 (Pi 1.11) and `..` after a symlink
 
 - **Automode gate:** since 1.7.2, `read`, `edit` and `write` take `link/../x` to the folder above the

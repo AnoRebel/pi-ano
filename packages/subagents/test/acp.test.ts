@@ -226,3 +226,28 @@ test("acp: model names are the agent's own, and Pi's provider/id form matches by
   assert.doesNotThrow(() => parseRequest({ action: "run", tasks: [{ task: "x", acp: "claude", model: "haiku" }] }));
   assert.throws(() => parseRequest({ action: "run", tasks: [{ task: "x", model: "haiku" }] }), /an acp task takes the agent's own name/);
 });
+
+test("acp: different calls announced as a bare 'Terminal' are not a loop, and the transcript names each command", async t => {
+  const { plan, manager } = await setup(t, { mode: "terminal" });
+  const [id] = await manager.launch([plan]);
+  await manager.settled(id!);
+  const run = manager.status(id!);
+  assert.equal(run.state, "completed", run.error);
+  assert.equal(run.toolUses, 12);
+  const calls = transcript(run.sessionPath!).flatMap(message => message.role === "assistant" ? message.content.filter((part: { type: string }) => part.type === "toolCall") : []);
+  assert.deepEqual(calls.map(call => [call.name, call.arguments]), Array.from({ length: 12 }, (_, i) => [`cat file${i}.txt`, { command: `cat file${i}.txt` }]));
+});
+
+test("acp: calls whose input is never sent are not a loop", async t => {
+  const { plan, manager } = await setup(t, { mode: "bare" });
+  const [id] = await manager.launch([plan]);
+  await manager.settled(id!);
+  assert.equal(manager.status(id!).state, "completed", manager.status(id!).error);
+});
+
+test("acp: the same command over and over still trips the run guard", async t => {
+  const { plan, manager } = await setup(t, { mode: "loop" });
+  const [id] = await manager.launch([plan]);
+  await manager.settled(id!);
+  assert.match(manager.status(id!).watchdog ?? "", /same tool call repeated 10 times/);
+});

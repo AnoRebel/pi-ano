@@ -608,7 +608,8 @@ Each run stops with a report saying why (and its last output) when it:
 - reaches its turn, token or cost budget,
 - shows no activity for `idleMs` (10 minutes; long tool calls and questions do not count),
 - repeats the same tool call with the same arguments: at `loopRepeats` (5) it is warned, at
-  twice that it is stopped,
+  twice that it is stopped (an ACP agent's calls are compared once they finish, when their input
+  is complete; calls it never sends an input for do not count),
 - exceeds its message budget.
 
 ## LSP checks

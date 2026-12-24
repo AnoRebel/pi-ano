@@ -232,6 +232,7 @@ function bounded<T>(work: Promise<T>, signal: AbortSignal, ms?: number, what = "
 }
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const count = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+const hasInput = (input: unknown): boolean => input != null && (typeof input !== "object" || Object.keys(input).length > 0);
 function contentText(value: unknown): string {
   const block = record(value);
   if (block.type === "text" && typeof block.text === "string") return block.text;
@@ -266,7 +267,9 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
   let toolErrors = 0;
   let stamp = 0;
   const queue: string[] = [];
-  const tools = new Map<string, string>();
+  // `written`: the call is in the transcript. One announced without input waits for it: claude-agent-acp
+  // starts with a bare "Terminal" and streams the command in growing pieces.
+  const tools = new Map<string, { title: string; input: unknown; written: boolean }>();
   let segment = { thinking: "", text: "", calls: [] as Record<string, unknown>[] };
   let lastText = "";
   // Usage the agent reported: cumulative totals win over per-turn sums.
@@ -292,6 +295,12 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
     segment = { thinking: "", text: "", calls: [] };
     if (content.length) write({ role: "assistant", content, stopReason, api: "acp", provider: "acp", model: name, usage: ZERO, timestamp: time() });
   };
+  const writeCall = (id: string) => {
+    const call = tools.get(id);
+    if (!call || call.written) return;
+    call.written = true;
+    segment.calls.push({ type: "toolCall", id, name: call.title, arguments: record(call.input) });
+  };
   const append = (key: "text" | "thinking", value: string) => {
     if (value && segment[key].length < MAX_TEXT) segment[key] = (segment[key] + value).slice(0, MAX_TEXT);
   };
@@ -299,10 +308,15 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
     try { context.telemetry?.({ pid: child.pid ?? process.pid, ...(sessionId ? { sessionId } : {}), contextUsage, ...(measured ? { usage: { ...usage } } : {}) }); }
     catch { /* Display only. */ }
   };
-  const progress = () => context.progress([...tools.values()].at(-1));
+  const progress = () => context.progress([...tools.values()].at(-1)?.title);
   const finishTool = (id: string, update: Record<string, unknown>) => {
-    const title = tools.get(id) ?? (typeof update.title === "string" ? update.title.slice(0, 80) : "tool");
+    const { title, input } = tools.get(id)!;
+    writeCall(id);
+    if (segment.calls.length) flush("toolUse");
     tools.delete(id);
+    // Judged here, not at the start: only now is the input complete. Without one, no two calls count as the same.
+    const signature = hasInput(input) ? createHash("sha1").update(JSON.stringify(input)).digest("hex").slice(0, 12) : id;
+    try { context.activity?.("tool", `${title}:${signature}`); } catch { /* The guard never breaks the run. */ }
     const failed = update.status === "failed";
     if (failed) toolErrors++;
     write({ role: "toolResult", toolCallId: id, toolName: title, content: [{ type: "text", text: toolText(update) || String(update.status) }], isError: failed, timestamp: time() });
@@ -319,18 +333,20 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
       case "tool_call": {
         const id = String(update.toolCallId ?? randomUUID());
         const title = String(update.title || update.kind || "tool").slice(0, 80);
-        tools.set(id, title);
-        segment.calls.push({ type: "toolCall", id, name: title, arguments: record(update.rawInput) });
+        tools.set(id, { title, input: update.rawInput, written: false });
+        if (hasInput(update.rawInput)) writeCall(id);
         flush("toolUse");
-        try { context.activity?.("tool", `${title}:${createHash("sha1").update(JSON.stringify(update.rawInput ?? null)).digest("hex").slice(0, 12)}`); } catch { /* The guard never breaks the run. */ }
         progress();
         if (update.status === "completed" || update.status === "failed") finishTool(id, update);
         break;
       }
       case "tool_call_update": {
         const id = String(update.toolCallId);
-        if (typeof update.title === "string" && tools.has(id)) tools.set(id, update.title.slice(0, 80));
-        if ((update.status === "completed" || update.status === "failed") && tools.has(id)) finishTool(id, update);
+        const call = tools.get(id);
+        if (!call) break;
+        if (hasInput(update.rawInput)) call.input = update.rawInput;
+        if (typeof update.title === "string" && update.title) { call.title = update.title.slice(0, 80); progress(); }
+        if (update.status === "completed" || update.status === "failed") finishTool(id, update);
         break;
       }
       case "plan": {
@@ -444,6 +460,7 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
           report = lastText;
         }
       } catch (error) {
+        for (const id of tools.keys()) writeCall(id);
         // `turn` stays set: abort() gives the agent a moment to finish cancelling it.
         flush(context.signal.aborted ? "aborted" : "error");
         failure ??= context.signal.aborted ? "cancelled" : "unknown";
