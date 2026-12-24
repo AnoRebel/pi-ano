@@ -29,6 +29,20 @@ settings and configs pass on Pi 1.11.0. Hosts in current use: Pi 1.11.0 and Pi-B
 - Automode tests: read-only sub-agent calls pass headless; edit and ACP tasks still ask; a `report.md` symlinked or hard-linked elsewhere, other agent-dir files and a symlink named
   `SKILL.md` to another file are still refused.
 
+## Pi-Bolt 1.7.2 (Pi 1.11) and `..` after a symlink
+
+- **Automode gate:** since 1.7.2, `read`, `edit` and `write` take `link/../x` to the folder above the
+  link's target, as a shell does; Pi 1.11 drops `link/..` as text. The gate read it Pi's way, so a
+  repository with a link to an outside folder could get a write outside the workspace approved as an
+  inside one. A probe on both hosts showed the two results. The gate now refuses a path whose two
+  readings differ; ordinary `..` paths work as before. Shell commands and routine reads never passed
+  with `..` in a path. Test: fails on the old gate.
+- **Live on 1.7.2, a copy of the real setup, not compiled in:** starts without extension errors; agent
+  messages, board, questions and replies work in print mode; `/bg` reports back; keyboard and mouse
+  selection with Backspace remove the right word, also beside double-width characters.
+- 1.7.1 and 1.7.2 no longer fire message events for custom messages stored without a turn; our
+  listeners only read user and assistant messages.
+
 ## Agents talking to each other under automode (0.19.0, Pi 1.11 and Pi-Bolt 1.7.0)
 
 - **Found by reading the gate:** automode treated `contact_agent`, `message`, `board`, `diff`,

@@ -87,6 +87,9 @@ editor without prompts), because they change nothing:
 
 Sub-agents load this gate also where no one can answer (print mode): what would ask is then refused.
 
+A file path where `..` follows a symbolic link and could name two different files is refused, since
+Pi and Pi-Bolt resolve it differently; the agent is told to use the direct path.
+
 Shell commands are parsed (`;`, `&&`, pipes, `$(…)`, backticks, quoting, `sudo`/`env`/`bash -c`
 wrappers), so deny rules match every program a command starts.
 

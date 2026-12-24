@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { INVISIBLE, invocations, invocationTexts, parseShell, type Invocation } from "./shell.js";
 
@@ -58,6 +58,11 @@ export class PathError extends Error {}
  * A leading `@` is kept, as Pi 1.11 does; `evaluate` also checks the stripped form Pi 1.10 used.
  */
 export function canonicalPath(path: string, cwd: string): string {
+  return realish(resolve(realish(resolve(cwd)), expandPath(path)));
+}
+
+/** `~` and file:// URLs, as Pi expands them; `..` stays as written. */
+function expandPath(path: string): string {
   let target = path;
   // like Pi: only file:// is a URL; `file:/x` is a relative path
   if (target.startsWith("file://")) {
@@ -69,7 +74,22 @@ export function canonicalPath(path: string, cwd: string): string {
   }
   if (target === "~") target = homedir();
   else if (target.startsWith("~/")) target = join(homedir(), target.slice(2));
-  return realish(resolve(realish(resolve(cwd)), target));
+  return target;
+}
+
+/**
+ * True when `..` follows a symlink and so names two files: Pi drops `link/..` as text, while Pi-Bolt
+ * 1.7.2 (like the shell) goes to the folder above the link's target.
+ */
+function ambiguousParent(path: string, cwd: string): boolean {
+  const target = expandPath(path);
+  const parts = target.split(sep === "\\" ? /[\\/]/ : "/");
+  if (!parts.includes("..")) return false;
+  let walked = isAbsolute(target) ? parse(target).root : realish(resolve(cwd));
+  for (const part of isAbsolute(target) ? target.slice(walked.length).split(sep === "\\" ? /[\\/]/ : "/") : parts) {
+    walked = part === ".." ? dirname(realish(walked)) : join(walked, part);
+  }
+  return realish(walked) !== canonicalPath(path, cwd);
 }
 
 /** realpath of the nearest existing ancestor, with the missing tail appended. */
@@ -316,6 +336,9 @@ export function evaluate(call: ToolCall, rules: readonly Rule[], options: GateOp
   prepare(rules);
   const one = (candidate: ToolCall): GateDecision => {
     try {
+      if (candidate.path && ambiguousParent(candidate.path, options.cwd)) {
+        throw new PathError(`".." after a symbolic link can mean two different files here; use the direct path: ${candidate.path}`);
+      }
       return evaluatePaths(candidate, rules, options);
     } catch (error) {
       if (error instanceof PathError) return { action: "deny", reason: error.message };

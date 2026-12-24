@@ -153,3 +153,25 @@ test("a leading @ is checked both literally (Pi 1.11) and stripped (Pi 1.10)", (
   // a plain `@` file in the workspace stays allowed
   expect(evaluate({ tool: "write", path: "@types/global.d.ts" }, allowAll, local).action).toBe("allow");
 });
+
+test("`..` after a symlink is refused: Pi and Pi-Bolt 1.7.2 write different files for it", () => {
+  const { mkdtempSync, mkdirSync, symlinkSync, realpathSync } = require("node:fs") as typeof import("node:fs");
+  const { join } = require("node:path") as typeof import("node:path");
+  const { tmpdir } = require("node:os") as typeof import("node:os");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "gate-dotdot-")));
+  const work = join(root, "work");
+  mkdirSync(join(work, "src", "deep"), { recursive: true });
+  mkdirSync(join(root, "outside", "deep"), { recursive: true });
+  symlinkSync("../outside/deep", join(work, "link"));
+  symlinkSync("src", join(work, "alias"));
+  const local: GateOptions = { ...opts, cwd: work };
+  const allowAll: Rule[] = [{ kind: "allow", match: "path", pattern: "**" } as Rule];
+  const action = (tool: string, path: string) => evaluate({ tool, path }, allowAll, local).action;
+  for (const path of ["link/../w.txt", "./link/../w.txt", "src/../link/../w.txt", join(work, "link") + "/../w.txt", "@link/../w.txt"]) {
+    expect({ path, write: action("write", path), edit: action("edit", path), read: action("read", path) }).toEqual({ path, write: "deny", edit: "deny", read: "deny" });
+  }
+  // both readings agree: an ordinary `..`, a missing folder, and a link whose target sits beside it
+  for (const path of ["src/deep/../a.ts", "missing/../a.ts", "alias/../a.ts", "src/deep/../../a.ts"]) {
+    expect({ path, action: action("write", path) }).toEqual({ path, action: "allow" });
+  }
+});
