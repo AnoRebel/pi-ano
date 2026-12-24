@@ -16,7 +16,7 @@
     },
     "packages/automode": {
       "name": "@anorebel/pi-ano-automode",
-      "version": "0.19.1",
+      "version": "0.19.2",
       "bin": {
         "pi-ano-automode": "./dist/bin.js",
       },
@@ -32,7 +32,7 @@
     },
     "packages/misc": {
       "name": "@anorebel/pi-ano-misc",
-      "version": "0.19.1",
+      "version": "0.19.2",
       "dependencies": {
         "@anorebel/pi-ano-shared": "workspace:*",
         "@anorebel/pi-ano-ui": "workspace:*",
@@ -46,7 +46,7 @@
     },
     "packages/pi-ano": {
       "name": "@anorebel/pi-ano",
-      "version": "0.19.1",
+      "version": "0.19.2",
       "bin": {
         "pi-ano": "./dist/cli.js",
       },
@@ -61,7 +61,7 @@
     },
     "packages/search": {
       "name": "@anorebel/pi-ano-search",
-      "version": "0.19.1",
+      "version": "0.19.2",
       "dependencies": {
         "@anorebel/pi-ano-shared": "workspace:*",
       },
@@ -73,14 +73,14 @@
     },
     "packages/shared": {
       "name": "@anorebel/pi-ano-shared",
-      "version": "0.19.1",
+      "version": "0.19.2",
       "peerDependencies": {
         "@earendil-works/pi-tui": "*",
       },
     },
     "packages/subagents": {
       "name": "@anorebel/pi-ano-subagents",
-      "version": "0.19.1",
+      "version": "0.19.2",
       "dependencies": {
         "@anorebel/pi-ano-shared": "workspace:*",
       },
@@ -93,7 +93,7 @@
     },
     "packages/ui": {
       "name": "@anorebel/pi-ano-ui",
-      "version": "0.19.1",
+      "version": "0.19.2",
       "dependencies": {
         "@anorebel/pi-ano-shared": "workspace:*",
         "diff": "^9.0.0",
