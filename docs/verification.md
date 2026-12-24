@@ -29,14 +29,22 @@ settings and configs pass on Pi 1.11.0. Hosts in current use: Pi 1.11.0 and Pi-B
 - Automode tests: read-only sub-agent calls pass headless; edit and ACP tasks still ask; a `report.md` symlinked or hard-linked elsewhere, other agent-dir files and a symlink named
   `SKILL.md` to another file are still refused.
 
-## ACP agents and the run guard's repeat check
+## ACP agents: tool calls, repeats and refusals
 
-- `claude-agent-acp` announces a call as a bare "Terminal" without input, then streams the input in
-  pieces. The guard compared the announcements, so ten different commands in a row looked like one
-  repeated call and the run was stopped. Calls are now compared when they finish; the transcript
-  records the real command instead of `Terminal {}`.
-- Tests: 12 different commands complete, 12 calls without any input complete, one command repeated
-  still trips the guard. Real `claude-agent-acp` 0.117.1 (`haiku`): 14 separate commands, completed.
+Run against the real `claude-agent-acp` 0.117.1 (`haiku`), `pi-acp` 0.0.36 (Pi 1.11, automode on) and
+`opencode acp` 2.6.6, each in a read-only run with 12 different commands, one command repeated, and a
+file write. Codex and Gemini were not installed and are untested.
+
+- **Calls:** all three announce a call before its input is complete. Claude Code sends a bare
+  "Terminal" and streams the input; OpenCode sends only the folder first; pi-acp sends a shell command
+  only as a title, and its output in `_meta.terminal_output`. The guard compared the announcements, so
+  ten different commands could stop a run. Calls are now compared, and written to the transcript, when
+  they finish.
+- **Repeats:** caught in all three, also when Claude Code rewrites the command's description each time.
+- **Writes:** Claude Code and OpenCode ask and are refused. pi-acp asks nothing, so the write happens;
+  the report now carries a warning.
+- **Refusals:** OpenCode ends its whole turn when a shell command is refused. The run now tells it to
+  go on without the command, and fails with the refused permission named if that does not help.
 
 ## Pi-Bolt 1.7.2 (Pi 1.11) and `..` after a symlink
 

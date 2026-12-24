@@ -23,7 +23,10 @@ const MAX_TOOL_OUTPUT = 16384;
 const STARTUP_MS = 120_000;
 const GRACE_MS = 1000;
 /** Tool kinds a read-only (inspect) run never gets permission for. */
-const WRITE_KINDS = ["edit", "delete", "move", "execute"];
+/** How often a run goes on after its agent ended the turn over a refused permission. */
+const MAX_REFUSALS = 3;
+const FILE_KINDS = ["edit", "delete", "move"];
+const WRITE_KINDS = [...FILE_KINDS, "execute"];
 
 /** Asks the person to pick one of `options`; absent where no one can answer. */
 export type Approve = (question: string, options: string[], signal: AbortSignal) => Promise<string>;
@@ -40,7 +43,7 @@ export interface AcpOptions {
 
 const BOUNDARY = "You are a sub-agent started by another coding agent (Pi); no person reads this conversation. Do only the task below, "
   + "stay in your working directory, and end with your report as your final message. Do not claim checks passed without evidence.";
-const READ_ONLY = "This task is read-only: do not create, edit, move or delete files, and do not run commands that change anything.";
+const READ_ONLY = "This task is read-only: do not create, edit, move or delete files, and do not run commands that change anything. Use your file reading and search tools rather than the shell: here a shell command that needs permission is refused, and that may end your turn.";
 
 /** The program of an ACP agent's command, found on PATH (or as given), else a clear error. */
 export function acpProgram(name: string, agent: AcpAgent, cwd: string): string {
@@ -231,7 +234,21 @@ function bounded<T>(work: Promise<T>, signal: AbortSignal, ms?: number, what = "
   });
 }
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const short = (title: string) => title.slice(0, 80);
 const count = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+/**
+ * What makes a finished call the same as another. Agents differ: Claude Code rewrites a command's
+ * `description` on every call, pi-acp sends a shell command only as the title, and a call that says
+ * neither gets its id, so it never counts as a repeat.
+ */
+function callSignature(call: OpenCall, id: string): string {
+  const { description: _, ...input } = record(call.input);
+  const known = typeof input.command === "string" ? input : call.input;
+  const what = hasInput(known) ? JSON.stringify(known) : call.title !== call.announced ? call.title : id;
+  return createHash("sha1").update(what).digest("hex").slice(0, 12);
+}
+/** `announced`: the first title. `written`: the call is in the transcript. */
+interface OpenCall { announced: string; title: string; kind: string; input: unknown; output: string; written: boolean }
 const hasInput = (input: unknown): boolean => input != null && (typeof input !== "object" || Object.keys(input).length > 0);
 function contentText(value: unknown): string {
   const block = record(value);
@@ -265,11 +282,14 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
   let settled = false;
   let failure: FailureKind | undefined;
   let toolErrors = 0;
+  let refused = "", byRule = false;
   let stamp = 0;
   const queue: string[] = [];
-  // `written`: the call is in the transcript. One announced without input waits for it: claude-agent-acp
-  // starts with a bare "Terminal" and streams the command in growing pieces.
-  const tools = new Map<string, { title: string; input: unknown; written: boolean }>();
+  // Calls are written when they finish: agents announce them with no input or part of it, and send
+  // the rest in later updates.
+  const tools = new Map<string, OpenCall>();
+  /** Files changed, without asking, in a run that is meant to be read-only. */
+  const changed: string[] = [];
   let segment = { thinking: "", text: "", calls: [] as Record<string, unknown>[] };
   let lastText = "";
   // Usage the agent reported: cumulative totals win over per-turn sums.
@@ -299,7 +319,7 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
     const call = tools.get(id);
     if (!call || call.written) return;
     call.written = true;
-    segment.calls.push({ type: "toolCall", id, name: call.title, arguments: record(call.input) });
+    segment.calls.push({ type: "toolCall", id, name: short(call.title), arguments: record(call.input) });
   };
   const append = (key: "text" | "thinking", value: string) => {
     if (value && segment[key].length < MAX_TEXT) segment[key] = (segment[key] + value).slice(0, MAX_TEXT);
@@ -308,18 +328,18 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
     try { context.telemetry?.({ pid: child.pid ?? process.pid, ...(sessionId ? { sessionId } : {}), contextUsage, ...(measured ? { usage: { ...usage } } : {}) }); }
     catch { /* Display only. */ }
   };
-  const progress = () => context.progress([...tools.values()].at(-1)?.title);
+  const progress = () => { const call = [...tools.values()].at(-1); context.progress(call && short(call.title)); };
   const finishTool = (id: string, update: Record<string, unknown>) => {
-    const { title, input } = tools.get(id)!;
+    const call = tools.get(id)!, title = short(call.title);
     writeCall(id);
-    if (segment.calls.length) flush("toolUse");
+    flush("toolUse");
     tools.delete(id);
-    // Judged here, not at the start: only now is the input complete. Without one, no two calls count as the same.
-    const signature = hasInput(input) ? createHash("sha1").update(JSON.stringify(input)).digest("hex").slice(0, 12) : id;
-    try { context.activity?.("tool", `${title}:${signature}`); } catch { /* The guard never breaks the run. */ }
+    // Judged here, not at the start: only now is the input complete.
+    try { context.activity?.("tool", `${short(call.announced)}:${callSignature(call, id)}`); } catch { /* The guard never breaks the run. */ }
     const failed = update.status === "failed";
     if (failed) toolErrors++;
-    write({ role: "toolResult", toolCallId: id, toolName: title, content: [{ type: "text", text: toolText(update) || String(update.status) }], isError: failed, timestamp: time() });
+    else if (profile.mode === "inspect" && FILE_KINDS.includes(call.kind)) changed.push(title);
+    write({ role: "toolResult", toolCallId: id, toolName: title, content: [{ type: "text", text: toolText(update) || call.output || String(update.status) }], isError: failed, timestamp: time() });
     progress();
   };
 
@@ -332,9 +352,8 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
       case "agent_thought_chunk": append("thinking", contentText(update.content)); break;
       case "tool_call": {
         const id = String(update.toolCallId ?? randomUUID());
-        const title = String(update.title || update.kind || "tool").slice(0, 80);
-        tools.set(id, { title, input: update.rawInput, written: false });
-        if (hasInput(update.rawInput)) writeCall(id);
+        const title = String(update.title || update.kind || "tool");
+        tools.set(id, { announced: title, title, kind: String(update.kind ?? ""), input: update.rawInput, output: "", written: false });
         flush("toolUse");
         progress();
         if (update.status === "completed" || update.status === "failed") finishTool(id, update);
@@ -345,7 +364,11 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
         const call = tools.get(id);
         if (!call) break;
         if (hasInput(update.rawInput)) call.input = update.rawInput;
-        if (typeof update.title === "string" && update.title) { call.title = update.title.slice(0, 80); progress(); }
+        if (typeof update.title === "string" && update.title) { call.title = update.title; progress(); }
+        if (typeof update.kind === "string") call.kind = update.kind;
+        // pi-acp streams a command's output here, for clients that draw terminals.
+        const output = record(record(update._meta).terminal_output).data;
+        if (typeof output === "string" && call.output.length < MAX_TOOL_OUTPUT) call.output = (call.output + output).slice(0, MAX_TOOL_OUTPUT);
         if (update.status === "completed" || update.status === "failed") finishTool(id, update);
         break;
       }
@@ -382,7 +405,7 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
     const denied = reject ? { outcome: { outcome: "selected", optionId: reject.optionId } } : cancelled;
     const title = conversationText(String(request.title ?? call.title ?? call.kind ?? "a tool call"), 200);
     const kind = typeof call.kind === "string" ? call.kind : "";
-    const deny = (why: string) => { context.preview(`denied ${title} (${why})`); return denied; };
+    const deny = (why: string) => { refused = `${title} (${why})`; byRule = why !== "denied by the person"; context.preview(`denied ${refused}`); return denied; };
     if (signal.aborted || !offered.length) return cancelled;
     if (profile.mode === "inspect" && WRITE_KINDS.includes(kind)) return deny("read-only run");
     if (options.agent.permissions === "deny") return deny("permissions: deny");
@@ -435,12 +458,12 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
       context.signal.throwIfAborted();
       failure = undefined;
       queue.unshift(message);
-      let report = "";
+      let report = "", retries = 0;
       try {
         while (queue.length) {
           const text = queue.shift()!;
           write({ role: "user", content: [{ type: "text", text }], timestamp: time() });
-          lastText = "";
+          lastText = refused = "";
           const request = rpc.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
           turn = { request, cancel: new AbortController() };
           const result = record(await bounded(request, context.signal));
@@ -455,7 +478,12 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
             measured = true; publish();
           }
           if (stop === "refusal") { failure = "provider"; throw new Error(`${label} refused the request`); }
-          if (stop === "cancelled") throw new Error(`${label} cancelled the turn`);
+          // OpenCode ends its turn when a permission is refused; Claude Code carries on by itself.
+          if (stop === "cancelled" && refused && byRule && !context.signal.aborted && retries++ < MAX_REFUSALS) {
+            queue.unshift(`Refused: ${refused}. Do not try that again. Go on with the task without it, using your file reading and search tools, and end with your report.`);
+            continue;
+          }
+          if (stop === "cancelled") throw new Error(`${label} cancelled the turn${refused ? ` after a refused permission: ${refused}` : ""}`);
           if (stop !== "end_turn") throw new Error(`${label} stopped: ${String(stop ?? "no stop reason")}`);
           report = lastText;
         }
@@ -467,6 +495,7 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
         throw error;
       } finally { settled = true; }
       if (!report.trim()) throw new Error(`${label} finished without a report`);
+      if (changed.length) report += `\n\n> Warning: this run was read-only, but ${name} changed files without asking: ${[...new Set(changed)].slice(0, 10).join(", ")}. Its own settings allow that.`;
       return { report, toolErrors };
     },
     // Steering waits for the current turn to end, then goes in as the next prompt; nothing is cut off.

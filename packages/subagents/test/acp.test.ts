@@ -48,8 +48,9 @@ test("acp: a run streams into the transcript, cards and usage, and reports its l
   assert.equal(messages[0].role, "user");
   assert.match(messages[0].content[0].text, /Review carefully\.[\s\S]*read-only[\s\S]*Task:\nCheck the README/);
   const call = messages.find(message => message.role === "assistant" && message.content.some((part: { type: string }) => part.type === "toolCall"));
-  assert.deepEqual(call.content.map((part: { type: string }) => part.type), ["thinking", "text", "toolCall"]);
-  assert.equal(call.content[2].name, "Read README.md");
+  assert.deepEqual(messages[1].content.map((part: { type: string }) => part.type), ["thinking", "text"]);
+  assert.equal(call.content[0].name, "Read README.md");
+  assert.deepEqual(call.content[0].arguments, { path: "README.md" });
   assert.equal(messages.find(message => message.role === "toolResult").content[0].text, "file contents");
   // No fs or terminal: the agent's fs request was refused.
   const init = sent().find(message => message.method === "initialize");
@@ -235,7 +236,7 @@ test("acp: different calls announced as a bare 'Terminal' are not a loop, and th
   assert.equal(run.state, "completed", run.error);
   assert.equal(run.toolUses, 12);
   const calls = transcript(run.sessionPath!).flatMap(message => message.role === "assistant" ? message.content.filter((part: { type: string }) => part.type === "toolCall") : []);
-  assert.deepEqual(calls.map(call => [call.name, call.arguments]), Array.from({ length: 12 }, (_, i) => [`cat file${i}.txt`, { command: `cat file${i}.txt` }]));
+  assert.deepEqual(calls.map(call => [call.name, call.arguments]), Array.from({ length: 12 }, (_, i) => [`cat file${i}.txt`, { command: `cat file${i}.txt`, description: `Run ${i + 1} of 12` }]));
 });
 
 test("acp: calls whose input is never sent are not a loop", async t => {
@@ -250,4 +251,47 @@ test("acp: the same command over and over still trips the run guard", async t =>
   const [id] = await manager.launch([plan]);
   await manager.settled(id!);
   assert.match(manager.status(id!).watchdog ?? "", /same tool call repeated 10 times/);
+});
+
+test("acp: commands sent only as titles (pi-acp) are told apart in full, repeats are caught, and output is kept", async t => {
+  const { plan, manager } = await setup(t, { mode: "titles" });
+  const [id] = await manager.launch([plan]);
+  await manager.settled(id!);
+  const run = manager.status(id!);
+  assert.equal(run.state, "completed", run.error);
+  assert.equal(transcript(run.sessionPath!).filter(message => message.role === "toolResult")[3].content[0].text, "value 3\n");
+  const loop = await setup(t, { mode: "titleloop" });
+  const [looped] = await loop.manager.launch([loop.plan]);
+  await loop.manager.settled(looped!);
+  assert.match(loop.manager.status(looped!).watchdog ?? "", /same tool call repeated 10 times/);
+});
+
+test("acp: a read-only run whose agent changed files without asking says so in its report", async t => {
+  const { plan, manager } = await setup(t, { mode: "silentwrite" });
+  const [id] = await manager.launch([plan]);
+  await manager.settled(id!);
+  assert.match(report(manager.status(id!).reportPath!), /^Wrote it\n\n> Warning: this run was read-only, but fake changed files without asking: write\./);
+  const edit = await setup(t, { mode: "silentwrite", profileMode: "edit" });
+  const [edited] = await edit.manager.launch([edit.plan]);
+  await edit.manager.settled(edited!);
+  assert.equal(report(edit.manager.status(edited!).reportPath!), "Wrote it");
+});
+
+test("acp: an agent that ends its turn over a refused permission is told to go on without it", async t => {
+  const once = await setup(t, { mode: "refuseonce" });
+  const [gone] = await once.manager.launch([once.plan]);
+  await once.manager.settled(gone!);
+  assert.equal(once.manager.status(gone!).state, "completed", once.manager.status(gone!).error);
+  assert.equal(report(once.manager.status(gone!).reportPath!), "Done without the shell");
+  // a person's own "no" is final
+  const person = await setup(t, { mode: "refuse", profileMode: "edit", approve: async () => "Reject" });
+  const [no] = await person.manager.launch([person.plan]);
+  await person.manager.settled(no!);
+  assert.equal(person.manager.status(no!).state, "failed");
+  assert.equal(person.sent().filter(message => message.method === "session/prompt").length, 1);
+  const { plan, manager, sent } = await setup(t, { mode: "refuse" });
+  const [id] = await manager.launch([plan]);
+  await manager.settled(id!);
+  assert.equal(sent().filter(message => message.method === "session/prompt").length, 4);
+  assert.match(manager.status(id!).error ?? "", /cancelled the turn after a refused permission: cat f1\.txt \(read-only run\)/);
 });

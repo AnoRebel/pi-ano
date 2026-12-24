@@ -430,7 +430,9 @@ worktrees and detached runs all work. No tool is added. What differs:
   settings (above), while a template's `model`, `thinking`, `tools`, `skills`, `extensions` and
   `memory` do not apply. `mode: inspect` asks it to stay read-only and refuses its edit,
   delete, move and execute permission requests, but it is not a sandbox: what the agent's own
-  settings let it do without asking, it does.
+  settings let it do without asking, it does (Pi through `pi-acp` asks nothing, for one). When
+  such a run changes files anyway, its report ends with a warning naming the calls. An agent that
+  ends its turn over an automatic refusal (OpenCode does) is told to go on without it, up to 3 times.
 - **Permissions.** Each `session/request_permission` opens a dialog in the owning session with the
   agent's own choices ("allow once", "reject"; "always" choices are left out, so nothing changes
   the agent's settings). Where no one can answer (print, JSON, RPC without a dialog, detached runs)
@@ -608,8 +610,8 @@ Each run stops with a report saying why (and its last output) when it:
 - reaches its turn, token or cost budget,
 - shows no activity for `idleMs` (10 minutes; long tool calls and questions do not count),
 - repeats the same tool call with the same arguments: at `loopRepeats` (5) it is warned, at
-  twice that it is stopped (an ACP agent's calls are compared once they finish, when their input
-  is complete; calls it never sends an input for do not count),
+  twice that it is stopped (an ACP agent's calls are compared once they finish, by their full
+  input, or by their title when the agent sends no input; calls with neither do not count),
 - exceeds its message budget.
 
 ## LSP checks

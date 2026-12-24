@@ -4,6 +4,9 @@
 //   session/cancel (after session/load it reports at once); crash streams partial text, then exits mid-turn.
 //   terminal, loop and bare make 12 calls the way claude-agent-acp does: announced as "Terminal" without
 //   input, which then streams in pieces (12 different commands, one command 12 times, or never sent).
+//   titles and titleloop do it the way pi-acp does: the command only as a title, output in _meta.
+//   silentwrite edits a file without asking; refuse cancels every turn when a permission is refused,
+//   refuseonce goes on when told to.
 // FAKE_ACP_NOLOAD=1 leaves out loadSession. FAKE_ACP_LOG appends every message it gets.
 import { appendFileSync } from "node:fs";
 
@@ -25,13 +28,40 @@ async function prompt(id: number, sessionId: string, text: string) {
   if (mode === "crash") { say("partial work before the crash"); setTimeout(() => process.exit(3), 20); return; }
   if (mode === "hang" && loaded) { say(`Resumed report after: ${text.slice(0, 40)}`); send({ id, result: { stopReason: "end_turn" } }); return; }
   if (mode === "hang") { say("working on it"); return; }
+  if (mode === "titles" || mode === "titleloop") {
+    const prefix = "x".repeat(90); // differs only past the 80 characters a card shows
+    for (let i = 0; i < 12; i++) {
+      const toolCallId = `p${i}`;
+      update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: "bash", kind: "execute", status: "pending" });
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, title: `cat ${prefix}${mode === "titles" ? i : ""}`, status: "in_progress" });
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "in_progress", _meta: { terminal_output: { data: `value ${i}\n` } } });
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+    }
+    if (mode === "titleloop") return;
+    say("Read them all");
+    send({ id, result: { stopReason: "end_turn" } });
+    return;
+  }
+  if (mode === "silentwrite") {
+    update(sessionId, { sessionUpdate: "tool_call", toolCallId: "w1", title: "write", kind: "edit", status: "pending" });
+    update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "w1", status: "completed", rawInput: { path: "out.txt" } });
+    say("Wrote it");
+    send({ id, result: { stopReason: "end_turn" } });
+    return;
+  }
+  if (mode === "refuseonce" && text.startsWith("Refused: ")) { say("Done without the shell"); send({ id, result: { stopReason: "end_turn" } }); return; }
+  if (mode === "refuse" || mode === "refuseonce") {
+    await ask("session/request_permission", { sessionId, toolCall: { toolCallId: "s1", title: "cat f1.txt", kind: "execute" }, options: [{ optionId: "no", name: "Reject", kind: "reject_once" }] });
+    send({ id, result: { stopReason: "cancelled" } });
+    return;
+  }
   if (mode === "terminal" || mode === "loop" || mode === "bare") {
     for (let i = 0; i < 12; i++) {
       const toolCallId = `c${i}`, command = mode === "loop" ? "cat same.txt" : `cat file${i}.txt`;
       update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: "Terminal", kind: "execute", status: "pending", ...(mode === "bare" ? { rawInput: {} } : {}) });
       if (mode !== "bare") {
         update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, rawInput: { command: "cat" } });
-        update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, title: command, rawInput: { command } });
+        update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, title: command, rawInput: { command, description: `Run ${i + 1} of 12` } });
       }
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed", content: [{ type: "content", content: { type: "text", text: "ok" } }] });
     }
