@@ -1,5 +1,14 @@
 # @anorebel/pi-ano-automode
 
+## 0.18.1
+
+### Patch Changes
+
+- 8c7e026: Automode's gate checks a leading `@` in file paths both literally (Pi 1.11) and stripped (Pi 1.10), keeping the stricter decision, so a planted `@name` symlink can't route a write past it. Diff cards snapshot the path as Pi 1.11 writes it. Docs: tested on Pi-Bolt 1.7.0 (Pi 1.11).
+- Updated dependencies [8c7e026]
+  - @anorebel/pi-ano-ui@0.18.1
+  - @anorebel/pi-ano-shared@0.18.1
+
 ## 0.18.0
 
 ### Minor Changes

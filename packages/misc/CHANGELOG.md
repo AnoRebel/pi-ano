@@ -1,5 +1,13 @@
 # @anorebel/pi-ano-misc
 
+## 0.18.1
+
+### Patch Changes
+
+- Updated dependencies [8c7e026]
+  - @anorebel/pi-ano-ui@0.18.1
+  - @anorebel/pi-ano-shared@0.18.1
+
 ## 0.18.0
 
 ### Minor Changes

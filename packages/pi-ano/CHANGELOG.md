@@ -1,5 +1,14 @@
 # @anorebel/pi-ano
 
+## 0.18.1
+
+### Patch Changes
+
+- Updated dependencies [8c7e026]
+  - @anorebel/pi-ano-automode@0.18.1
+  - @anorebel/pi-ano-search@0.18.1
+  - @anorebel/pi-ano-shared@0.18.1
+
 ## 0.18.0
 
 ### Minor Changes
