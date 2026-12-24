@@ -1,5 +1,13 @@
 # @anorebel/pi-ano-misc
 
+## 0.19.0
+
+### Patch Changes
+
+- Updated dependencies [fda23dc]
+  - @anorebel/pi-ano-shared@0.19.0
+  - @anorebel/pi-ano-ui@0.19.0
+
 ## 0.18.1
 
 ### Patch Changes

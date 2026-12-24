@@ -1,6 +1,6 @@
 {
   "name": "@anorebel/pi-ano-automode",
-  "version": "0.18.1",
+  "version": "0.19.0",
   "description": "Permission gate (rules, protected paths, classifier, approval dialog, audit) and the ask_user_question tool for Pi Coding Agent",
   "license": "MIT",
   "author": "Ano Rebel",
