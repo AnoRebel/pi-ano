@@ -1,3 +1,4 @@
+import { setSubagentCheck } from "@anorebel/pi-ano-shared";
 import { expect, test } from "bun:test";
 import { DEFAULT_GATE_CONFIG } from "../src/config";
 import { decide, redact } from "../src/host";
@@ -288,26 +289,28 @@ test("question tools pass without a dialog in every mode", async () => {
   }
 });
 
-test("read-only sub-agent calls pass without a dialog, even headless; edit, template-only and ACP tasks still ask", async () => {
+test("a subagent call passes without a dialog only when the tool's owner says it is quiet; no owner, an error or strict asks", async () => {
   const askRiskOn = { ...DEFAULT_GATE_CONFIG, enabled: true, mode: "ask-risk" as const };
-  const call = (input: Record<string, unknown>) => [{ tool: "subagent" }, { tool: "subagent", input, cwd: base.cwd }] as const;
+  const call = (action: string) => [{ tool: "subagent" }, { tool: "subagent", input: { action }, cwd: base.cwd }] as const;
   const headless = harness({ config: askRiskOn, interactive: false });
-  for (const input of [
-    { action: "list" }, { action: "status", id: "x" }, { action: "wait" }, { action: "stop", id: "x" },
-    { action: "run", tasks: [{ task: "summarize math.js" }] },
-    { action: "chain", tasks: [{ task: "map", mode: "inspect", template: "scout" }, { task: "review", mode: "inspect" }] },
-  ]) expect((await decide(...call(input), headless.deps)).reason).toBe("read-only sub-agent (its own calls are gated)");
-  for (const input of [
-    { action: "run", tasks: [{ task: "fix it", mode: "edit" }] },
-    { action: "run", tasks: [{ task: "map", template: "scout" }] },
-    { action: "run", tasks: [{ task: "review", acp: "claude", mode: "inspect" }] },
-    { action: "run", tasks: [{ task: "a" }, { task: "b", mode: "edit" }] },
-    { action: "council", input: "x" }, { action: "steer", id: "x", message: "m" },
-  ]) expect((await decide(...call(input), headless.deps)).action).toBe("deny");
-  // strict asks for everything
-  const strict = harness({ config: { ...askRiskOn, mode: "strict" } });
-  await decide(...call({ action: "list" }), strict.deps);
-  expect(strict.dialogCalls).toEqual(["subagent"]);
+  const key = Symbol.for("pi-ano.subagent-gate.v1");
+  const root = globalThis as unknown as Record<symbol, unknown>;
+  const before = root[key];
+  try {
+    delete root[key];
+    expect((await decide(...call("list"), headless.deps)).action).toBe("deny");
+    setSubagentCheck(async (input, cwd) => {
+      expect(cwd).toBe(base.cwd);
+      if (input.action === "broken") throw new Error("unknown template");
+      return input.action === "list";
+    });
+    expect((await decide(...call("list"), headless.deps)).reason).toBe("read-only sub-agent (its own calls are gated)");
+    expect((await decide(...call("run"), headless.deps)).action).toBe("deny");
+    expect((await decide(...call("broken"), headless.deps)).action).toBe("deny");
+    const strict = harness({ config: { ...askRiskOn, mode: "strict" } });
+    await decide(...call("list"), strict.deps);
+    expect(strict.dialogCalls).toEqual(["subagent"]);
+  } finally { root[key] = before; }
 });
 
 test("reading a sub-agent's report.md passes, headless too; other agent-dir files, symlinks and hard links do not", async () => {

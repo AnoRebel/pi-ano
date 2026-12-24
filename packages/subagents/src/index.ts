@@ -10,10 +10,11 @@ import {
   type ExtensionAPI, type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { matchesKey, Text, type Component } from "@earendil-works/pi-tui";
-import { loadTemplates, projectTrusted, STARTER } from "./templates.ts";
+import { customAgentsNote, loadTemplates, projectTrusted, STARTER } from "./templates.ts";
 import { FileArtifacts } from "./artifacts.ts";
 import { loadSubagentsConfig } from "./config.ts";
-import { registerOwner, type RegisteredOwner } from "@anorebel/pi-ano-shared";
+import { registerOwner, setSubagentCheck, type RegisteredOwner } from "@anorebel/pi-ano-shared";
+import { profilesIn, quietCall } from "./quiet.ts";
 import { createSubagentsOwner } from "./settings.ts";
 import { attach, parseCommand, resolveRun, type InspectActions } from "./inspect.ts";
 import {
@@ -144,10 +145,10 @@ export function childExtensions(pi: ExtensionAPI, sessionId: string): string[] {
     { version?: unknown; bySession?: unknown } | undefined;
   const required = store?.version === 1 && store.bySession instanceof Map
     ? (store.bySession.get(sessionId) as readonly { path: string }[] | undefined) ?? [] : [];
-  if (!required.length) return [];
-  let gate: string | undefined;
-  try { gate = pi.getCommands().find(command => command.name === "automode")?.sourceInfo.path; } catch { /* not bound */ }
-  return [...new Set([...required.map(entry => entry.path), ...(gate && !gate.startsWith("<") && !gate.startsWith("builtin:") ? [gate] : [])])];
+  // The gate goes along even without a carrier (print mode, a relay that failed to start): alone it
+  // denies what it would ask about. A child must never run ungated because no one can answer.
+  const gate = gatePath(pi);
+  return [...new Set([...required.map(entry => entry.path), ...(gate ? [gate] : [])])];
 }
 
 // Reload can replace module instances. Unknown cleanup must still block launches
@@ -282,13 +283,29 @@ export default function subagents(pi: ExtensionAPI): void {
     for (const key of lens.keys()) { if (lens.size <= 2000) break; lens.delete(key); }
   });
   let installed = false;
+  let session: ExtensionContext | undefined;
   let plainEditor: BoundaryEditor | undefined;
   let plainFactory: Parameters<ExtensionContext["ui"]["setEditorComponent"]>[0];
   let ready: (() => void) | undefined;
   // The Subagents tab in /settings-hub; the hub is optional, sub-agents work without it.
   let hubOwner: RegisteredOwner | undefined;
   let releaseRosterKeys: (() => void) | undefined;
+  // Questions asked while the agent works wait here until it is about to stop: one it answered by then
+  // (it saw the question in status or wait) wakes nobody.
+  const questions: { state: Host; wake: Extract<Wake, { kind: "run" }> }[] = [];
+  const flushQuestions = () => {
+    for (const { state, wake } of questions.splice(0)) {
+      if (host !== state) continue;
+      const { id, question } = wake.record;
+      const now = state.own.manager.has(id) ? state.own.manager.status(id) : state.bg.find(id)?.run;
+      if (question && now?.question?.id === question.id) send(state, wake);
+    }
+  };
+  // Pi reads its follow-up queue right after this hook, so a question sent here still continues the run.
+  pi.on("turn_end", event => { if (!event.toolResults.length) flushQuestions(); });
+  pi.on("agent_settled", flushQuestions);
   pi.on("session_start", async (_event, ctx) => {
+    session = ctx;
     // Registered here, not at load: every extension has loaded by now, so an installed
     // pi-subagents (whose `subagent` would otherwise clash with ours) can be seen and left alone.
     if (!installed) {
@@ -410,6 +427,11 @@ export default function subagents(pi: ExtensionAPI): void {
   }
   /** Sends a wake-up to the agent: at its next turn boundary while it works, or starting a turn when idle. */
   function deliver(state: Host, wake: Wake): void {
+    if (wake.kind !== "run" || wake.event !== "question") { send(state, wake); return; }
+    questions.push({ state, wake });
+    if (state.ctx.isIdle?.() !== false) flushQuestions();
+  }
+  function send(state: Host, wake: Wake): void {
     const titles = state.widget.state!;
     let content: string, details: Record<string, unknown>;
     if (wake.kind === "run") {
@@ -775,7 +797,7 @@ export default function subagents(pi: ExtensionAPI): void {
     const note = describeEstimate(value);
     const what = fusion ? `Council (${fusion.purpose}${fusion.repair ? ", repair" : ""}) of ${members.length}` : `Council of ${members.length}`;
     const searchNote = fusion?.purpose === "research" && !fusion.search ? "\n\nNo web search: install @anorebel/pi-ano-search for research councils." : "";
-    if (ctx.hasUI && ctx.mode === "tui" && !(await ctx.ui.confirm(`${what}: ${members.join(", ")}`, `${note}${searchNote}\n\nAsk them?`))) {
+    if (ctx.hasUI && !(await ctx.ui.confirm(`${what}: ${members.join(", ")}`, `${note}${searchNote}\n\nAsk them?`))) {
       throw new Error("The person declined the council");
     }
     const steps = councilSteps(question, members, synthesizer, fusion);
@@ -792,16 +814,17 @@ export default function subagents(pi: ExtensionAPI): void {
   async function startMission(state: Host, ctx: ExtensionContext, goal: string, detach: boolean) {
     const chainId = randomUUID();
     const title = goal.split("\n")[0]!.slice(0, 80);
+    const plan = planStep(goal, await customAgentsNote(agentDir, ctx.cwd, runtimeAgents).catch(() => ""));
     const base = { title, goal, project: state.project, cwd: ctx.cwd, chainId };
     if (detach) {
       const mission = newMission({ ...base, chainFile: "" });
-      const job = detachedJob(state, { kind: "chain", tasks: [planStep(goal)], name: "mission", gate: MISSION_GATE, goal, chainId, mission: mission.id }, 2 * 12 * 2 + 1);
+      const job = detachedJob(state, { kind: "chain", tasks: [plan], name: "mission", gate: MISSION_GATE, goal, chainId, mission: mission.id }, 2 * 12 * 2 + 1);
       saveMission(agentDir, { ...mission, runner: job.id, chainFile: path.join(state.bg.launch(job), "chains", `${chainId}.json`) });
       return { runner: job.id, runs: [{ task: title }], note: `Mission ${mission.id}: ${DETACHED_NOTE}` };
     }
     const mission = newMission({ ...base, chainFile: state.own.chainFile(chainId)! });
     saveMission(agentDir, mission);
-    const chain = state.own.chain("mission", [planStep(goal)], ctx.cwd, undefined, headless(ctx), { gate: MISSION_GATE, goal, mission: mission.id, id: chainId });
+    const chain = state.own.chain("mission", [plan], ctx.cwd, undefined, headless(ctx), { gate: MISSION_GATE, goal, mission: mission.id, id: chainId });
     await chain.started;
     return { chain: chain.snapshot(), mission: missionView(state, mission), note: "Receipt only. The mission wakes you when it finishes or stops; mission op resume continues it." };
   }
@@ -926,10 +949,22 @@ export default function subagents(pi: ExtensionAPI): void {
     redraw: () => draw(),
   });
   goals = registerGoals(pi, {
-    agentDir, healthy: assertHealthy, owner: () => host?.own, thinking: () => pi.getThinkingLevel(),
+    agentDir, healthy: assertHealthy, agents: cwd => customAgentsNote(agentDir, cwd, runtimeAgents), owner: () => host?.own, thinking: () => pi.getThinkingLevel(),
     host: async ctx => { const state = await current(ctx); return { own: state.own, project: state.project }; },
     config: () => { try { return loadSubagentsConfig(() => undefined).config.goal; } catch { return host?.own.config.goal ?? {}; } },
   });
+  setSubagentCheck((input, cwd) => quietCall(input, {
+    // Ungated children (automode is not a file they can load) are never waved through.
+    gated: () => gatePath(pi) !== undefined,
+    run: id => { try { return resolveRun(host?.own.manager.list().filter(run => !run.side) ?? [], id); } catch { return host?.bg.find(id)?.run; } },
+    council: (question, options) => {
+      const { council } = host?.own.config ?? loadSubagentsConfig(() => undefined).config;
+      const scoped = session?.scopedModels.map(({ model }) => `${model.provider}/${model.id}`) ?? [];
+      return councilSteps(question, councilMembers(council.members, scoped), undefined,
+        options.purpose && { purpose: options.purpose, search: Boolean(searchPath(pi)), ...(options.repair ? { repair: true } : {}) }).flatMap(step => step.tasks);
+    },
+    profiles: profilesIn(agentDir, cwd, runtimeAgents, () => host?.own.config.agents ?? loadSubagentsConfig(() => undefined).config.agents),
+  }));
   const announce = registerRpc(pi, compatHost);
   ready = () => announce();
   registerDelegation(pi, compatHost);

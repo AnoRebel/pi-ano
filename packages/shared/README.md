@@ -23,6 +23,7 @@ JSR: `jsr:@anorebel/pi-ano-shared`. Peer dependency: `@earendil-works/pi-tui`.
 | `overflow` | `fitLine`, `truncateWithMarker`, `wrapCell`, `boundedHeight` (ANSI-preserving) |
 | `host` | Capability probe: mode, UI surfaces, widgets, overlays, mouse, event bus, Pi-Bolt detection |
 | `display` | Footer segment and sidebar panel layout model, display templates |
+| `subagent-gate` | `setSubagentCheck(check)`, `subagentCallIsQuiet(input, cwd)`: subagents tells automode whether a `subagent` call needs an approval |
 | `abort` | `abortableUi(ui, signal)`: cancels open dialogs when a signal aborts |
 | `packaging` | Manifest, import and publish checks |
 

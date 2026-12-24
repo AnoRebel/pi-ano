@@ -10,6 +10,7 @@ export * from "./overflow.js";
 export * from "./packaging.js";
 export * from "./abort.js";
 export * from "./settings.js";
+export * from "./subagent-gate.js";
 
 /**
  * The Git diff launcher. diff-review asks on DIFF_LAUNCHER_EVENT (`{ claimed: false }`) before drawing

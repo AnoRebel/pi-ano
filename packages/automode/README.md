@@ -74,11 +74,18 @@ editor without prompts), because they change nothing:
   symlinks; never a hard link);
 - reading a pi-ano sub-agent's `report.md` in `~/.pi/agent/pi-ano/subagents/`, which the agent
   reads after every run (the rest of the Pi agent directory still asks);
-- the `subagent` tool's `list`, `status`, `wait` and `stop`, and `run`/`chain` when every task is
-  read-only in Pi (`mode: "inspect"`, or neither mode nor template). Such a sub-agent has no
-  bash, write or edit tools, and its own calls come back through this gate. Edit tasks, a
-  template without `mode` (it may edit) and ACP tasks (the external agent reads under its own
-  rules) still ask.
+- the `subagent` tool's `list`, `status`, `wait` and `stop`; `run`, `chain` and `council` when every
+  task turns out read-only in Pi; `reply`, `steer` and `followUp` to a live run; and `resume` of a
+  read-only one. pi-ano-subagents answers what a call would really start, so built-in agents, your
+  own templates and `subagents.json` profiles all count by their actual mode. Such a sub-agent has
+  no bash, write or edit tools, and its own calls come back through this gate. Edit tasks, agents
+  that load extra extensions and ACP agents (they read under their own rules) still ask, and so do
+  workflows, missions and schedules;
+- what a sub-agent uses to talk: `contact_agent`, `message` and `board` (text only, so in Strict
+  too), its read-only Git `diff`, and `remember` for agents with `memory: true`. Only pi-ano's own
+  tools pass; another extension's tool with one of these names asks.
+
+Sub-agents load this gate also where no one can answer (print mode): what would ask is then refused.
 
 Shell commands are parsed (`;`, `&&`, pipes, `$(…)`, backticks, quoting, `sudo`/`env`/`bash -c`
 wrappers), so deny rules match every program a command starts.

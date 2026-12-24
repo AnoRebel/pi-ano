@@ -40,20 +40,20 @@ function bus() {
   };
 }
 
-test("childExtensions: the owner's registered carriers plus the /automode extension, nothing without a carrier", () => {
+test("childExtensions: the owner's registered carriers plus the /automode extension, which goes along even without a carrier", () => {
   const key = Symbol.for("pi-subagents.required-child-extensions.v1");
   const root = globalThis as unknown as Record<symbol, unknown>;
   const before = root[key];
   const pi = { getCommands: () => [{ name: "automode", sourceInfo: { path: "/x/automode/dist/index.js" } }] } as unknown as ExtensionAPI;
   try {
     root[key] = undefined;
-    assert.deepEqual(childExtensions(pi, "owner"), []);
+    assert.deepEqual(childExtensions(pi, "owner"), ["/x/automode/dist/index.js"], "print mode has no relay: the child still loads the gate");
     root[key] = { version: 1, bySession: new Map([["owner", [{ id: "automode-relay", path: "/x/run/child.ts" }]]]) };
     assert.deepEqual(childExtensions(pi, "owner"), ["/x/run/child.ts", "/x/automode/dist/index.js"]);
-    assert.deepEqual(childExtensions(pi, "someone-else"), []);
+    assert.deepEqual(childExtensions(pi, "someone-else"), ["/x/automode/dist/index.js"]);
     assert.deepEqual(childExtensions({ getCommands: () => { throw new Error("not bound"); } } as unknown as ExtensionAPI, "owner"), ["/x/run/child.ts"]);
     root[key] = { version: 2, bySession: new Map() };
-    assert.deepEqual(childExtensions(pi, "owner"), [], "an unknown registry version is ignored");
+    assert.deepEqual(childExtensions(pi, "owner"), ["/x/automode/dist/index.js"], "an unknown registry version is ignored");
   } finally { root[key] = before; }
 });
 

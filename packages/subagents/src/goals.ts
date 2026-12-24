@@ -55,6 +55,8 @@ export interface GoalPort {
   agentDir: string;
   /** The session's owner and project, made on first use. */
   host(ctx: ExtensionContext): Promise<{ own: Owner; project: string }>;
+  /** What a planner is told about the person's own agents ("" when there are none). */
+  agents?(cwd: string): Promise<string>;
   /** The owner, if there is one yet (display only). */
   owner(): Owner | undefined;
   /** Throws while launches are blocked (unknown cleanup). */
@@ -552,7 +554,7 @@ export function registerGoals(pi: ExtensionAPI, port: GoalPort): Goals {
     refresh();
     try {
       const { own } = await port.host(ctx);
-      const [id] = await own.start([{ task: brief, template: "planner", name: "goal-planner", ...(options.fork ? { context: "fork" as const } : {}) }], ctx.cwd, undefined, { side: true });
+      const [id] = await own.start([{ task: brief + (await port.agents?.(ctx.cwd).catch(() => "") ?? ""), template: "planner", name: "goal-planner", ...(options.fork ? { context: "fork" as const } : {}) }], ctx.cwd, undefined, { side: true });
       owned.add(id!);
       mine.run = id;
       const record = await own.manager.settledRecord(id!);

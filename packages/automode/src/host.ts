@@ -6,6 +6,7 @@ import { lstatSync } from "node:fs";
 import { basename, isAbsolute, relative } from "node:path";
 import { canonicalPath, evaluate, sensitiveRead, type ToolCall } from "./gate.js";
 import { invocations, parseShell, piShellPath, resolveProgram, verifyReadOnly } from "./shell.js";
+import { subagentCallIsQuiet } from "@anorebel/pi-ano-shared";
 import type { Request } from "./types.js";
 
 export interface HostState {
@@ -172,27 +173,6 @@ const fingerprint = (call: ToolCall, request: Request): string =>
 // ponytail: matched by name; a different extension registering these names would pass too.
 const HUMAN_TOOLS = new Set(["ask_user", "ask_user_question"]);
 
-/**
- * pi-ano's `subagent` calls that change nothing themselves: reading runs (list, status, wait),
- * stopping one, and run/chain where every task is read-only in Pi (mode inspect, or neither mode
- * nor a template, which defaults to inspect). Such a child has no bash, write or edit tools, and
- * its own calls come back through this gate. A template without mode (it may edit), an edit task
- * and an ACP task (the external agent reads under its own rules) still go to the human.
- * ponytail: matched by tool name, like HUMAN_TOOLS; mode semantics are pi-ano-subagents' own.
- */
-export function readOnlySubagent(input: Record<string, unknown>): boolean {
-  const action = input.action;
-  if (action === "list" || action === "status" || action === "wait" || action === "stop") return true;
-  if (action !== "run" && action !== "chain") return false;
-  if (!Array.isArray(input.tasks) || input.tasks.length === 0) return false;
-  return input.tasks.every((task) => {
-    if (task === null || typeof task !== "object") return false;
-    const entry = task as Record<string, unknown>;
-    if (entry.acp !== undefined) return false;
-    return entry.mode === "inspect" || (entry.mode === undefined && entry.template === undefined);
-  });
-}
-
 // these read file contents across a directory (Pi's grep searches hidden files): never left to the classifier
 const CONTENT_SEARCH = new Set(["grep", "ast_grep_search"]);
 
@@ -234,7 +214,7 @@ export async function decide(call: ToolCall, request: Request, deps: HostDeps): 
   if (call.tool === "read" && call.path && subagentReport(call.path, deps)) return finish("allow", "sub-agent report");
   if (call.tool === "read" && call.path && skillFile(call.path, deps.cwd)) return finish("allow", "skill instructions");
 
-  if (call.tool === "subagent" && !decision.human && deps.config.mode !== "strict" && readOnlySubagent(request.input)) {
+  if (call.tool === "subagent" && !decision.human && deps.config.mode !== "strict" && await subagentCallIsQuiet(request.input, request.cwd)) {
     return finish("allow", "read-only sub-agent (its own calls are gated)");
   }
 

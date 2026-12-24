@@ -24,6 +24,23 @@ import type { AutomodeHealth } from "./launcher.js";
 
 const PATH_TOOLS = new Set(["read", "write", "edit", "grep", "find", "ls", "ast_grep_search", "ast_grep_outline"]);
 
+/**
+ * What pi-ano gives its sub-agents to talk to the agent and each other: text only, it changes no
+ * mode, tool or approval, and `contact_agent` is itself a question. Outside strict also `diff` (a
+ * read-only Git diff) and `remember` (notes in the agent's own file, only with `memory: true`).
+ */
+const TEAM_TOOLS = new Set(["contact_agent", "message", "board"]);
+const OWN_TOOLS = new Set(["diff", "remember"]);
+/** True only for the session's own tool: Pi marks tools from the host session `sdk`, an extension's never. */
+export function teamTool(pi: Pick<ExtensionAPI, "getAllTools">, name: string, strict: boolean): boolean {
+  if (!TEAM_TOOLS.has(name) && (strict || !OWN_TOOLS.has(name))) return false;
+  try {
+    return pi.getAllTools().find((tool) => tool.name === name)?.sourceInfo?.source === "sdk";
+  } catch {
+    return false;
+  }
+}
+
 /** The gate's view of a call: the command or target path, whatever the tool. */
 export function toToolCall(tool: string, rawInput: unknown): ToolCall {
   const input = (rawInput ?? {}) as Record<string, unknown>;
@@ -370,6 +387,8 @@ function setup(pi: ExtensionAPI, options: AutomodeOptions): void {
     const { toolName, input } = event as { toolName: string; input?: unknown };
     const childRoute = relay.child() ? relay.route() : undefined;
     if (!childRoute && !config.enabled) return;
+    // decided here, not relayed: only the child knows whose tool this is
+    if (teamTool(pi, toolName, config.mode === "strict")) return;
     // copy and freeze before the first await: what is decided is exactly what runs
     const frozen = freezeArgs(toolName, input ?? {});
     if (!frozen.ok) return { block: true, reason: `automode: ${frozen.reason}` };

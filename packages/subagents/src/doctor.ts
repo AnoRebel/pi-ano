@@ -107,8 +107,8 @@ export async function doctor(input: DoctorInput): Promise<string[]> {
     check("ok", `artifacts: ${input.artifacts}`);
   } catch (error) { check("fail", `artifacts not writable: ${input.artifacts}: ${errorText(error)}`); }
   check(input.relay.length ? "ok" : "warn", input.relay.length
-    ? `automode relay: sub-agents load ${input.relay.length} carrier extension(s); their tool calls are approved here`
-    : "automode relay not running: sub-agents run without approvals and ask the agent, not you");
+    ? `automode: sub-agents load ${input.relay.length} policy extension(s); their tool calls are checked, and approved here while the relay runs`
+    : "automode is not loaded: sub-agents run without approvals and ask the agent, not you");
   if (input.ceiling) check("warn", `capability ceiling from ${input.ceiling.sources.join(", ")}: agents ${input.ceiling.allowedAgents?.join(", ") ?? "any"}; tools ${input.ceiling.allowedTools?.join(", ") ?? "any"}`);
   if (input.blocked) check("fail", `launches blocked: a sub-agent's cleanup is unknown (${JSON.stringify(input.blocked)}); restart Pi`);
   const live = input.runs.filter(run => isLive(run.state));

@@ -150,6 +150,8 @@ Review the diff before applying. Apply one at a time and rerun the tests in betw
 - **Don't poll.** Results, chain ends, questions and messages wake you. `wait` (with
   `ids`, or none for everything live) blocks until they settle, a question comes, or
   `timeoutMs` passes; what it collects does not wake you again.
+- **Approvals** (automode): read-only runs, chains and councils start without asking, and so do
+  `reply`, `steer`, `followUp`, `status`, `wait` and `stop`. Edit and ACP tasks ask the user.
 - **Questions**: `status` the run for the text, then `reply` with exact `id` and
   `requestId`.
 - **Corrections**: `steer` lands after the current turn; `followUp` after its work.

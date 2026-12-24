@@ -49,7 +49,7 @@ export type Delegate = (tasks: unknown[], signal?: AbortSignal) => Promise<strin
 function nestedTool(delegate: Delegate): ToolDefinition<typeof NestedParams> {
   return {
     name: "subagent", label: "Sub-agent",
-    description: "Delegate 1–4 independent tasks to fresh sub-agents and wait for their reports. Each task needs mode (inspect or edit) or a template (scout, planner, worker, reviewer, oracle, delegate, researcher, or saved). Edit tasks in one Git repo need worktree:true. Use only for clearly separable work.",
+    description: "Delegate 1–4 independent tasks to fresh sub-agents and wait for their reports. Per task: mode inspect (read-only, default) or edit, and/or a template (scout, planner, worker, reviewer, oracle, delegate, researcher, or saved). Edit tasks in one Git repo need worktree:true. Use only for clearly separable work.",
     parameters: NestedParams,
     async execute(_id, args, signal) {
       return { content: [{ type: "text", text: await delegate(args.tasks, signal) }], details: undefined };

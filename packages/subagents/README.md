@@ -115,6 +115,10 @@ loaded in the session, its extension is loaded into those children (and into any
 `tools` list `search`); without it they fail at launch with a message saying to install it. They
 stay read-only.
 
+Your own agents work everywhere the built-in ones do: `run`, `chain`, workflows, `council.members`,
+and the plans of `/goal` and `mission`, whose planner is given their names and descriptions.
+Automode treats them by their mode, like any other.
+
 Add your own, or replace a built-in by saving a file with its name, in
 `~/.pi/agent/subagent-templates/<name>.md` or, in a trusted project,
 `<project>/.pi/subagent-templates/<name>.md` (project wins). The skill's `template.md` is a
@@ -586,11 +590,15 @@ sub-agent may send 12 a minute and 60 in all (past that the run guard stops it),
 60 a minute. Message text is framed as peer information: it never changes a run's mode, tools or
 approvals. The fleet's thread details list each run's messages and board.
 
+A sub-agent's `contact_agent` question waits for `reply`. It wakes the agent when it is about to
+stop, unless the agent already answered it. With automode, all of this works without approval
+dialogs, print mode included ([With automode and ask](#with-automode-and-ask)).
+
 ## Nesting
 
 Sub-agents can start their own (a blocking `subagent` tool that returns the reports), up to
 `maxDepth` levels (2 by default, so children can delegate once). An inspect sub-agent can start
-only inspect ones. Nested runs share the owner's launch budget and show under their parent.
+only inspect ones, and those start without an approval. Nested runs share the owner's launch budget and show under their parent.
 
 ## Run guard
 
@@ -757,9 +765,11 @@ diagnostics at most) to what the next step reads.
 
 ## With automode and ask
 
-When [automode](https://github.com/AnoRebel/pi-ano/tree/main/packages/automode#readme)'s relay is
-running in the owning session, each sub-agent also loads the carriers automode registers in the
-shared child-extension registry, and automode itself. Every tool call of a sub-agent is then
+With [automode](https://github.com/AnoRebel/pi-ano/tree/main/packages/automode#readme) installed,
+every sub-agent loads it too. In print mode, where no one can answer, it refuses what it would ask
+about. When automode's relay is running in the owning session, each sub-agent also loads the
+carriers automode registers in the shared child-extension registry. Every tool call that needs a
+decision of a sub-agent is then
 approved in the owning session's dialog (with no routine allowances outside the workspace), and the
 sub-agent gets `ask_user_question`, which opens the
 [ask](https://github.com/AnoRebel/pi-ano/tree/main/packages/automode#ask-the-user-ask_user) form in the owning

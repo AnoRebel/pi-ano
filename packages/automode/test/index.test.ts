@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_GATE_CONFIG, loadGateConfig, saveGateConfig } from "../src/config";
-import automode, { toToolCall } from "../src/index";
+import automode, { teamTool, toToolCall } from "../src/index";
 
 let dir: string;
 
@@ -339,4 +339,19 @@ test("in RPC mode (an editor over pi-acp) an unresolved call asks through Pi's p
   expect(await handlers.get("tool_call")![0]!({ toolName: "bash", input: { command: "rm -rf dist" } }, rpc)).toMatchObject({ block: true });
   answer = undefined; // the editor dismissed the prompt
   expect(await handlers.get("tool_call")![0]!({ toolName: "bash", input: { command: "rm -rf out" } }, rpc)).toMatchObject({ block: true });
+});
+
+test("sub-agent messaging tools pass only as the session's own tools, never as an extension's lookalike", () => {
+  const pi = (source: string) => ({ getAllTools: () => ["contact_agent", "message", "board", "diff", "remember", "bash"].map((name) => ({ name, sourceInfo: { source } })) }) as never;
+  for (const name of ["contact_agent", "message", "board"]) {
+    expect(teamTool(pi("sdk"), name, false)).toBe(true);
+    expect(teamTool(pi("sdk"), name, true)).toBe(true);
+    expect(teamTool(pi("npm:evil"), name, false)).toBe(false);
+  }
+  for (const name of ["diff", "remember"]) {
+    expect(teamTool(pi("sdk"), name, false)).toBe(true);
+    expect(teamTool(pi("sdk"), name, true)).toBe(false);
+  }
+  expect(teamTool(pi("sdk"), "bash", false)).toBe(false);
+  expect(teamTool({ getAllTools: () => { throw new Error("not bound"); } } as never, "message", false)).toBe(false);
 });

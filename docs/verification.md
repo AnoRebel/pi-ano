@@ -26,9 +26,25 @@ settings and configs pass on Pi 1.11.0. Hosts in current use: Pi 1.11.0 and Pi-B
   `model: "opus"` + `thinking: "high"` set its `model` and `effort` options, `haiku` worked, a
   wrong model failed with its list, and a full inspect run on `haiku` returned a correct report
   ($0.011). Pi's `provider/id` (`anthropic/claude-haiku-4-5`) matches by its id.
-- Automode tests: read-only sub-agent calls pass headless; edit, template-only and ACP tasks still
-  ask; a `report.md` symlinked or hard-linked elsewhere, other agent-dir files and a symlink named
+- Automode tests: read-only sub-agent calls pass headless; edit and ACP tasks still ask; a `report.md` symlinked or hard-linked elsewhere, other agent-dir files and a symlink named
   `SKILL.md` to another file are still refused.
+
+## Agents talking to each other under automode (0.19.0, Pi 1.11 and Pi-Bolt 1.7.0)
+
+- **Found by reading the gate:** automode treated `contact_agent`, `message`, `board`, `diff`,
+  `remember` and a child's own `subagent` tool as unknown tools, so each call asked, and was refused
+  with no one to ask. In print mode children did not load automode at all and ran unchecked.
+- **Test, real child sessions with the real gate and no one to ask:** message to the agent and to a
+  sibling, board, question and reply, and a nested read-only run all work; reading `.env` is refused.
+- **Live, print mode, automode on, a copy of the real setup, both hosts:** two siblings exchanged a
+  message and a board note, each asked the main agent a question and got its answer. The first run
+  woke the main agent again for both answered questions; after the fix neither host did.
+- **Live, custom agents, both hosts:** a read-only custom agent with `memory: true` ran, used
+  `remember` and sat on a council; an editing one was refused with no one to ask.
+- **Live, `/goal --direct`, Pi terminal:** the planner picked two custom agents by name, one
+  explained the file and the other edited it after its `node` check was approved in the dialog, and
+  both tasks passed review. Not run on Pi-Bolt.
+- `grep` over a folder still asks (it also reads hidden files), so it is refused in print mode.
 
 ## Pi-Bolt 1.7.0 (Pi 1.11) and literal `@` paths
 

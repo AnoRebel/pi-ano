@@ -11,6 +11,8 @@ import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext } from "@e
 import { FileArtifacts } from "./artifacts.ts";
 import { atomicWrite, HEARTBEAT_MS, readJson, RUNNER_COMMAND, type Control, type Job, type RunnerStatus } from "./detached.ts";
 import { Owner } from "./owner.ts";
+import { setSubagentCheck } from "@anorebel/pi-ano-shared";
+import { profilesIn, quietCall } from "./quiet.ts";
 import { runScheduler } from "./schedules.ts";
 import { errorText, type Task } from "./types.ts";
 import type { Step } from "./workflows.ts";
@@ -58,13 +60,20 @@ export async function runJob(dir: string, ctx: Pick<ExtensionCommandContext, "mo
       unsafeCleanup: record => { status.error = `Cleanup of run ${record.id} is unknown`; },
       assertLaunchable: () => { if (lifetime.signal.aborted) throw new Error("The runner is stopping"); },
     });
+    const runtimeAgents = new Map((job.runtimeAgents ?? []).map(profile => [profile.name, profile]));
+    // Children start read-only sub-agents of their own here too; there is no one to ask about them.
+    setSubagentCheck((input, cwd) => quietCall(input, {
+      gated: () => job.link.extensions.length > 0,
+      run: id => own!.manager.has(id) ? own!.manager.status(id) : undefined,
+      profiles: profilesIn(agentDir, cwd, runtimeAgents, () => job.config.agents),
+    }));
     let outbox = 0;
     own.attach({
       changed,
       recorded: () => {}, admissions: () => {},
       // Runs, questions and chains reach Pi through runner.json; messages to the agent through the outbox.
       deliver: wake => { if (wake.kind === "mail") atomicWrite(path.join(dir, "outbox", `${String(++outbox).padStart(6, "0")}.json`), wake.mail); },
-      runtimeAgents: new Map((job.runtimeAgents ?? []).map(profile => [profile.name, profile])),
+      runtimeAgents,
     });
     const controls = setInterval(() => { void serve(dir, own!); }, 300);
     try {

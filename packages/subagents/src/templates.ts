@@ -221,3 +221,12 @@ export function skillListing(names: readonly string[], known: ReadonlyMap<string
   }
   return { found, missing, tokens: found.length ? Math.ceil((LISTING_HEADER + chars) / 4) : 0 };
 }
+
+/** For planners: the person's own agents (template files and runtime ones), which a plan may use besides the built-in ones. */
+export async function customAgentsNote(agentDir: string, cwd: string, runtime?: ReadonlyMap<string, Profile>): Promise<string> {
+  const { templates } = await loadTemplates(agentDir, cwd, projectTrusted(agentDir, cwd), { builtin: true, runtime });
+  const own = [...templates.values()].filter(({ source }) => !source.startsWith(BUILTIN)).slice(0, 24);
+  if (!own.length) return "";
+  return "\n\nThe person's own agents, usable as template too; prefer one whose description fits the task:\n"
+    + own.map(({ name, mode, description }) => `- ${name} (${mode}): ${description.replace(/\s+/g, " ").slice(0, 200)}`).join("\n");
+}

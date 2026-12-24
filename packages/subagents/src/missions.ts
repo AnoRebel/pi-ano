@@ -29,11 +29,12 @@ export interface MissionView { id: string; title: string; state: ChainRecord["st
 export const MISSION_GATE: Gate = { template: "reviewer", loops: 2 };
 export const missionsRoot = (agentDir: string) => path.join(agentDir, "pi-ano", "subagents", "missions");
 
-export function planStep(goal: string): Step {
+export function planStep(goal: string, agents = ""): Step {
   return { kind: "plan", tasks: [{ template: "planner", task: `Plan how to reach this goal:\n\n${goal}\n\n`
     + `Inspect the code first. Break the work into 1–${MAX_PLAN} ordered steps that one sub-agent can each do and verify on its own. `
     + "Pick an agent per step: scout (find things out), worker (change code and verify it), researcher (web research), reviewer (review). "
-    + "Each step's task is a self-contained brief: exact files, what to change, and the check that proves it (a command and its expected result).\n\n"
+    + "Each step's task is a self-contained brief: exact files, what to change, and the check that proves it (a command and its expected result)."
+    + `${agents}\n\n`
     + "End your reply with the plan as a JSON list in a ```json block: [{\"task\": \"…\", \"template\": \"worker\"}]." }] };
 }
 
