@@ -15,7 +15,7 @@ keep going after Pi quits, on a schedule if you like.
 pi install npm:@anorebel/pi-ano-subagents
 ```
 
-Run `/reload`. Needs Pi 1.x (tested on Pi 1.11 and Pi-Bolt 1.6); works in the TUI and in RPC, print
+Run `/reload`. Needs Pi 1.x (tested on Pi 1.11 and Pi-Bolt 1.7); works in the TUI and in RPC, print
 and JSON modes. `pi-ano install`
 includes it, and `pi-ano migrate` swaps `npm:pi-subagents` for it (see
 [Replacing pi-subagents](#replacing-pi-subagents)).

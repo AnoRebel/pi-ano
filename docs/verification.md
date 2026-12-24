@@ -9,7 +9,18 @@ bun run pi-ano doctor
 
 Last run (0.18.0): build clean, packaging clean (7 publishable packages), **1160 tests pass, 1 skipped / 150 files**, every
 render inside its budget (`docs/performance.md`). Doctor: workspace, host floor (Pi 1.7.0),
-settings and configs pass on Pi 1.11.0. Hosts in current use: Pi 1.11.0 and Pi-Bolt 1.6.0 (Pi 1.10); the sections below record what was checked on the hosts of their time.
+settings and configs pass on Pi 1.11.0. Hosts in current use: Pi 1.11.0 and Pi-Bolt 1.7.0 (Pi 1.11); the sections below record what was checked on the hosts of their time.
+
+## Pi-Bolt 1.7.0 (Pi 1.11) and literal `@` paths
+
+- **Pi-Bolt 1.7.0** moves Pi-Bolt onto Pi 1.11. A copy of the real setup starts on it and on Pi 1.11.0
+  with no errors; the sidebar stops above the full-width input, and selecting "world" in
+  "hello brave world" with Ctrl+Shift+Left then Backspace leaves "hello brave" on both.
+- **Automode gate:** Pi 1.11 keeps a leading `@` in file-tool paths (`@types/x` is a file named
+  `@types`), where Pi 1.10 stripped it. The gate now reads the path literally and also checks the
+  stripped form, keeping the stricter decision. Test: a planted symlink `@hook -> .git` makes a write
+  to `@hook/config` denied (it was allowed before the fix), `@.git/config` is still denied, and a
+  plain `@types/global.d.ts` in the workspace stays allowed.
 
 ## Merging to seven packages (0.18.0, Pi 1.11 and Pi-Bolt 1.6.0)
 

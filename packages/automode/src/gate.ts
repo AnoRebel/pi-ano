@@ -53,9 +53,12 @@ const SYSTEM_STARTUP = ["/etc/profile", "/etc/profile.d", "/etc/environment", "/
 /** Thrown for a path the gate can't read the way Pi's tools would: the call is denied. */
 export class PathError extends Error {}
 
-/** Resolves a target the way Pi's file tools do (`@` prefix, `~`, file:// URLs), then follows symlinks. */
+/**
+ * Resolves a target the way Pi's file tools do (`~`, file:// URLs), then follows symlinks.
+ * A leading `@` is kept, as Pi 1.11 does; `evaluate` also checks the stripped form Pi 1.10 used.
+ */
 export function canonicalPath(path: string, cwd: string): string {
-  let target = path.startsWith("@") ? path.slice(1) : path;
+  let target = path;
   // like Pi: only file:// is a URL; `file:/x` is a relative path
   if (target.startsWith("file://")) {
     try {
@@ -311,13 +314,23 @@ const ruleReason = (rule: Rule): string => `rule: ${rule.pattern}`;
  */
 export function evaluate(call: ToolCall, rules: readonly Rule[], options: GateOptions): GateDecision {
   prepare(rules);
-  try {
-    return evaluatePaths(call, rules, options);
-  } catch (error) {
-    if (error instanceof PathError) return { action: "deny", reason: error.message };
-    throw error;
-  }
+  const one = (candidate: ToolCall): GateDecision => {
+    try {
+      return evaluatePaths(candidate, rules, options);
+    } catch (error) {
+      if (error instanceof PathError) return { action: "deny", reason: error.message };
+      throw error;
+    }
+  };
+  const decision = one(call);
+  // Pi 1.11 takes `@x` literally, Pi 1.10 strips the `@`: a call must pass both readings
+  if (!call.path?.startsWith("@")) return decision;
+  const stripped = one({ ...call, path: call.path.slice(1) });
+  return strictness(stripped) > strictness(decision) ? stripped : decision;
 }
+
+const strictness = (decision: GateDecision): number =>
+  decision.action === "deny" ? 3 : decision.action === "ask" ? (decision.human ? 2 : 1) : 0;
 
 function evaluatePaths(call: ToolCall, rules: readonly Rule[], options: GateOptions): GateDecision {
   for (const rule of rules) {

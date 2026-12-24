@@ -166,10 +166,9 @@ export function writeDiff(before: string | undefined, after: string): WriteDiff 
   return { note: "Diff preview omitted: comparison exceeded its size or time limit." };
 }
 
-/** Pi's write path rules (`@` prefix, `~`), close enough for a display-only snapshot. */
+/** Pi's write path rules (`~`; a leading `@` is literal since Pi 1.11), close enough for a display-only snapshot. */
 function writePath(path: string, cwd: string): string {
-  const bare = path.startsWith("@") ? path.slice(1) : path;
-  const home = bare === "~" || bare.startsWith("~/") ? homedir() + bare.slice(1) : bare;
+  const home = path === "~" || path.startsWith("~/") ? homedir() + path.slice(1) : path;
   return isAbsolute(home) ? home : resolve(cwd, home);
 }
 

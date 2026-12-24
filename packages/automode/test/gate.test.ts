@@ -136,3 +136,20 @@ test("deny rules see through grouping, wrappers and escapes", () => {
     expect({ command, action: evaluate({ tool: "bash", command }, set, opts).action }).toEqual({ command, action: "deny" });
   }
 });
+
+test("a leading @ is checked both literally (Pi 1.11) and stripped (Pi 1.10)", () => {
+  const { mkdtempSync, mkdirSync, symlinkSync, realpathSync } = require("node:fs") as typeof import("node:fs");
+  const { join } = require("node:path") as typeof import("node:path");
+  const { tmpdir } = require("node:os") as typeof import("node:os");
+  const work = realpathSync(mkdtempSync(join(tmpdir(), "gate-at-")));
+  mkdirSync(join(work, ".git"));
+  // a repo plants `@hook` pointing into .git: Pi 1.11 writes through it, the stripped `hook` is harmless
+  symlinkSync(join(work, ".git"), join(work, "@hook"));
+  const local: GateOptions = { ...opts, cwd: work };
+  const allowAll: Rule[] = [{ kind: "allow", match: "path", pattern: "**" } as Rule];
+  expect(evaluate({ tool: "write", path: "@hook/config" }, allowAll, local).action).toBe("deny");
+  // the 1.10 reading still counts: `@.git/...` stripped is .git
+  expect(evaluate({ tool: "write", path: "@.git/config" }, allowAll, local).action).toBe("deny");
+  // a plain `@` file in the workspace stays allowed
+  expect(evaluate({ tool: "write", path: "@types/global.d.ts" }, allowAll, local).action).toBe("allow");
+});
