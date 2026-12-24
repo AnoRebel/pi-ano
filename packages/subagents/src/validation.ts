@@ -24,7 +24,7 @@ export function text(value: unknown, label: string, max = 32768): string {
 }
 export function modelName(value: unknown): string {
   const result = text(value, "model", 512);
-  if (!/^[^/\s:]+\/[^\s:]+$/.test(result)) throw new Error("model must be an exact provider/id, not an alias or thinking suffix");
+  if (!/^[^/\s:]+\/[^\s:]+$/.test(result)) throw new Error("model must be an exact provider/id, not an alias or thinking suffix (an acp task takes the agent's own name, such as haiku)");
   return result;
 }
 export function thinkingLevel(value: unknown): Thinking {

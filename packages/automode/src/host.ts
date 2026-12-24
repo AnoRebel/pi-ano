@@ -62,6 +62,25 @@ function hardLinked(path: string, cwd: string): boolean {
   }
 }
 
+/**
+ * A sub-agent's own report (`<agentDir>/pi-ano/subagents/<project>/<run>/report.md`): the agent
+ * reads it after every run, so it is not a Pi-agent-directory secret. Symlinks are followed first,
+ * so a report.md pointing elsewhere does not count; a hard-linked one never does.
+ */
+export function subagentReport(path: string, deps: { cwd: string; agentDir: string }): boolean {
+  if (!PLAIN_PATH.test(path)) return false;
+  const target = canonicalPath(path, deps.cwd);
+  const root = canonicalPath(`${deps.agentDir}/pi-ano/subagents`, deps.cwd);
+  const rel = relative(root, target);
+  if (rel.startsWith("..") || isAbsolute(rel) || basename(target) !== "report.md") return false;
+  return rel.split(/[\\/]/).length === 3 && !hardLinked(target, deps.cwd);
+}
+
+/** A skill's instructions (`SKILL.md`, after symlinks): Pi lists them for the agent to read. Never a hard link. */
+export function skillFile(path: string, cwd: string): boolean {
+  return PLAIN_PATH.test(path) && basename(canonicalPath(path, cwd)) === "SKILL.md" && !hardLinked(path, cwd);
+}
+
 /** Unicode lookalikes and invisible characters in a path: never routine, the human should see them. */
 const PLAIN_PATH = /^[\x20-\x7e]*$/;
 
@@ -153,6 +172,27 @@ const fingerprint = (call: ToolCall, request: Request): string =>
 // ponytail: matched by name; a different extension registering these names would pass too.
 const HUMAN_TOOLS = new Set(["ask_user", "ask_user_question"]);
 
+/**
+ * pi-ano's `subagent` calls that change nothing themselves: reading runs (list, status, wait),
+ * stopping one, and run/chain where every task is read-only in Pi (mode inspect, or neither mode
+ * nor a template, which defaults to inspect). Such a child has no bash, write or edit tools, and
+ * its own calls come back through this gate. A template without mode (it may edit), an edit task
+ * and an ACP task (the external agent reads under its own rules) still go to the human.
+ * ponytail: matched by tool name, like HUMAN_TOOLS; mode semantics are pi-ano-subagents' own.
+ */
+export function readOnlySubagent(input: Record<string, unknown>): boolean {
+  const action = input.action;
+  if (action === "list" || action === "status" || action === "wait" || action === "stop") return true;
+  if (action !== "run" && action !== "chain") return false;
+  if (!Array.isArray(input.tasks) || input.tasks.length === 0) return false;
+  return input.tasks.every((task) => {
+    if (task === null || typeof task !== "object") return false;
+    const entry = task as Record<string, unknown>;
+    if (entry.acp !== undefined) return false;
+    return entry.mode === "inspect" || (entry.mode === undefined && entry.template === undefined);
+  });
+}
+
 // these read file contents across a directory (Pi's grep searches hidden files): never left to the classifier
 const CONTENT_SEARCH = new Set(["grep", "ast_grep_search"]);
 
@@ -190,6 +230,13 @@ export async function decide(call: ToolCall, request: Request, deps: HostDeps): 
   if (decision.action === "allow") return finish("allow", decision.reason);
 
   if (HUMAN_TOOLS.has(call.tool) && !decision.human) return finish("allow", "asks the human");
+
+  if (call.tool === "read" && call.path && subagentReport(call.path, deps)) return finish("allow", "sub-agent report");
+  if (call.tool === "read" && call.path && skillFile(call.path, deps.cwd)) return finish("allow", "skill instructions");
+
+  if (call.tool === "subagent" && !decision.human && deps.config.mode !== "strict" && readOnlySubagent(request.input)) {
+    return finish("allow", "read-only sub-agent (its own calls are gated)");
+  }
 
   const key = fingerprint(call, request);
   // an unknown tool (MCP, extension) is never routine and never sent to the classifier: only a

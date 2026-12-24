@@ -8,6 +8,7 @@ import { git } from "./workspace.ts";
 import { loadTemplates, projectTrusted, skillListing, type LoadOptions } from "./templates.ts";
 import { lspServers } from "./lsp.ts";
 import { acpProgram } from "./acp.ts";
+import { ACP_PRESETS } from "./config.ts";
 import { loadWorkflows } from "./workflows.ts";
 import { errorText, isLive, type Config, type RunRecord } from "./types.ts";
 import { pidAlive, runnerRuns, STALE_MS, type Runner } from "./detached.ts";
@@ -58,6 +59,11 @@ export async function doctor(input: DoctorInput): Promise<string[]> {
       try { program = acpProgram(name, agent, input.cwd); } catch (error) { check("warn", errorText(error)); continue; }
       check("ok", `ACP agent ${name}: ${program} (permissions: ${agent.permissions})`);
     }
+    // Presets only matter when installed: list the ones found, without warning about the rest.
+    const presets = Object.entries(ACP_PRESETS).filter(([name]) => !c.acp[name]).flatMap(([name, agent]) => {
+      try { return [`${name} (${acpProgram(name, agent, input.cwd)})`]; } catch { return []; }
+    });
+    if (presets.length) check("ok", `ACP presets installed: ${presets.join(", ")}; use acp:"<name>" on a task`);
     if (!c.lsp.enabled) check("ok", "LSP checks of edit runs: off (lsp.enabled)");
     else {
       const servers = lspServers(input.cwd, c.lsp);

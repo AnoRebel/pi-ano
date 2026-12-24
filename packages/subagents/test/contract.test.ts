@@ -129,9 +129,9 @@ test("project templates need an explicit saved trust decision for the target", a
   assert.equal(projectTrusted(agentDir, child), false);
 });
 
-test("roles resolve from inline instructions, a template, or both; mode is never implicit", () => {
+test("roles resolve from inline instructions, a template, or both; without either mode is inspect, never edit", () => {
   const saved = new Map([["security-reviewer", parseTemplate(template("security-reviewer", "Find auth bugs."), "/t/security-reviewer.md")]]);
-  assert.throws(() => resolveRole({ task: "x" }, saved), /needs mode/);
+  assert.equal(resolveRole({ task: "x" }, saved).mode, "inspect");
   assert.throws(() => resolveRole({ task: "x", template: "missing" }, saved), /Unknown template 'missing'/);
   assert.deepEqual(resolveRole({ task: "x", mode: "edit" }, saved), { name: "worker", description: "Inline role", mode: "edit", prompt: "", source: "inline" });
   assert.equal(resolveRole({ task: "x", mode: "inspect", role: "Research only." }, saved).name, "inspector");

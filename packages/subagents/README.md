@@ -32,6 +32,11 @@ agent calls the tool with an `action`:
 ] }
 ```
 
+A task needs only its text: without `mode` or a template it runs read-only (`inspect`), and with
+automode such a run starts without asking you (its own tool calls are still checked). Editing is
+never assumed; it takes `mode: "edit"` or a template that edits (`worker`, `delegate`). Add
+`"acp": "claude"` to run a task in Claude Code instead of Pi ([ACP agents](#acp-agents)).
+
 ```json
 { "action": "chain", "tasks": [
   { "template": "scout", "task": "Map the token refresh code" },
@@ -372,21 +377,43 @@ files in the runner's folder).
 
 ## ACP agents
 
-A template can run through an external agent that speaks the
+A task can run through an external agent that speaks the
 [Agent Client Protocol](https://agentclientprotocol.com) on its stdio, such as Claude Code
 (`claude-agent-acp`), OpenCode (`opencode acp`), Gemini CLI (`gemini --acp`) or Codex
-(`codex-acp`). Name the agents in `subagents.json`, then pick one in a template's frontmatter
-(`acp: claude`) or in a profile (`"agents": { "reviewer": { "acp": "claude" } }` runs the built-in
-`reviewer` through Claude Code):
+(`codex-acp`). Four presets need no setup beyond installing the agent and signing in with its
+own CLI: `claude`, `codex`, `gemini` and `opencode`. Pick one per task, or in a template's
+frontmatter (`acp: claude`), or in a profile (`"agents": { "reviewer": { "acp": "claude" } }` runs
+the built-in `reviewer` through Claude Code):
+
+```json
+{ "action": "run", "tasks": [
+  { "task": "Review src/auth for the token refresh change", "acp": "claude", "model": "opus", "thinking": "high" }
+] }
+```
+
+A task's `model` and `thinking` go to the agent as its session settings (ACP
+`session/set_config_option` on the options it lists, by category `model` and `thought_level`).
+A value matches the agent's exact value, else a value or name ignoring case, else the one value
+containing it (`opus` picks `claude-opus-…`); anything else fails the run with the agent's own
+list. `/subagents doctor` names the presets it finds installed.
+
+To change a preset's command, environment or permissions, or to set options on every session,
+define it in `subagents.json` (an entry replaces the preset of the same name):
 
 ```json
 {
   "acp": {
-    "claude": { "command": ["claude-agent-acp"] },
+    "claude": { "command": ["claude-agent-acp"], "options": { "model": "sonnet", "mode": "plan" } },
     "opencode": { "command": ["opencode", "acp"], "env": { "OPENCODE_CONFIG": "/home/me/oc.json" }, "permissions": "deny" }
   }
 }
 ```
+
+`options` keys are an option's id or category (`model`, `thought_level`, `mode`, …); a task's
+`model` and `thinking` win over them. A thinking level the agent doesn't list (Pi's `minimal`) is
+skipped. Only you set `options`: the model can pass `model` and `thinking`, nothing else. Mind an
+agent's own permission modes there: Claude Code's `"mode": "bypassPermissions"` (or `acceptEdits`,
+`auto`) means it asks nothing, so inspect tasks are no longer held to read-only.
 
 Such a run is a sub-agent like any other: `run`, `chain`, `workflow`, `wait`, `status`, `stop`,
 `steer`, `resume`, cards, the roster, the thread viewer, the run guard, failure reports, wake-ups,
@@ -395,8 +422,9 @@ worktrees and detached runs all work. No tool is added. What differs:
 - **It does its own work.** Pi offers it no file or terminal access (`fs` and `terminal` are not
   declared), so it reads, edits and runs commands itself, under its own settings, in the run's
   folder (or worktree). It starts with the environment Pi has plus `env`. The template's prompt,
-  then the task, go in as its first message; `model`, `thinking`, `tools`, `skills`, `extensions`
-  and `memory` do not apply. `mode: inspect` asks it to stay read-only and refuses its edit,
+  then the task, go in as its first message; a task's `model` and `thinking` become its session
+  settings (above), while a template's `model`, `thinking`, `tools`, `skills`, `extensions` and
+  `memory` do not apply. `mode: inspect` asks it to stay read-only and refuses its edit,
   delete, move and execute permission requests, but it is not a sandbox: what the agent's own
   settings let it do without asking, it does.
 - **Permissions.** Each `session/request_permission` opens a dialog in the owning session with the
@@ -504,8 +532,13 @@ agent's. A side run takes none of the agent's concurrency slots or workspace cla
 
 Before validation, the tool repairs what weak models often get wrong: a list sent as one item or as
 a JSON string (`tasks`, `ids`), `null` for optional fields (dropped), `"true"`/`"false"` and numeric
-strings for booleans and integers, and the whole object stuffed into one string field. It never
-invents a missing field such as a task's text. The result then says what was repaired. A bare
+strings for booleans and integers, and the whole object stuffed into one string field. It also
+reads `model: "inspect"` or `"edit"` as the `mode` it was meant to be (one session sent that eight
+times in a row), drops an empty `model`, and accepts one task at the top level, in this tool's
+field names (`{ "task", "agent", "async" }`) or Claude Code's (`prompt`, `subagent_type`,
+`run_in_background`). On `run` and `chain` a top-level `cwd` moves into each task and a
+`timeoutMs` is dropped (only `wait` takes one); `status` with a one-item `ids` takes it as its `id`.
+It never invents a missing field such as a task's text. The result then says what was repaired. A bare
 string instead of an object is rejected by Pi's provider layer before any tool sees it (Pi 1.10),
 so that case gets Pi's own error.
 
@@ -694,7 +727,7 @@ its own. `agents.<name>` profiles override a template's model, thinking, tools a
 arguments) that replaces the default, or `false` to skip that language. `council.members` is 2–4 `provider/model` ids or agent names; `council.evaluator` and `council.merger` are `provider/model` ids for a purpose council's stages;
 `forkMaxChars` 1,000–2,000,000; `runner.command` 1–8 strings (the program and arguments that start
 Pi for detached runs; by default the running Pi's own); `acp.<name>` (at most 16) is an external
-[ACP agent](#acp-agents): `command` (1–16 strings), `env` (at most 32 variables) and `permissions`
+[ACP agent](#acp-agents), replacing a preset of the same name: `command` (1–16 strings), `env` (at most 32 variables), `options` (at most 16 session settings) and `permissions`
 (`"ask"`, the default, or `"deny"`), and `agents.<name>.acp` runs that agent through one; `prompts: false` drops the prompt shortcuts;
 `backgroundKey` is the key that ends a blocking `wait` (`"off"` disables it); `failureOutput: false`
 keeps a failed run's last text out of what the main agent receives; `mentions: false` turns

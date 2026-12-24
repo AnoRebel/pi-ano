@@ -152,10 +152,19 @@ export function parseConfig(value: unknown, root = "subagents.json"): Config {
     for (const [name, raw] of Object.entries(agents)) result.acp[acpName(name, `${root}.acp`)] = parseAcpAgent(raw, `${root}.acp.${name}`);
   }
   for (const [name, profile] of Object.entries(result.agents)) {
-    if (profile.acp && !result.acp[profile.acp]) throw new Error(`${root}.agents.${name}.acp: '${profile.acp}' is not defined under acp`);
+    if (profile.acp && !acpAgent(result, profile.acp)) throw new Error(`${root}.agents.${name}.acp: '${profile.acp}' is not defined under acp`);
   }
   return result;
 }
+
+/** ACP agents usable by name without a subagents.json entry; an entry of the same name replaces one. */
+export const ACP_PRESETS: Readonly<Record<string, AcpAgent>> = Object.freeze({
+  claude: { command: ["claude-agent-acp"], permissions: "ask" },
+  codex: { command: ["codex-acp"], permissions: "ask" },
+  gemini: { command: ["gemini", "--acp"], permissions: "ask" },
+  opencode: { command: ["opencode", "acp"], permissions: "ask" },
+});
+export const acpAgent = (config: Config, name: string): AcpAgent | undefined => config.acp[name] ?? ACP_PRESETS[name];
 
 /** The name of an external ACP agent: lowercase letters, digits and hyphens. */
 export function acpName(value: unknown, label: string): string {
@@ -166,7 +175,7 @@ export function acpName(value: unknown, label: string): string {
 
 function parseAcpAgent(value: unknown, label: string): AcpAgent {
   const source = object(value, label);
-  keys(source, ["command", "env", "permissions"], label);
+  keys(source, ["command", "env", "permissions", "options"], label);
   if (!Array.isArray(source.command) || source.command.length < 1 || source.command.length > 16) throw new Error(`${label}.command must be a list: the program, then its arguments`);
   const agent: AcpAgent = { command: source.command.map(part => text(part, `${label}.command`, 4096)), permissions: "ask" };
   if (source.env !== undefined) {
@@ -178,6 +187,12 @@ function parseAcpAgent(value: unknown, label: string): AcpAgent {
       if (typeof entry !== "string" || entry.length > 8192 || entry.includes("\0")) throw new Error(`${label}.env.${key} must be text of at most 8192 characters`);
       agent.env[key] = entry;
     }
+  }
+  if (source.options !== undefined) {
+    const options = object(source.options, `${label}.options`);
+    if (Object.keys(options).length > 16) throw new Error(`${label}.options sets at most 16 options`);
+    agent.options = {};
+    for (const [key, entry] of Object.entries(options)) agent.options[text(key, `${label}.options`, 128)] = text(entry, `${label}.options.${key}`, 256);
   }
   if (source.permissions !== undefined) {
     if (source.permissions !== "ask" && source.permissions !== "deny") throw new Error(`${label}.permissions must be "ask" or "deny"`);

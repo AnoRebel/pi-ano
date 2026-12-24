@@ -33,6 +33,20 @@ test("repair fixes what weak models get wrong and never invents a field", () => 
   assert.equal(repairArguments(missing).value, missing, "nothing to repair: the same object, no task text invented");
   assert.deepEqual(repairArguments({ action: "run", tasks: "do the thing" }).value, { action: "run", tasks: "do the thing" }, "free text is not turned into a task");
   assert.equal(repairArguments("not json").value, "not json");
+  // the halyard session: model held the mode, eight times
+  const typo = repairArguments({ action: "run", tasks: [{ task: "audit", name: "go-audit", model: "inspect", context: "fresh" }, { task: "b", model: "" }] });
+  assert.deepEqual(typo.value, { action: "run", tasks: [{ task: "audit", name: "go-audit", context: "fresh", mode: "inspect" }, { task: "b" }] });
+  assert.deepEqual(typo.notes, ['read tasks[0].model "inspect" as mode', "dropped empty tasks[1].model"]);
+  // one task at the top level, in this tool's names or Claude Code's
+  assert.deepEqual(repairArguments({ task: "review", agent: "reviewer", async: true, model: "opus" }).value,
+    { action: "run", detach: true, tasks: [{ task: "review", model: "opus", template: "reviewer" }] });
+  assert.deepEqual(repairArguments({ prompt: "map it", subagent_type: "scout", run_in_background: false }).value,
+    { action: "run", detach: false, tasks: [{ task: "map it", template: "scout" }] });
+  assert.equal((repairArguments({ action: "status", task: "x" }).value as { action: string }).action, "status", "other actions are left alone");
+  // the print-mode run: cwd and timeoutMs at the top of run
+  assert.deepEqual(repairArguments({ action: "run", cwd: "/w", timeoutMs: 60000, tasks: [{ task: "a" }, { task: "b", cwd: "/x" }] }).value,
+    { action: "run", tasks: [{ task: "a", cwd: "/w" }, { task: "b", cwd: "/x" }] });
+  assert.deepEqual(repairArguments({ action: "workflow", name: "w", cwd: "/w" }).value, { action: "workflow", name: "w", cwd: "/w" }, "workflow keeps its own cwd");
   // prepareArguments' notes reach execute.
   const prepared = prepare(JSON.stringify({ action: "list" }));
   assert.deepEqual(takeRepairs(prepared).notes, ["parsed the arguments from a JSON string"]);

@@ -24,8 +24,8 @@ task being large or parallelisable is not permission on its own.
 
 ## 2. Pick an agent for each task
 
-Every task needs `mode` (`inspect`: read-only; `edit`: shell and writes, not a
-sandbox) or a `template` that sets it. Built-in agents:
+A task's `mode` is `inspect` (read-only, the default) or `edit` (shell and writes,
+not a sandbox); a `template` can set it. Ask for edit explicitly. Built-in agents:
 
 | template | mode | use for |
 |---|---|---|
@@ -60,9 +60,11 @@ child loads), `extensions` (extension files; edit agents only) and `memory: true
 agent keeps notes across runs in this project with a `remember` tool). The user can
 also set these per agent in settings (`agents.<name>` in `pi-ano/subagents.json`);
 settings win.
-A template the user mapped to an external agent (`acp: claude`) runs through that agent
-(Claude Code, OpenCode, Gemini CLI): its own model and tools apply, `context: "fork"` is
-refused, and its permission requests go to the user.
+`acp: "claude"` (or `codex`, `gemini`, `opencode`) on a task, or a template the user
+mapped, runs it through that external agent: its own tools apply, the task's `model`
+and `thinking` are passed as its session settings (a wrong name fails with its list),
+`context: "fork"` is refused, and its permission requests go to the user. Use it when
+the user asks for that agent.
 
 ## 3. Write the brief
 

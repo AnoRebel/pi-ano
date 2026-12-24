@@ -287,3 +287,67 @@ test("question tools pass without a dialog in every mode", async () => {
     expect(dialogCalls).toEqual([]);
   }
 });
+
+test("read-only sub-agent calls pass without a dialog, even headless; edit, template-only and ACP tasks still ask", async () => {
+  const askRiskOn = { ...DEFAULT_GATE_CONFIG, enabled: true, mode: "ask-risk" as const };
+  const call = (input: Record<string, unknown>) => [{ tool: "subagent" }, { tool: "subagent", input, cwd: base.cwd }] as const;
+  const headless = harness({ config: askRiskOn, interactive: false });
+  for (const input of [
+    { action: "list" }, { action: "status", id: "x" }, { action: "wait" }, { action: "stop", id: "x" },
+    { action: "run", tasks: [{ task: "summarize math.js" }] },
+    { action: "chain", tasks: [{ task: "map", mode: "inspect", template: "scout" }, { task: "review", mode: "inspect" }] },
+  ]) expect((await decide(...call(input), headless.deps)).reason).toBe("read-only sub-agent (its own calls are gated)");
+  for (const input of [
+    { action: "run", tasks: [{ task: "fix it", mode: "edit" }] },
+    { action: "run", tasks: [{ task: "map", template: "scout" }] },
+    { action: "run", tasks: [{ task: "review", acp: "claude", mode: "inspect" }] },
+    { action: "run", tasks: [{ task: "a" }, { task: "b", mode: "edit" }] },
+    { action: "council", input: "x" }, { action: "steer", id: "x", message: "m" },
+  ]) expect((await decide(...call(input), headless.deps)).action).toBe("deny");
+  // strict asks for everything
+  const strict = harness({ config: { ...askRiskOn, mode: "strict" } });
+  await decide(...call({ action: "list" }), strict.deps);
+  expect(strict.dialogCalls).toEqual(["subagent"]);
+});
+
+test("reading a sub-agent's report.md passes, headless too; other agent-dir files, symlinks and hard links do not", async () => {
+  const { mkdirSync, writeFileSync, symlinkSync, linkSync, mkdtempSync, realpathSync } = require("node:fs") as typeof import("node:fs");
+  const { join } = require("node:path") as typeof import("node:path");
+  const { tmpdir } = require("node:os") as typeof import("node:os");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "report-")));
+  const agentDir = join(root, "agent"), runDir = join(agentDir, "pi-ano", "subagents", "proj", "run-1"), work = join(root, "work");
+  mkdirSync(runDir, { recursive: true }); mkdirSync(work);
+  writeFileSync(join(runDir, "report.md"), "done");
+  writeFileSync(join(runDir, "run.json"), "{}");
+  writeFileSync(join(root, "secret"), "x");
+  mkdirSync(join(runDir, "..", "run-2")); symlinkSync(join(root, "secret"), join(runDir, "..", "run-2", "report.md"));
+  mkdirSync(join(runDir, "..", "run-3")); linkSync(join(root, "secret"), join(runDir, "..", "run-3", "report.md"));
+  const { deps } = harness({ config: { ...DEFAULT_GATE_CONFIG, enabled: true, mode: "ask-risk" }, interactive: false, cwd: work, agentDir });
+  const read = (path: string) => decide({ tool: "read", path }, { tool: "read", input: { path }, cwd: work }, deps);
+  expect((await read(join(runDir, "report.md"))).reason).toBe("sub-agent report");
+  for (const path of [join(runDir, "run.json"), join(runDir, "..", "run-2", "report.md"), join(runDir, "..", "run-3", "report.md"), join(agentDir, "auth.json")]) {
+    expect((await read(path)).action).toBe("deny");
+  }
+});
+
+test("reading a SKILL.md passes headless; a symlink named SKILL.md to another file does not", async () => {
+  const { mkdirSync, writeFileSync, symlinkSync, mkdtempSync, realpathSync } = require("node:fs") as typeof import("node:fs");
+  const { join } = require("node:path") as typeof import("node:path");
+  const { tmpdir } = require("node:os") as typeof import("node:os");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "skill-")));
+  const work = join(root, "work"); mkdirSync(work); mkdirSync(join(root, "skills", "a"), { recursive: true }); mkdirSync(join(root, "skills", "b"));
+  writeFileSync(join(root, "skills", "a", "SKILL.md"), "# a");
+  writeFileSync(join(root, "notes.txt"), "x");
+  symlinkSync(join(root, "notes.txt"), join(root, "skills", "b", "SKILL.md"));
+  const { deps } = harness({ config: { ...DEFAULT_GATE_CONFIG, enabled: true, mode: "ask-risk" }, interactive: false, cwd: work });
+  const read = (path: string) => decide({ tool: "read", path }, { tool: "read", input: { path }, cwd: work }, deps);
+  expect((await read(join(root, "skills", "a", "SKILL.md"))).reason).toBe("skill instructions");
+  expect((await read(join(root, "skills", "b", "SKILL.md"))).action).toBe("deny");
+  // skills installed from npm live in the Pi agent directory, which is otherwise sensitive
+  const agentDir = join(root, "agent"); mkdirSync(join(agentDir, "npm", "pkg", "skills", "s"), { recursive: true });
+  writeFileSync(join(agentDir, "npm", "pkg", "skills", "s", "SKILL.md"), "# s"); writeFileSync(join(agentDir, "auth.json"), "{}");
+  const inAgent = harness({ config: { ...DEFAULT_GATE_CONFIG, enabled: true, mode: "ask-risk" }, interactive: false, cwd: work, agentDir });
+  const readIn = (path: string) => decide({ tool: "read", path }, { tool: "read", input: { path }, cwd: work }, inAgent.deps);
+  expect((await readIn(join(agentDir, "npm", "pkg", "skills", "s", "SKILL.md"))).reason).toBe("skill instructions");
+  expect((await readIn(join(agentDir, "auth.json"))).action).toBe("deny");
+});

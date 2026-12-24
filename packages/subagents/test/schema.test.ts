@@ -120,7 +120,7 @@ test("schema and runtime guards agree on all actions, optional fields, bounds an
   assert.throws(() => parseRequest({ action: "run", tasks: [{ ...task, model: "alias" }] }));
   // The flat schema keeps tool tokens small; the runtime guard requires mode or a template.
   assert(Check(Parameters, { action: "run", tasks: [{ task: "x" }] }));
-  assert.throws(() => parseRequest({ action: "run", tasks: [{ task: "x" }] }), /needs mode/);
+  assert.doesNotThrow(() => parseRequest({ action: "run", tasks: [{ task: "x" }] }), "mode is optional: the role defaults to inspect");
   assert.throws(() => parseRequest({ action: "run", tasks: [{ ...task, model: "fixture/test:high" }] }));
   assert.deepEqual(parseRequest({ action: "list", cwd: " ../target " }), { action: "list", cwd: "../target" });
   assert.deepEqual(parseRequest({ action: "resume", id: " run-a " }), { action: "resume", id: "run-a" });

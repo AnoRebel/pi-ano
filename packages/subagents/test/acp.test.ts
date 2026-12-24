@@ -9,17 +9,17 @@ import { DEFAULT_CONFIG, parseConfig } from "../src/config.ts";
 import { failureText } from "../src/failure.ts";
 import { RunManager } from "../src/runs.ts";
 import { parseTemplate, resolveRole } from "../src/templates.ts";
-import type { AcpAgent, Mode, Profile, RunContext } from "../src/types.ts";
+import type { AcpAgent, Mode, Profile, RunContext, Task } from "../src/types.ts";
 import { temp, until } from "./helpers.ts";
 
 const FAKE = fileURLToPath(new URL("./fixtures/fake-acp.ts", import.meta.url));
 
-async function setup(t: Parameters<typeof temp>[0], options: { mode?: string; env?: Record<string, string>; profileMode?: Mode; approve?: Approve; agent?: Partial<AcpAgent> } = {}) {
+async function setup(t: Parameters<typeof temp>[0], options: { mode?: string; env?: Record<string, string>; profileMode?: Mode; approve?: Approve; agent?: Partial<AcpAgent>; task?: Partial<Task> } = {}) {
   const root = await temp(t);
   const log = path.join(root, "acp.log");
   const agent: AcpAgent = { command: [process.execPath, FAKE], env: { FAKE_ACP: options.mode ?? "ok", FAKE_ACP_LOG: log, ...options.env }, permissions: "ask", ...options.agent };
   const profile: Profile = { name: "reviewer", description: "test", mode: options.profileMode ?? "inspect", prompt: "Review carefully.", source: "test", acp: "fake" };
-  const plan = prepareAcp({ name: "fake", agent, task: { task: "Check the README" }, profile, cwd: root, workspace: root, ...(options.approve ? { approve: options.approve } : {}) });
+  const plan = prepareAcp({ name: "fake", agent, task: { task: "Check the README", ...options.task }, profile, cwd: root, workspace: root, ...(options.approve ? { approve: options.approve } : {}) });
   const manager = new RunManager({ owner: "test", config: { ...DEFAULT_CONFIG }, store: new FileArtifacts(path.join(root, "runs")), notify: async () => {} });
   t.after(() => manager.shutdown());
   const sent = () => existsSync(log) ? readFileSync(log, "utf8").split("\n").flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } }) : [];
@@ -180,4 +180,49 @@ test("acp settings: agents by name, env and permissions; templates and profiles 
   assert.equal(resolveRole({ task: "x", template: "critic" }, templates).acp, "opencode");
   assert.equal(resolveRole({ task: "x", template: "critic" }, templates, new Map(), undefined, config.agents).acp, "opencode");
   assert.equal(resolveRole({ task: "x", template: "critic" }, templates, new Map(), undefined, { critic: { acp: "claude" } }).acp, "claude");
+});
+
+test("acp: a task's model and thinking, and fixed options, become session config options", async t => {
+  const { plan, manager, sent } = await setup(t, { task: { model: "OPUS", thinking: "high" }, agent: { options: { effort: "low" } } });
+  const [id] = await manager.launch([plan]);
+  await manager.settled(id!);
+  assert.equal(manager.status(id!).state, "completed", manager.status(id!).error);
+  const set = sent().filter(message => message.method === "session/set_config_option").map(message => [message.params.configId, message.params.value]);
+  // the task's thinking (thought_level category) wins over the fixed effort; OPUS matches value "opus" ignoring case
+  assert.deepEqual(set, [["effort", "high"], ["model", "opus"]]);
+});
+
+test("acp: a thinking level the agent lacks is skipped, not fatal", async t => {
+  const { plan, manager, sent } = await setup(t, { task: { thinking: "minimal" } });
+  const [id] = await manager.launch([plan]);
+  await manager.settled(id!);
+  assert.equal(manager.status(id!).state, "completed", manager.status(id!).error);
+  assert.equal(sent().filter(message => message.method === "session/set_config_option").length, 0);
+});
+
+test("acp: an unknown model fails the run with the agent's choices", async t => {
+  const { plan, manager } = await setup(t, { task: { model: "gpt-9" } });
+  const [id] = await manager.launch([plan]);
+  await manager.settled(id!);
+  const run = manager.status(id!);
+  assert.equal(run.state, "failed");
+  assert.match(run.error!, /has no Model 'gpt-9'; choose one of: default, opus, haiku/);
+});
+
+test("acp: presets need no subagents.json, and a task picks one with acp", () => {
+  const config = parseConfig({ agents: { reviewer: { acp: "claude" } } });
+  assert.equal(config.agents.reviewer!.acp, "claude");
+  const role = resolveRole({ task: "Review", acp: "codex" }, new Map());
+  assert.equal(role.acp, "codex");
+  assert.equal(role.mode, "inspect", "no mode and no template runs read-only");
+  assert.throws(() => parseConfig({ agents: { reviewer: { acp: "nope" } } }), /'nope' is not defined under acp/);
+});
+
+test("acp: model names are the agent's own, and Pi's provider/id form matches by its id", async () => {
+  const { configChoices } = await import("../src/acp.ts");
+  const { parseRequest } = await import("../src/tool.ts");
+  const offered = [{ id: "model", category: "model", options: [{ value: "haiku" }, { value: "claude-haiku-4-5-20251001" }, { value: "opus" }] }];
+  assert.deepEqual(configChoices(offered, { model: "anthropic/claude-haiku-4-5" }, "claude"), [{ configId: "model", value: "claude-haiku-4-5-20251001" }]);
+  assert.doesNotThrow(() => parseRequest({ action: "run", tasks: [{ task: "x", acp: "claude", model: "haiku" }] }));
+  assert.throws(() => parseRequest({ action: "run", tasks: [{ task: "x", model: "haiku" }] }), /an acp task takes the agent's own name/);
 });

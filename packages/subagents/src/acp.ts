@@ -49,8 +49,57 @@ export function acpProgram(name: string, agent: AcpAgent, cwd: string): string {
   return program;
 }
 
+interface ConfigOption { id: string; name?: string; category?: string; options: { value: string; name?: string }[] }
+const readOptions = (raw: unknown): ConfigOption[] => (Array.isArray(raw) ? raw : []).flatMap(item => {
+  const entry = record(item);
+  if (typeof entry.id !== "string") return [];
+  // A select's options may be flat or in groups ({ group, options: [...] }).
+  const flat = (Array.isArray(entry.options) ? entry.options : []).flatMap(choice => {
+    const c = record(choice);
+    return Array.isArray(c.options) ? c.options.map(record) : [c];
+  }).filter(c => typeof c.value === "string").map(c => ({ value: c.value as string, ...(typeof c.name === "string" ? { name: c.name } : {}) }));
+  return [{ id: entry.id, ...(typeof entry.name === "string" ? { name: entry.name } : {}), ...(typeof entry.category === "string" ? { category: entry.category } : {}), options: flat }];
+});
+
+/**
+ * Matches wanted settings (key: option id or category, such as `model` or `thought_level`) to the
+ * agent's session config options: an exact value, else a value or name ignoring case, else the only
+ * one containing the text. Anything unmatched fails with what the agent offers.
+ */
+export function configChoices(raw: unknown, wanted: Record<string, string>, label: string, soft: ReadonlySet<string> = new Set()): { configId: string; value: string }[] {
+  const offered = readOptions(raw);
+  // Two keys can name one option (`effort` and the `thought_level` category): the later one wins.
+  const chosen = new Map<string, string>();
+  for (const [key, want] of Object.entries(wanted)) {
+    const option = offered.find(o => o.id === key) ?? offered.find(o => o.category === key);
+    if (!option && soft.has(key)) continue;
+    if (!option) throw new Error(`${label} offers no '${key}' setting${offered.length ? ` (it has: ${offered.map(o => o.id).join(", ")})` : ""}; leave it out`);
+    const values = option.options;
+    const match = (text: string) => {
+      const lower = text.toLowerCase();
+      return values.find(v => v.value === text)
+        ?? values.find(v => v.value.toLowerCase() === lower || v.name?.toLowerCase() === lower)
+        ?? (() => { const some = values.filter(v => v.value.toLowerCase().includes(lower) || v.name?.toLowerCase().includes(lower)); return some.length === 1 ? some[0] : undefined; })();
+    };
+    // `anthropic/claude-haiku-4-5` (Pi's form) also matches by the part after the provider
+    const hit = match(want) ?? (want.includes("/") ? match(want.slice(want.lastIndexOf("/") + 1)) : undefined);
+    if (!hit && soft.has(key)) continue;
+    if (!hit) throw new Error(`${label} has no ${option.name ?? option.id} '${want}'; choose one of: ${values.map(v => v.value).join(", ")}`);
+    chosen.set(option.id, hit.value);
+  }
+  return [...chosen].map(([configId, value]) => ({ configId, value }));
+}
+
 export function prepareAcp(options: AcpOptions): PreparedTask {
   const { name, agent, task, profile } = options;
+  // Fixed options from subagents.json, then the task's own model and thinking level.
+  const wanted: Record<string, string> = {
+    ...agent.options,
+    ...(task.model ? { model: task.model } : {}),
+    ...(task.thinking && task.thinking !== "off" ? { thought_level: task.thinking } : {}),
+  };
+  // A thinking level the agent lacks (Pi's `minimal`) is skipped; a model it lacks fails the run.
+  const soft = new Set(task.thinking && !agent.options?.thought_level ? ["thought_level"] : []);
   acpProgram(name, agent, options.cwd);
   const limits = Object.fromEntries((["timeoutMs", "maxTurns", "maxTokens", "maxCostUsd"] as const)
     .filter(key => profile[key] !== undefined).map(key => [key, profile[key]]));
@@ -74,7 +123,7 @@ export function prepareAcp(options: AcpOptions): PreparedTask {
         // Its own process group, so stopping it also stops what it started.
         detached: process.platform !== "win32",
       });
-      const session = connect({ ...options, child, file, context, brief });
+      const session = connect({ ...options, child, file, context, brief, wanted, soft });
       context.own(session.subAgent);
       context.transcript(file);
       await session.open(resumeFrom?.sessionId);
@@ -204,7 +253,7 @@ function toolText(update: Record<string, unknown>): string {
 }
 const ZERO = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 
-interface Connection extends AcpOptions { child: ChildProcessWithoutNullStreams; file: string; context: RunContext; brief: string }
+interface Connection extends AcpOptions { child: ChildProcessWithoutNullStreams; file: string; context: RunContext; brief: string; wanted: Record<string, string>; soft: ReadonlySet<string> }
 
 function connect(options: Connection): { subAgent: SubAgent; open(resume?: string): Promise<void> } {
   const { child, context, name, profile } = options;
@@ -449,6 +498,9 @@ function connect(options: Connection): { subAgent: SubAgent; open(resume?: strin
         const created = record(await bounded(rpc.request("session/new", { cwd: options.cwd, mcpServers: [] }), signal, STARTUP_MS, `${label} session/new`));
         if (typeof created.sessionId !== "string" || !created.sessionId) throw new Error(`${label} session/new returned no session ID`);
         sessionId = created.sessionId;
+        for (const choice of configChoices(created.configOptions, options.wanted, label, options.soft)) {
+          await bounded(rpc.request("session/set_config_option", { sessionId, configId: choice.configId, value: choice.value }), signal, STARTUP_MS, `${label} session/set_config_option ${choice.configId}`);
+        }
       }
       publish();
     },

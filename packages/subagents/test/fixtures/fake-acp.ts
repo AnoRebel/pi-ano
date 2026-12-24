@@ -62,7 +62,11 @@ process.stdin.on("data", (chunk: string) => {
     const params = message.params ?? {};
     switch (message.method) {
       case "initialize": send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: !process.env.FAKE_ACP_NOLOAD }, authMethods: [] } }); break;
-      case "session/new": send({ id: message.id, result: { sessionId: `sess-${process.pid}` } }); break;
+      case "session/new": send({ id: message.id, result: { sessionId: `sess-${process.pid}`, configOptions: [
+        { id: "model", name: "Model", category: "model", type: "select", currentValue: "default", options: [{ value: "default", name: "Default (Sonnet)" }, { value: "opus", name: "Opus" }, { value: "haiku", name: "Haiku" }] },
+        { id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: "medium", options: [{ group: "levels", options: [{ value: "low" }, { value: "medium" }, { value: "high" }] }] },
+      ] } }); break;
+      case "session/set_config_option": send({ id: message.id, result: { configOptions: [] } }); break;
       case "session/load":
         loaded = true;
         update(params.sessionId, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "replayed history" } });

@@ -157,8 +157,8 @@ export function resolveRole(task: Task, templates: ReadonlyMap<string, Profile>,
   if (failure) throw new Error(`Template '${task.template}' failed to load: ${failure}`);
   const template = task.template === undefined ? undefined : templates.get(task.template);
   if (task.template !== undefined && !template) throw new Error(`Unknown template '${task.template}'. Use list to see saved templates, or pass inline role instructions.`);
-  const mode = task.mode ?? template?.mode;
-  if (!mode) throw new Error("Each task needs mode (inspect or edit) unless its template sets one");
+  // No mode and no template: read-only. Edit is never assumed.
+  const mode = task.mode ?? template?.mode ?? "inspect";
   const prompt = [template?.prompt, task.role].filter((part): part is string => Boolean(part)).join("\n\n");
   const name = task.name ?? template?.name ?? (mode === "edit" ? "worker" : "inspector");
   // A settings profile, keyed by template (else run) name, overrides the template's model, thinking, tools and limits.
@@ -175,7 +175,7 @@ export function resolveRole(task: Task, templates: ReadonlyMap<string, Profile>,
     }),
     ...(template?.extensions ? { extensions: template.extensions } : {}),
     ...(template?.memory ? { memory: true } : {}),
-    ...(acp ? { acp } : {}),
+    ...(task.acp ?? acp ? { acp: task.acp ?? acp } : {}),
     source: template?.source ?? "inline",
   };
 }

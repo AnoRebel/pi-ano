@@ -10,7 +10,7 @@ import { prepareNative, type Delegate } from "./session.ts";
 import { prepareAcp } from "./acp.ts";
 import { childSkills, loadTemplates, projectTrusted, resolveRole } from "./templates.ts";
 import type { LensLookup } from "./lsp.ts";
-import { TOOL_NAMES } from "./config.ts";
+import { ACP_PRESETS, TOOL_NAMES, acpAgent } from "./config.ts";
 import { capabilityCeiling } from "./compat.ts";
 import { parseTask } from "./tool.ts";
 import { Chain, type ChainRecord, type ChainState, type Gate, type Step } from "./workflows.ts";
@@ -149,8 +149,8 @@ export class Owner {
         runWorkspace = worktree.path;
       }
       if (profile.acp) {
-        const agent = this.config.acp[profile.acp];
-        if (!agent) throw new Error(`Agent '${profile.name}' runs through ACP agent '${profile.acp}', which subagents.json does not define under acp`);
+        const agent = acpAgent(this.config, profile.acp);
+        if (!agent) throw new Error(`ACP agent '${profile.acp}' is neither a preset (${Object.keys(ACP_PRESETS).join(", ")}) nor defined under acp in subagents.json`);
         if (ceiling?.allowedTools) throw new Error(`Agent '${profile.name}' runs through ACP agent '${profile.acp}', whose own tools the capability ceiling set by ${ceiling.sources.join(", ")} does not cover`);
         if (task.context === "fork") throw new Error(`context: "fork" is not available for ACP agents ('${profile.acp}')`);
         return prepareAcp({

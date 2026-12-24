@@ -111,7 +111,7 @@ test("saved workflows: built-ins ship, user and project files override by name, 
   assert(loaded.workflows.has("triage"));
   assert.match(loaded.skipped[0]!.error, /1–16 tasks/);
   assert(!(await loadWorkflows(agent, repo, false)).workflows.has("triage"), "untrusted projects contribute no workflows");
-  assert.throws(() => parseWorkflow("---\nname: x\ndescription: d\ntasks:\n  - task: no mode\n---\n", "/w/x.md"), /needs mode/);
+  assert.doesNotThrow(() => parseWorkflow("---\nname: x\ndescription: d\ntasks:\n  - task: no mode\n---\n", "/w/x.md"));
   assert.throws(() => parseWorkflow("---\nname: y\ndescription: d\ntasks:\n  - mode: inspect\n    task: t\n---\n", "/w/x.md"), /match filename/);
 });
 

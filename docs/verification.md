@@ -11,6 +11,25 @@ Last run (0.18.0): build clean, packaging clean (7 publishable packages), **1160
 render inside its budget (`docs/performance.md`). Doctor: workspace, host floor (Pi 1.7.0),
 settings and configs pass on Pi 1.11.0. Hosts in current use: Pi 1.11.0 and Pi-Bolt 1.7.0 (Pi 1.11); the sections below record what was checked on the hosts of their time.
 
+## Starting sub-agents easily (0.19.0, Pi 1.11)
+
+- **The failure:** in a real session the model sent `model: "inspect"` for `mode` eight times in a
+  row and got the same error each time. Repair now reads it as `mode`, `mode` defaults to inspect,
+  one task at the top level (`{task, agent, async}` or Claude Code's `prompt`, `subagent_type`,
+  `run_in_background`) becomes `run`, a top-level `cwd` moves into the tasks and `timeoutMs` is
+  dropped. Tests replay those exact calls.
+- **Print mode, before:** "Use a sub-agent to summarize math.js" — every `subagent` call (even
+  `list`) was denied as an unresolved call, and the model made 60+ calls trying other routes.
+  **After:** the run started at once; reading its `report.md` and the subagents `SKILL.md` passed;
+  11 calls in all, most of them the model looking around first.
+- **ACP:** `acp: "claude"` needs no `subagents.json`. Against the real `claude-agent-acp` 0.117.1,
+  `model: "opus"` + `thinking: "high"` set its `model` and `effort` options, `haiku` worked, a
+  wrong model failed with its list, and a full inspect run on `haiku` returned a correct report
+  ($0.011). Pi's `provider/id` (`anthropic/claude-haiku-4-5`) matches by its id.
+- Automode tests: read-only sub-agent calls pass headless; edit, template-only and ACP tasks still
+  ask; a `report.md` symlinked or hard-linked elsewhere, other agent-dir files and a symlink named
+  `SKILL.md` to another file are still refused.
+
 ## Pi-Bolt 1.7.0 (Pi 1.11) and literal `@` paths
 
 - **Pi-Bolt 1.7.0** moves Pi-Bolt onto Pi 1.11. A copy of the real setup starts on it and on Pi 1.11.0

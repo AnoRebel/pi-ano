@@ -4,6 +4,7 @@ import { THINKING_LEVELS, type RunRecord, type Task } from "./types.ts";
 import { measuredUsage } from "./usage.ts";
 import { failureText, unfinished } from "./failure.ts";
 import { keys, modelName, object, text, thinkingLevel } from "./validation.ts";
+import { acpName } from "./config.ts";
 import { PURPOSES, type Purpose } from "./council.ts";
 
 export const ACTIONS = ["run", "chain", "workflow", "council", "mission", "schedule", "list", "status", "wait", "stop", "resume", "steer", "followUp", "reply", "merge"] as const;
@@ -25,6 +26,7 @@ const TaskSchema = Type.Object({
   step: Type.Optional(Type.Integer({ minimum: 1, maximum: 16 })),
   context: Type.Optional(Type.String({ enum: ["fresh", "fork"] })),
   attest: Type.Optional(Type.Boolean()),
+  acp: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
 }, { additionalProperties: false });
 /**
  * One flat object: every action shares one field set, so the schema costs far fewer tokens than a
@@ -67,14 +69,13 @@ export type Request =
   | { action: "reply"; id: string; requestId: string; message: string }
   | { action: "merge"; id: string; op: "diff" | "apply" | "discard" };
 
-const TASK_KEYS = ["task", "mode", "role", "template", "name", "cwd", "model", "thinking", "worktree", "context", "attest", "step"];
+const TASK_KEYS = ["task", "mode", "role", "template", "name", "cwd", "model", "thinking", "worktree", "context", "attest", "acp", "step"];
 /** One task, validated before any model or directory discovery. `chain` allows `step`. */
 export function parseTask(input: unknown, chain = false): Task {
   const task = object(input, "task");
   keys(task, chain ? TASK_KEYS : TASK_KEYS.slice(0, -1), "task");
-  // The JSON schema stays flat to keep tool tokens small; the runtime guard requires mode or a template.
-  if (task.mode === undefined && task.template === undefined) throw new Error("Each task needs mode (inspect or edit) or a template that sets it");
-  if (task.mode !== undefined && task.mode !== "inspect" && task.mode !== "edit") throw new Error("mode must be inspect or edit");
+  // Without mode or a template the task runs read-only (inspect); edit is never assumed.
+  if (task.mode !== undefined && task.mode !== "inspect" && task.mode !== "edit") throw new Error(`mode must be inspect or edit, got ${JSON.stringify(task.mode)}`);
   if (task.worktree !== undefined && typeof task.worktree !== "boolean") throw new Error("worktree must be true or false");
   if (task.step !== undefined && (!Number.isSafeInteger(task.step) || (task.step as number) < 1 || (task.step as number) > 16)) throw new Error("step must be an integer from 1 to 16");
   if (task.context !== undefined && task.context !== "fresh" && task.context !== "fork") throw new Error("context must be fresh or fork");
@@ -86,11 +87,13 @@ export function parseTask(input: unknown, chain = false): Task {
     ...(task.template === undefined ? {} : { template: roleName(task.template, "template") }),
     ...(task.name === undefined ? {} : { name: roleName(task.name, "name") }),
     ...(task.cwd === undefined ? {} : { cwd: text(task.cwd, "cwd", 4096) }),
-    ...(task.model === undefined ? {} : { model: modelName(task.model) }),
+    // An ACP task's model is the agent's own name for it (`haiku`, `opus`); Pi's need provider/id.
+    ...(task.model === undefined ? {} : { model: task.acp === undefined ? modelName(task.model) : text(task.model, "model", 512) }),
     ...(task.thinking === undefined ? {} : { thinking: thinkingLevel(task.thinking) }),
     ...(task.worktree === undefined ? {} : { worktree: task.worktree as boolean }),
     ...(task.context === "fork" ? { context: "fork" as const } : {}),
     ...(task.attest === true ? { attest: true } : {}),
+    ...(task.acp === undefined ? {} : { acp: acpName(task.acp, "acp") }),
     ...(task.step === undefined ? {} : { step: task.step as number }),
   };
 }
@@ -424,8 +427,8 @@ export function presentWake(record: RunRecord, kind: "question" | "finished", fi
   return [question, ...notices].filter(Boolean).join("\n");
 }
 
-export const DESCRIPTION = `Delegate only when the user or applicable instructions ask. Read the subagents skill first.
-run: 1–4 tasks, each a fresh Pi session (context:"fork" gives it this conversation). Per task: mode inspect (read-only) or edit (shell/write; not a sandbox), and/or template (scout, planner, worker, reviewer, oracle, delegate, researcher; list shows all) and inline role. Edit tasks in one Git repo need worktree:true. attest:true hashes the report and transcript; status verify:true rechecks.
-chain: steps in order, same step in parallel; {previous} = prior reports. workflow: saved chain or script by name, with input. council: input to several models, then a synthesis; purpose adds blind scoring and a merge, repair:true one retry of the weakest. mission: input goal, planned and reviewed step by step. detach:true outlives Pi. schedule: every (interval or cron) with tasks or workflow name. mission/schedule op: list|pause|resume|remove.
+export const DESCRIPTION = `Delegate only when the user or instructions ask. Skill subagents covers the actions after run.
+run: 1–4 tasks, e.g. {"action":"run","tasks":[{"task":"..."}]}: fresh Pi sessions (context:"fork" copies this). Per task: mode inspect (read-only, default) or edit (not a sandbox); template (scout, planner, worker, reviewer, oracle, delegate, researcher; list shows all); role; acp claude|codex|gemini|opencode runs that agent. Edit tasks in one repo need worktree:true. attest:true hashes report+transcript; status verify:true rechecks.
+chain: steps in order, same step parallel; {previous} = prior reports. workflow: saved chain/script by name with input. council: input to several models, synthesized; purpose adds blind scoring, repair:true retries the weakest. mission: input goal, planned and reviewed. detach:true outlives Pi. schedule: every (interval/cron) with tasks or workflow name. mission/schedule op: list|pause|resume|remove.
 Results, questions and messages wake you: yield, don't poll; wait blocks on ids.
-status, stop, resume, steer, followUp, reply(requestId), merge(op diff|apply|discard) take exact IDs. Completed means saved, not verified: check reports.`;
+status, stop, resume, steer, followUp, reply(requestId), merge(op diff|apply|discard) take exact IDs. Completed is not verified: check reports.`;

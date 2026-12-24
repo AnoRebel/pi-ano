@@ -44,6 +44,8 @@ export interface Task {
   context?: "fresh" | "fork";
   /** When the run ends, write an attestation (task, model, times, tools, files, usage, report and transcript hashes). */
   attest?: boolean;
+  /** Run through this external ACP agent (a preset or a key of `acp` in subagents.json) instead of Pi. */
+  acp?: string;
 }
 /** An external agent spoken to over ACP (JSON-RPC on its stdio). */
 export interface AcpAgent {
@@ -53,6 +55,8 @@ export interface AcpAgent {
   env?: Record<string, string>;
   /** "ask": the person decides each permission request (denied where no one can answer); "deny": all are denied. */
   permissions: "ask" | "deny";
+  /** Session config options set when a session starts (`model`, `thought_level`, `mode`, ...): option id or category, then value. */
+  options?: Record<string, string>;
 }
 export interface Watchdog extends Limits { idleMs: number; loopRepeats: number }
 /** Language-server checks of an edit run's changed files; `servers.<language>` replaces the command, false turns it off. */

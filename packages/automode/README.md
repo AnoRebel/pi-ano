@@ -67,6 +67,19 @@ until the session ends; deny rules, built-in blocks and protected paths still bl
 that might reach a deny rule after expansion still ask, and it is never saved. MCP and extension
 tools always ask outside Allow all.
 
+A few calls pass without a dialog in Ask risky, also where no one can answer (print mode, an
+editor without prompts), because they change nothing:
+
+- reading a skill's `SKILL.md` (the file Pi lists for the agent, wherever it is installed, after
+  symlinks; never a hard link);
+- reading a pi-ano sub-agent's `report.md` in `~/.pi/agent/pi-ano/subagents/`, which the agent
+  reads after every run (the rest of the Pi agent directory still asks);
+- the `subagent` tool's `list`, `status`, `wait` and `stop`, and `run`/`chain` when every task is
+  read-only in Pi (`mode: "inspect"`, or neither mode nor template). Such a sub-agent has no
+  bash, write or edit tools, and its own calls come back through this gate. Edit tasks, a
+  template without `mode` (it may edit) and ACP tasks (the external agent reads under its own
+  rules) still ask.
+
 Shell commands are parsed (`;`, `&&`, pipes, `$(…)`, backticks, quoting, `sudo`/`env`/`bash -c`
 wrappers), so deny rules match every program a command starts.
 
