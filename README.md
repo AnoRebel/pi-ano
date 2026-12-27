@@ -70,6 +70,13 @@ own; `pi-ano migrate` moves your settings over, and their config files stay as t
 | `/ask-settings` | ask summary |
 | `/mcp` | MCP panel (servers, sign-in, add/remove) |
 | `/stash` | prompt stash |
+| `/bg`, `/jobs` | start a background job; the jobs dock (`/jobs clear` deletes finished ones) |
+| `/rename`, `/tell`, `/sessions` | name this session; message another open Pi session; list them |
+| `/subagents`, `/council`, `/btw`, `/goal` | sub-agent fleet, councils, side questions, goals |
+
+While the agent works, Enter sends your message as soon as its current step lets go: waits end, and a
+running `bash` command goes on as a background job. Esc, then sending, interrupts the agent instead. See
+[Long `bash` commands](packages/misc/README.md#long-bash-commands-move-to-the-background).
 
 Pi binds `shift+tab` to thinking-level cycling and skips extension shortcuts on that key. To
 use the automode cycle, move `app.thinking.cycle` elsewhere in `~/.pi/agent/keybindings.json`:

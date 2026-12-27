@@ -1,5 +1,14 @@
 # @anorebel/pi-ano
 
+## 0.20.0
+
+### Patch Changes
+
+- Updated dependencies [d457d64]
+  - @anorebel/pi-ano-shared@0.20.0
+  - @anorebel/pi-ano-automode@0.20.0
+  - @anorebel/pi-ano-search@0.20.0
+
 ## 0.19.2
 
 ### Patch Changes

@@ -83,6 +83,8 @@ settles or at their deadline, and are listed by `/subagents doctor`.
 | Detached runners (job, status, reports, transcripts, control files, runner log) | `~/.pi/agent/pi-ano/subagents/runners/<id>/` (`/subagents cleanup` removes delivered ones older than 7 days) |
 | Subagent missions, schedules and agent memory | `~/.pi/agent/pi-ano/subagents/missions/`, `schedules/`, `memory/<project>/<agent>.md` |
 | Subagent worktrees | `~/.pi/agent/pi-ano/subagents/worktrees/` (removed by `merge` `apply` or `discard`) |
+| Background jobs (settings; logs) | `~/.pi/agent/pi-ano/jobs.json`; `~/.pi/agent/pi-ano/jobs/<project-hash>/<id>/` |
+| Messages between Pi sessions (setting; inboxes) | `~/.pi/agent/pi-ano/sessions.json`; `~/.pi/agent/pi-ano/sessions/` |
 | Settings backups | `~/.pi/agent/pi-ano/backups/settings-*.json` |
 | `/feedback` browser review add-on | `~/.pi/agent/pi-ano/vendor/feedback/` |
 | Keybindings (Pi) | `~/.pi/agent/keybindings.json` |

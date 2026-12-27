@@ -112,7 +112,7 @@ export function createJobsSettingsOwner(changed: () => void, view?: JobsView): S
         { id: "background:footer", label: "Footer shows", group: "Background jobs", scope: "Owner", kind: "choice", value: config.footer,
           choices: [{ label: "Running and finished", value: "all" }, { label: "Running only", value: "running" }, { label: "Nothing", value: "off" }],
           help: "The bg segment: running jobs and finished ones not seen in the dock yet. Display only." },
-        { id: "background:bash", label: "Long bash commands move to the background", group: "Background jobs", scope: "Owner", kind: "choice", value: config.bash, reload: true,
+        { id: "background:bash", label: "Move long bash to background", group: "Background jobs", scope: "Owner", kind: "choice", value: config.bash, reload: true,
           choices: [{ label: "On", value: "auto", description: "Leaves bash alone when another extension provides it" },
             { label: "On, replacing another extension's bash", value: "always", description: "Works only when pi-ano-misc loads first; that extension's bash stops working (pi-remote-workspace then refuses /remote)" },
             { label: "Off", value: "off" }],

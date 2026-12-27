@@ -83,7 +83,10 @@ editor without prompts), because they change nothing:
   workflows, missions and schedules;
 - what a sub-agent uses to talk: `contact_agent`, `message` and `board` (text only, so in Strict
   too), its read-only Git `diff`, and `remember` for agents with `memory: true`. Only pi-ano's own
-  tools pass; another extension's tool with one of these names asks.
+  tools pass; another extension's tool with one of these names asks;
+- the `sessions` tool of pi-ano-misc: `list`, `rename`, and `send` to another of your open Pi sessions
+  that has automode on. A session with automode off or on Allow all could act on the message without
+  asking, so sending to one asks you first. Strict asks for every call.
 
 Sub-agents load this gate also where no one can answer (print mode): what would ask is then refused.
 
