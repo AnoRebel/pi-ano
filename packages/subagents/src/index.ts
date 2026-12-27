@@ -13,7 +13,7 @@ import { matchesKey, Text, type Component } from "@earendil-works/pi-tui";
 import { customAgentsNote, loadTemplates, projectTrusted, STARTER } from "./templates.ts";
 import { FileArtifacts } from "./artifacts.ts";
 import { loadSubagentsConfig } from "./config.ts";
-import { registerOwner, setSubagentCheck, type RegisteredOwner } from "@anorebel/pi-ano-shared";
+import { registerOwner, setSubagentCheck, watchMessages, type RegisteredOwner } from "@anorebel/pi-ano-shared";
 import { profilesIn, quietCall } from "./quiet.ts";
 import { createSubagentsOwner } from "./settings.ts";
 import { attach, parseCommand, resolveRun, type InspectActions } from "./inspect.ts";
@@ -66,6 +66,8 @@ export function assertSupportedPiHost(version: string): void {
 /** Events the SUBAGENTS panel (in pi-ano-ui) reads: every run of this session, live first. */
 export const RUNS_EVENT = "pi-ano:subagents:runs:v1";
 export const RUNS_REQUEST = "pi-ano:subagents:runs:request:v1";
+/** The SUBAGENTS panel's clear row: hides this session's finished runs. */
+export const CLEAR_EVENT = "pi-ano:subagents:clear:v1";
 /** Any extension (or the panel) may ask for the fleet view, optionally opening one run's thread. */
 export const OPEN_EVENT = "pi-ano:subagents:open:v1";
 export const FLEET_SHORTCUT = "ctrl+alt+s";
@@ -217,6 +219,14 @@ export default function subagents(pi: ExtensionAPI): void {
   const inspectors = new Set<() => void>();
   /** Tool rows whose cards read state no in-session run ticks (detached runs, a blocking wait): redrawn by the clock. */
   const pulses = new Map<string, () => void>();
+  const messages = watchMessages(pi);
+  /** The newest tool row of each run draws its card; earlier rows (its launch, an older wait) keep one line. */
+  const cardRow = new Map<string, string>(), rowsSeen = new Set<string>();
+  function claimCards(row: string | undefined, ids: string[]): (id: string) => boolean {
+    if (!row) return () => true;
+    if (!rowsSeen.has(row) && ids.length) { rowsSeen.add(row); for (const id of ids) cardRow.set(id, row); }
+    return id => (cardRow.get(id) ?? row) === row;
+  }
   const agentDir = getAgentDir();
   const runtimeAgents = new Map<string, Profile>();
   let dashboardKey = "";
@@ -250,7 +260,9 @@ export default function subagents(pi: ExtensionAPI): void {
   /** Display-only run list for the SUBAGENTS panel; sent even before the first run so the panel knows this source. */
   function publishRuns(sessionId: string): void {
     if (!installed) return;
-    const runs = host?.owner === sessionId ? host.own.manager.list().filter(run => !host!.widget.state?.dismissed.has(run.id)) : [];
+    const minutes = host?.own.config.clearAfterMinutes ?? 0;
+    const old = (run: RunRecord) => minutes > 0 && !isLive(run.state) && Date.now() - Date.parse(run.endedAt ?? run.startedAt) > minutes * 60_000;
+    const runs = host?.owner === sessionId ? host.own.manager.list().filter(run => !host!.widget.state?.dismissed.has(run.id) && !old(run)) : [];
     emit(RUNS_EVENT, { version: 1, sessionId, runs: runs.map(run => ({
       id: run.id, name: host!.widget.state!.name(run), state: run.state, startedAt: Date.parse(run.startedAt),
       ...(run.endedAt ? { endedAt: Date.parse(run.endedAt) } : {}), ...(cost(run) ? { cost: cost(run) } : {}),
@@ -259,6 +271,11 @@ export default function subagents(pi: ExtensionAPI): void {
   pi.events?.on?.(RUNS_REQUEST, data => {
     const request = data as { version?: unknown; sessionId?: unknown } | null;
     if (request?.version === 1 && typeof request.sessionId === "string") publishRuns(request.sessionId);
+  });
+  pi.events?.on?.(CLEAR_EVENT, data => {
+    const request = data as { version?: unknown; sessionId?: unknown } | null;
+    if (request?.version !== 1 || !host || request.sessionId !== host.owner) return;
+    dismissRuns(host, [...host.own.manager.list(), ...host.bg.runs()].filter(run => !isLive(run.state)).map(run => run.id));
   });
   pi.events?.on?.(OPEN_EVENT, data => {
     const request = data as { version?: unknown; id?: unknown } | null;
@@ -304,6 +321,9 @@ export default function subagents(pi: ExtensionAPI): void {
   // Pi reads its follow-up queue right after this hook, so a question sent here still continues the run.
   pi.on("turn_end", event => { if (!event.toolResults.length) flushQuestions(); });
   pi.on("agent_settled", flushQuestions);
+  // Runs that ended a while ago leave the panel at the next turn boundary.
+  pi.on("agent_start", () => { if (host) publishRuns(host.owner); });
+  pi.on("agent_end", () => { if (host) publishRuns(host.owner); });
   pi.on("session_start", async (_event, ctx) => {
     session = ctx;
     // Registered here, not at load: every extension has loaded by now, so an installed
@@ -1004,7 +1024,7 @@ export default function subagents(pi: ExtensionAPI): void {
       const waiting = isPartial ? (result.details as { waiting?: string[]; since?: number; hint?: string } | undefined) : undefined;
       if (isPartial && frame && waiting?.waiting?.length) {
         (renderContext!.state as CardState).cards = true;
-        const cards = runCards(waiting.waiting, lookupAny, named, theme, frame);
+        const cards = runCards(waiting.waiting, lookupAny, named, theme, frame, claimCards(renderContext?.toolCallId, waiting.waiting));
         return pulse(waiting.hint ? withHint(cards, waiting.hint, waiting.since ?? Date.now(), theme, frame.pad) : cards, () => true);
       }
       if (isPartial) return box(new Text(theme.fg("dim", "Sub-agent action in progress…"), 0, 0));
@@ -1028,7 +1048,7 @@ export default function subagents(pi: ExtensionAPI): void {
         if (!frame || !host) return line;
         (renderContext!.state as CardState).cards = true;
         const runnerId = extra.runner, bg = host.bg;
-        const cards = runnerCards(() => bg.runsOf(runnerId), named, theme, frame, line);
+        const cards = runnerCards(() => bg.runsOf(runnerId), named, theme, frame, line, claimCards(renderContext?.toolCallId, []));
         return pulse(cards, () => cards.live());
       }
       if (extra?.missions) return box(new Text(theme.fg("accent", `Missions: ${extra.missions.length}`), 0, 0));
@@ -1041,7 +1061,7 @@ export default function subagents(pi: ExtensionAPI): void {
       if (frame && refs.length) {
         (renderContext!.state as CardState).cards = true;
         const ids = refs.map(ref => ref.id);
-        const runs = runCards(ids, lookup, named, theme, frame);
+        const runs = runCards(ids, lookup, named, theme, frame, claimCards(renderContext?.toolCallId, ids));
         const verified = (result.details as { verified?: Verified } | undefined)?.verified;
         const hint = verified ? verifiedText(verified) : extra?.note ? plain(extra.note, 300) : undefined;
         const cards = hint ? withHint(runs, hint, 0, theme, frame.pad, 0) : runs;
@@ -1149,6 +1169,9 @@ export default function subagents(pi: ExtensionAPI): void {
           const runIds = ids.filter(id => !own.chains.has(id) && !bg.find(id)?.chain);
           try { onUpdate?.({ content: [{ type: "text", text: "Waiting for sub-agents…" }], details: { waiting: runIds, since: Date.now(), ...(release ? { hint: `(${key} to stop waiting)` } : {}) } as never }); }
           catch { /* Progress display never decides the wait. */ }
+          // Steering is delivered once this tool returns, so a waiting message ends the wait.
+          let spoken = false;
+          const listen = setInterval(() => { if (messages.waiting()) { spoken = true; early.abort(); } }, 250);
           const until = signal ? AbortSignal.any([signal, early.signal]) : early.signal;
           try {
             const [a, b] = await Promise.all([near.length ? own.wait(near, timeout, until) : undefined, far.length ? bg.wait(far, timeout, until) : undefined]);
@@ -1160,9 +1183,10 @@ export default function subagents(pi: ExtensionAPI): void {
             const runs = ids.flatMap(id => { const run = lookupAny(id); return run ? [run] : []; });
             const chains = ids.flatMap(id => { const chain = own.chains.get(id)?.snapshot() ?? bg.find(id)?.chain; return chain ? [chain] : []; });
             result = { runs: runs.map(presentFinished), ...(chains.length ? { chains } : {}),
-              note: `The person stopped the wait (${key}). Nothing was stopped: these runs keep working and wake you when they finish. Do not wait on them again unless asked.` };
+              note: spoken ? "The person sent a message, so the wait ended: answer it first. Nothing was stopped: these runs keep working and wake you when they finish."
+                : `The person stopped the wait (${key}). Nothing was stopped: these runs keep working and wake you when they finish. Do not wait on them again unless asked.` };
             failedAmong(runs);
-          } finally { release?.(); }
+          } finally { clearInterval(listen); release?.(); }
           break;
         }
         case "steer":

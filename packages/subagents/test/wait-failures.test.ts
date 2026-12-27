@@ -54,14 +54,15 @@ test("wait shows cards, ctrl+b ends it early without stopping runs, failed runs 
   });
   const previousDir = process.env.PI_CODING_AGENT_DIR;
   const hooks = new Map<string, (event?: unknown, ctx?: unknown) => Promise<unknown>>(), notices: { content: string; details?: { isError?: boolean } }[] = [];
-  const toasts: string[] = [];
+  const toasts: string[] = [], bus: [string, (data: unknown) => void][] = [], steering: ((event: unknown, ctx: unknown) => unknown)[] = [];
   let terminal: ((data: string) => { consume?: boolean } | undefined) | undefined;
   let tool!: ToolDefinition;
   try {
     process.env.PI_CODING_AGENT_DIR = agentDir;
     boot(register, {
       registerTool: (value: ToolDefinition) => { tool = value; }, registerCommand() {},
-      on: (name: string, handler: () => Promise<void>) => { hooks.set(name, handler); return () => {}; },
+      on: (name: string, handler: () => Promise<void>) => { hooks.set(name, handler); if (name === "input") steering.push(handler); return () => {}; },
+      events: { on: (name: string, handler: (data: unknown) => void) => { bus.push([name, handler]); return () => {}; }, emit: (name: string, data: unknown) => { for (const [on, handler] of bus) if (on === name) handler(data); } },
       getThinkingLevel: () => "off", appendEntry() {},
       sendMessage: (message: { content: string; details?: { isError?: boolean } }) => { notices.push(message); },
     } as unknown as ExtensionAPI);
@@ -93,6 +94,18 @@ test("wait shows cards, ctrl+b ends it early without stopping runs, failed runs 
     assert.match(text(early), /stopped the wait \(ctrl\+b\)\. Nothing was stopped/);
     assert.equal((early.structuredContent as { runs: { state: string }[] }).runs[0]!.state, "running");
     assert.notEqual(early.isError, true);
+
+    // The newest row owns the live card: a second wait's row shows it, the first one shrinks to a line.
+    const draw = (row: string) => tool.renderResult!(updates[0] as never, { expanded: false, isPartial: true }, theme,
+      { outputPad: 1, isPartial: true, isError: false, state: {}, toolCallId: row, invalidate() {} } as never).render(80).join("\n");
+    assert.doesNotMatch(draw("call-2"), /shown below/);
+    assert.match(draw("call"), /▸ .*shown below/);
+    assert.doesNotMatch(draw("call-2"), /shown below/);
+    // A message from the person ends a wait too, and says to answer it.
+    const spoken = execute({ action: "wait", ids: [id] });
+    await until(() => Boolean(terminal));
+    for (const handler of steering) await handler({ type: "input", text: "what is taking so long?", source: "interactive", streamingBehavior: "steer" }, ctx);
+    assert.match(text(await spoken), /The person sent a message, so the wait ended: answer it first\. Nothing was stopped/);
 
     // 6: "@reviewer-1 ..." steers the live run instead of reaching the agent.
     const routed = await hooks.get("input")!({ type: "input", text: "@reviewer-1 also check the lexer", source: "interactive" }, ctx);

@@ -5,6 +5,8 @@ export interface PanelContribution {
   title: string;
   render(width: number): string[];
   summary?: string;
+  /** Hides finished items from this panel. `label` says what would go, or undefined when there is nothing. */
+  clear?: { label(): string | undefined; run(): void };
 }
 
 export const PANEL_REGISTER_EVENT = "pi-ano:panel:register:v1";
@@ -75,10 +77,11 @@ export function registerPanel(
 }
 
 /** A contribution whose summary and lines come from a live `PanelData` read. */
-export function panelFromData(id: string, title: string, read: () => PanelData): PanelContribution {
+export function panelFromData(id: string, title: string, read: () => PanelData, clear?: PanelContribution["clear"]): PanelContribution {
   return {
     id,
     title,
+    ...(clear ? { clear } : {}),
     get summary() {
       return read().summary;
     },
@@ -93,5 +96,6 @@ export function panelFromData(id: string, title: string, read: () => PanelData):
 /** Sidebar data for a registered contribution. */
 export function contributionData(panel: PanelContribution, width: number): PanelData {
   const lines = panel.render(width);
-  return { summary: panel.summary ?? lines[0] ?? "-", lines };
+  const clear = panel.clear?.label();
+  return { summary: panel.summary ?? lines[0] ?? "-", lines, ...(clear ? { clear } : {}) };
 }

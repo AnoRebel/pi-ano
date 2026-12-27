@@ -53,6 +53,9 @@ export function createSubagentsOwner(): SettingsOwner {
         { id: "subagents:backgroundKey", label: "Stop-waiting key", group: "Subagents", scope: "Owner", kind: "choice", reload: true,
           value: KEYS.some(key => key.value === config.backgroundKey) ? config.backgroundKey : "ctrl+b", choices: KEYS,
           help: "While the main agent is blocked in a wait, this key returns the wait with the runs' status; no run is stopped." },
+        { id: "subagents:clearAfterMinutes", label: "Hide finished runs after (minutes)", group: "Subagents", scope: "Owner", kind: "number", reload: true,
+          value: config.clearAfterMinutes, min: 0, max: 10080, integer: true,
+          help: "Finished runs leave the SUBAGENTS panel; the fleet (/subagents) still lists them. 0: only when you clear them." },
         { id: "subagents:btw.model", label: "Side question (/btw) model", group: "Side questions", scope: "Owner", kind: "model", optional: true, value: config.btw.model ?? "",
           help: "The model /btw, /btw:ask and /btw:tangent use, and /btw:summarize. Off: the main agent's model. A cheaper model keeps side questions cheap." },
         { id: "subagents:btw.thinking", label: "Side question thinking", group: "Side questions", scope: "Owner", kind: "choice", value: config.btw.thinking ?? "", choices: THINKING,
@@ -83,6 +86,7 @@ export function createSubagentsOwner(): SettingsOwner {
         return `Saved to subagents.json · the next ${group === "btw" ? "side question" : "goal audit"} uses it`;
       }
       const valid = ((key === "failureOutput" || key === "mentions") && typeof value === "boolean")
+        || (key === "clearAfterMinutes" && typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10080)
         || (key === "backgroundKey" && KEYS.some(entry => entry.value === value));
       if (!valid) throw new Error(`${id} cannot be set to that value`);
       saveConfig("subagents", { ...rawConfig(), [key]: value });

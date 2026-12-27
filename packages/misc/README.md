@@ -21,6 +21,7 @@ Their commands, settings and config files are unchanged. Memory stays off until 
 | Extension | File | Adds |
 |---|---|---|
 | Background jobs | `dist/background.js` | The `background` tool, `/bg`, `/jobs`; see [Background jobs](#background-jobs) |
+| Pi sessions | `dist/sessions/index.js` | The `sessions` tool, `/rename`, `/tell`, `/sessions`; see [Pi sessions](#pi-sessions) |
 | Queue status | `dist/queue-status.js` | The `queue-steer` status key |
 | Session defaults | `dist/session-defaults.js` | Environment variables from `session-defaults.json` |
 | Pringled helpers | `dist/pringled/index.js` | Recap, heads-up and next-prompt helpers; see [Pringled helpers](#pringled-helpers) |
@@ -54,11 +55,32 @@ One tool, `background`, with an `action` (about 290 tokens per request with its 
 | `run` | `command`, `name?`, `cwd?`, `timeout?` | Starts the command and returns its id (`j1a2b3c`) at once. With `timeout` (seconds), the job gets TERM when it runs out, then KILL 5 s later; the wake-up says "stopped after Ns (timeout)". The limit is enforced by the job's own wrapper, so it holds after Pi quits (needs `setsid` and `pgrep`, standard on Linux). |
 | `logs` | `id`, `lines?` or `from?` | The last `lines` lines (default 40, at most 400), or the bytes after offset `from`, with the next offset. At most 16 KB. |
 | `status` | `id?` | The project's jobs (running first), or one job with its command, cwd and log path. |
-| `wait` | `id?`, `timeout?` | Blocks until the job ends (all of this session's running jobs without `id`), up to `timeout` seconds (default 60, at most 600). |
+| `wait` | `id?`, `timeout?` | Blocks until the job ends (all of this session's running jobs without `id`), up to `timeout` seconds (default 60, at most 600). Ends early, with nothing stopped, when you send a message or press Ctrl+B. |
 | `kill` | `id` | Stops the job's whole process group: SIGTERM, then SIGKILL after 3 s. |
 
 Commands run in Bash (`/bin/sh` when there is no Bash), in their own process group and session, with
 stdin closed and stdout and stderr in one log.
+
+### Long `bash` commands move to the background
+
+Pi delivers a message you send only after the running tool returns, so a long command used to hold it.
+With this package, a `bash` command lets go of the agent and goes on as a job when:
+
+- you send a message while it runs (commands that end within 2 seconds of starting are left to finish),
+- it has run for `autoBackgroundSeconds` (120), or
+- you press Ctrl+B.
+
+It stays the same process: nothing is stopped or run again. The tool's result says it is still running
+and gives the job's id, and the agent gets a message with the exit code when it ends. A `timeout` the
+agent set still applies while Pi is open. Esc still stops the command.
+
+Pi's `bash` tool keeps its arguments, output limits and look. It is left alone in print and JSON mode, for
+calls made by codemode scripts, on Windows, and **when another extension provides `bash`** (for example
+`@utpalsinghdev/pi-remote-workspace`): the setting then says so. Set `bash` to `always` to replace that
+extension's `bash`; this package must load before it, and pi-remote-workspace then refuses `/remote`.
+
+**To send a message right away:** press Enter; it reaches the agent as soon as the wait or command lets go.
+To cut the agent off instead, press Esc, then send. A queued follow-up (Alt+Enter) waits for the agent to finish.
 
 ### Wake-ups
 
@@ -121,13 +143,18 @@ While a job runs or a finished one is unseen, the footer shows `bg 1 running · 
 With pi-ano-ui it is a button in the status line; without it, Pi's footer status line shows it. The
 JOBS sidebar panel (pi-ano-ui) lists the same jobs while there are any.
 
+Finished jobs leave both after `clearAfterMinutes`, or at once with the `[✕]` beside the button, the
+panel's `✕ clear N finished` row, or `x` on the focused panel. That only takes them out of view: `/jobs`
+still lists them with their logs. `/jobs clear` deletes them.
+
 ### Settings
 
 The hub's **Jobs** tab lists the project's jobs (running ones can be stopped) and these settings, saved
 to `~/.pi/agent/pi-ano/jobs.json`:
 
 ```json
-{ "persist": true, "logCapMb": 10, "retentionDays": 7, "footer": "all", "shortcut": "shift+down" }
+{ "persist": true, "logCapMb": 10, "retentionDays": 7, "footer": "all", "shortcut": "shift+down",
+  "bash": "auto", "autoBackgroundSeconds": 120, "backgroundKey": "ctrl+b", "clearAfterMinutes": 30 }
 ```
 
 | Key | Default | Values |
@@ -137,8 +164,39 @@ to `~/.pi/agent/pi-ano/jobs.json`:
 | `retentionDays` | `7` | 1–365. |
 | `footer` | `all` | `all` (running and unseen finished), `running`, `off`. Display only. |
 | `shortcut` | `shift+down` | `shift+down`, `ctrl+alt+b`, `off` (`/jobs` still works). Applies after `/reload`. Shift+↓ opens the dock only when the input is empty: with text in it, pi-ano-ui uses Shift+↓ to extend a text selection, so the dock does not open. Pick `ctrl+alt+b` to open the dock from anywhere. |
+| `bash` | `auto` | `auto` (long commands move to the background, unless another extension provides `bash`), `always`, `off`. Applies after `/reload`. |
+| `autoBackgroundSeconds` | `120` | 0–3600; `0`: only when you send a message or press the key. |
+| `backgroundKey` | `ctrl+b` | `ctrl+b`, `alt+b`, `off`. Only while a command or wait holds the agent. |
+| `clearAfterMinutes` | `30` | 0–10080 minutes until a finished job leaves the sidebar and status line; `0`: only when you clear it. |
 
 A malformed file is never overwritten; the defaults apply until it is fixed.
+
+## Pi sessions
+
+Give a session a name, and let your open Pi sessions talk to each other.
+
+| Command | Does |
+|---|---|
+| `/rename <name>` | Renames this session (without a name, asks for one). The same name as Pi's `/name`; it shows in the sidebar's WORKSPACE panel and in `/resume`. |
+| `/tell <session> <message>` | Sends your message to another open session, by name (Tab completes it) or ID. It steers that agent as if you had typed it there, or wakes it when idle. |
+| `/sessions` | Lists the open sessions; pick one to write to it. |
+
+A session without a name is called after its folder plus four characters of its ID, such as `api-4f2c`.
+
+The agent has one tool, `sessions` (about 130 tokens per request): `list`, `send` (`to`, `message`) and
+`rename`. So "ask the session called web which port it uses" works. The message wakes the other agent
+when its turn ends, and an answer arrives the same way.
+
+- **Who can be reached:** interactive and RPC sessions of your user on this machine, on Pi and Pi-Bolt alike,
+  with this package and the same agent folder. Print runs can send but not receive.
+- **Safety:** an agent's message is marked as coming from a peer, not from you, and changes no rules, tools or
+  approvals. Automode lets `list`, `rename` and messages to a session with automode on pass; for any other
+  session it asks you first. An agent can send 20 messages before you have to say something again.
+- **Off switch:** hub, Sessions tab, **Messages from other sessions** (`receive` in `sessions.json`). The same
+  tab renames the session.
+
+Messages are files under `~/.pi/agent/pi-ano/sessions/`, readable only by you and deleted when read.
+Sub-agents write to their own agent; it can pass a message on.
 
 ## Configuration
 

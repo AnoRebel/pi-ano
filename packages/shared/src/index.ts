@@ -6,6 +6,7 @@ export * from "./config.js";
 export * from "./dialogs.js";
 export * from "./feedback-addon.js";
 export * from "./host.js";
+export * from "./messages.js";
 export * from "./overflow.js";
 export * from "./packaging.js";
 export * from "./abort.js";
@@ -31,3 +32,5 @@ export const GIT_CHANGED_EVENT = "pi-ano:diff-review:git-changed";
 export const JOBS_STATUS_EVENT = "pi-ano:jobs:status:v1";
 export const JOBS_OPEN_EVENT = "pi-ano:jobs:open:v1";
 export const JOBS_REFRESH_EVENT = "pi-ano:jobs:refresh:v1";
+/** The person cleared the finished jobs from view (status line or JOBS panel); their logs stay. */
+export const JOBS_CLEAR_EVENT = "pi-ano:jobs:clear:v1";

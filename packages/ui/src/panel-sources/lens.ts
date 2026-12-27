@@ -10,11 +10,11 @@ export interface DiagnosticsPanelSource {
   snapshot(): { items: readonly string[]; available?: boolean; reason?: string };
 }
 
-export function createLensPanel(source: DiagnosticsPanelSource): PanelContribution {
+export function createLensPanel(source: DiagnosticsPanelSource, clear?: PanelContribution["clear"]): PanelContribution {
   return panelFromData("diagnostics", "DIAGNOSTICS", () => {
     const state = source.snapshot();
     return diagnosticsPanel(state.items, state.available !== false, state.reason ?? "pi-lens unavailable");
-  });
+  }, clear);
 }
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -38,7 +38,8 @@ export default function lensPanel(pi: ExtensionAPI): void {
         });
         return { items };
       },
-    }),
+    // pi-lens keeps a file's findings until it checks that file again, so old ones are cleared by hand; a new check brings them back.
+    }, { label: () => (files.size ? "clear until next check" : undefined), run: () => { files.clear(); changed(); } }),
     (ctx) => {
       cwd = ctx.cwd;
       available = hasTool(pi, "lens_diagnostics");

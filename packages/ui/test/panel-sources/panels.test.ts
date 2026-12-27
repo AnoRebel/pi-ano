@@ -188,6 +188,24 @@ test("the todo extension clears finished rows at run boundaries and after a relo
   expect(host.panel("todos")?.summary).toBe("no todos");
 });
 
+test("clearing hides finished todos, then open ones, until their status changes; a reload keeps it", async () => {
+  const h = fakePi(["todo"]);
+  let branch: unknown[] = [todoState([{ id: 1, subject: "old", status: "completed" }, { id: 2, subject: "left over", status: "pending" }])];
+  h.setBranch(branch);
+  h.pi.appendEntry = (customType: string, data: unknown) => { branch = [...branch, { type: "custom", customType, data }]; h.setBranch(branch); };
+  todoPanel(h.pi);
+  await h.fire("session_start");
+  const clear = () => h.panel("todos")!.clear!;
+  expect(clear().label()).toBe("clear 1 done");
+  clear().run();
+  expect(clear().label()).toBe("hide 1 open");
+  clear().run();
+  expect(clear().label()).toBeUndefined();
+  await h.fire("session_start");
+  expect(clear().label()).toBeUndefined();
+  expect(readTodos([...branch, todoState([{ id: 2, subject: "left over", status: "in_progress" }])] as never).map((task) => task.text)).toEqual(["left over"]);
+});
+
 test("the stale reminder lists open tasks only after enough quiet turns", () => {
   const branch = [user, todoState([task(1, "a", "completed"), task(2, "b", "in_progress"), task(3, "c", "pending")]), assistant, assistant];
   expect(readTodoView(branch, false).staleTurns).toBe(2);

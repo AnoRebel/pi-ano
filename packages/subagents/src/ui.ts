@@ -115,7 +115,7 @@ const MAX_CARDS = 8;
  * Live cards for the given runs. Records are read at render time, so the owner's one-second clock
  * (which redraws while runs are live) keeps them current without a timer of their own.
  */
-export function runCards(ids: string[], lookup: (id: string) => RunRecord | undefined, name: (run: RunRecord) => string, theme: Theme, frame: Frame): Component {
+export function runCards(ids: string[], lookup: (id: string) => RunRecord | undefined, name: (run: RunRecord) => string, theme: Theme, frame: Frame, owns: (id: string) => boolean = () => true): Component {
   // ponytail: a settled card is cached per width; a later resume of the same run gets its own card instead of repainting this one.
   const settled = new Map<string, { width: number; lines: string[] }>();
   return {
@@ -123,6 +123,11 @@ export function runCards(ids: string[], lookup: (id: string) => RunRecord | unde
     render(width: number): string[] {
       const now = Date.now(), inner = Math.max(1, width - 2 * frame.pad), out: string[] = [];
       ids.slice(0, MAX_CARDS).forEach((id, index) => {
+        if (!owns(id)) {
+          const run = lookup(id);
+          out.push(...frameLines([theme.fg("dim", `▸ ${run ? `${name(run)} · ${taskTitle(run.task)}` : "Sub-agent"} · shown below`)], width, frame.pad, frame.paint));
+          return;
+        }
         if (index) out.push("");
         const cached = settled.get(id);
         if (cached?.width === width) { out.push(...cached.lines); return; }
@@ -166,7 +171,7 @@ export function withHint(inner: Component, hint: string, since: number, theme: P
  * Cards for a detached runner's runs, read from what the runner persists (at most once a second);
  * `fallback` draws until the runner has reported its runs, or when it cannot be read.
  */
-export function runnerCards(read: () => RunRecord[] | undefined, name: (run: RunRecord) => string, theme: Theme, frame: Frame, fallback: Component): Component & { live(): boolean } {
+export function runnerCards(read: () => RunRecord[] | undefined, name: (run: RunRecord) => string, theme: Theme, frame: Frame, fallback: Component, owns?: (id: string) => boolean): Component & { live(): boolean } {
   let at = 0, runs: RunRecord[] | undefined;
   const current = () => {
     if (Date.now() - at >= 1000) { at = Date.now(); try { runs = read(); } catch { runs = undefined; } }
@@ -179,7 +184,7 @@ export function runnerCards(read: () => RunRecord[] | undefined, name: (run: Run
       const known = current();
       if (!known?.length) return [...fallback.render(width)];
       const byId = new Map(known.map(run => [run.id, run]));
-      return [...runCards([...byId.keys()], id => byId.get(id), name, theme, frame).render(width)];
+      return [...runCards([...byId.keys()], id => byId.get(id), name, theme, frame, owns).render(width)];
     },
   };
 }

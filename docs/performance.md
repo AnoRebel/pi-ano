@@ -47,8 +47,9 @@ at about 3.5–4 characters per token; each package has a footprint test that fa
 | `search` | search | on | ~240 |
 | `subagent` (+ skill entry) | subagents | on unless pi-subagents is installed | ~860 |
 | `background` | misc | on | ~290 |
+| `sessions` | misc | on | ~130 |
 | `ask_user_question` | ask | off (`legacyTool`) | ~200 |
-| **Total by default** | | | **~1,640** (~780 without subagents) |
+| **Total by default** | | | **~1,770** (~910 without subagents) |
 
 The subagents tool is about 790 tokens and its skill entry about 72 (~710 before council `purpose`
 and `repair`, task `attest` and `status` `verify`; ~620 before `council`,

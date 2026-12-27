@@ -38,7 +38,12 @@ export interface PanelData {
   unavailableReason?: string;
   /** Inspector text per body line, when it says more than the line itself. */
   details?: readonly string[];
+  /** Text of the clear row under the lines ("clear 3 finished"); absent when nothing can be cleared. */
+  clear?: string;
 }
+
+/** `PanelSpot.item` of a panel's clear row. */
+export const CLEAR_ITEM = -3;
 
 export interface PanelState {
   id: PanelId;
@@ -70,7 +75,7 @@ export interface PanelStackOptions {
   side?: "left" | "right";
 }
 
-/** A spot in the stack: `item` -1 is the header (or a summary row), -2 chrome (frame, gap, overflow marker), 0+ a body line. */
+/** A spot in the stack: `item` -1 is the header (or a summary row), -2 chrome (frame, gap, overflow marker), -3 the clear row, 0+ a body line. */
 export interface PanelSpot {
   id: PanelId;
   item: number;
@@ -122,6 +127,7 @@ export function createPanelStack(options: PanelStackOptions = {}): PanelStack {
   let rows: PanelSpot[] = [];
   const counts = new Map<PanelId, number>();
   const overflow = new Set<PanelId>();
+  const clears = new Set<PanelId>();
   let cursor: PanelSpot | undefined;
 
   /** Headers plus the body lines of expanded panels, in screen order. */
@@ -131,6 +137,7 @@ export function createPanelStack(options: PanelStackOptions = {}): PanelStack {
       if (!entry.visible) continue;
       list.push({ id: entry.id, item: -1 });
       if (!entry.collapsed) for (let item = 0; item < (counts.get(entry.id) ?? 0); item++) list.push({ id: entry.id, item });
+      if (!entry.collapsed && clears.has(entry.id)) list.push({ id: entry.id, item: CLEAR_ITEM });
     }
     return list;
   };
@@ -185,6 +192,7 @@ export function createPanelStack(options: PanelStackOptions = {}): PanelStack {
       const lines: string[] = [];
       rows = [];
       overflow.clear();
+      clears.clear();
       const push = (text: string, id: PanelId, item: number) => {
         lines.push(text);
         rows.push({ id, item });
@@ -196,6 +204,8 @@ export function createPanelStack(options: PanelStackOptions = {}): PanelStack {
         if (!entry.visible) continue;
         const id = entry.id;
         const panel = data[id] ?? { summary: "-" };
+        if (panel.clear) clears.add(id);
+        else if (cursor?.id === id && cursor.item === CLEAR_ITEM) cursor = { id, item: -1 };
         const header = cursor?.id === id && cursor.item === -1;
         // the summary rides on the slate header when it fits beside the title
         let summaryOnHeader = false;
@@ -247,6 +257,7 @@ export function createPanelStack(options: PanelStackOptions = {}): PanelStack {
             const more = muted(`… ${entry.scroll + visible.length}/${body.length}`);
             push(slate ? line(more, false, width) : truncateWithMarker(`${border("│")} ${more}`, width), id, -2);
           }
+          if (panel.clear) push(line(muted(`✕ ${panel.clear}`), cursor?.id === id && cursor.item === CLEAR_ITEM, width), id, CLEAR_ITEM);
         }
 
         if (!slate) push(fitLine(border(`└${"─".repeat(Math.max(0, width - 2))}┘`), width), id, -2);

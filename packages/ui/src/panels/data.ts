@@ -64,9 +64,9 @@ export function tildify(path: string, home = homedir()): string {
   return path.startsWith(`${home}${sep}`) ? `~${path.slice(home.length)}` : path;
 }
 
-export function workspacePanel(rawCwd: string, branch?: string): PanelData {
+export function workspacePanel(rawCwd: string, branch?: string, session?: string): PanelData {
   const cwd = tildify(rawCwd);
-  return { summary: branch ? `${cwd} · ${branch}` : cwd, lines: [] };
+  return { summary: [session, cwd, branch].filter(Boolean).join(" · "), lines: [] };
 }
 
 export function usagePanel(tokens: string, cost: string, speed?: string): PanelData {

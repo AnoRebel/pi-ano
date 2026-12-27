@@ -151,10 +151,16 @@ older frame around each panel instead.
   width, so it also switches `wide` mode (or `auto` while it picks `wide`) to `full` and the `slate`
   preset to `quiet`, since those ignore `width`; the notice after the drag says so.
 - **Keyboard**: `ctrl+alt+f` or `/ui focus` focuses the sidebar (the selected header or line gets
-  `›` beside the rail, `▸` in the boxed style, and the row under the panels shows `↑↓ Enter i Esc`). ↑↓ move through headers and the lines of expanded
+  `›` beside the rail, `▸` in the boxed style, and the row under the panels shows `↑↓ Enter i x Esc`). ↑↓ move through headers and the lines of expanded
   panels, PgUp/PgDn move by five, and the panel scrolls to follow. Enter or Space toggles a header or
   opens a line; `i` or → opens the inspector (on a header it shows the whole panel); ← collapses the
-  panel. Esc, `ctrl+alt+f` again, or any other key gives the keys back to the editor (that key is typed).
+  panel; `x` clears its finished items. Esc, `ctrl+alt+f` again, or any other key gives the keys back to the editor (that key is typed).
+- **Clearing**: a panel with something to clear ends with a `✕` row; click it, or press Enter on it.
+  JOBS and SUBAGENTS hide their finished entries (logs and reports stay in `/jobs` and `/subagents`; both also
+  hide them by themselves after a while). TODOS hides done tasks, and once none are left, the open ones: only this
+  panel and its reminder forget them, rpiv-todo keeps its list, and a task comes back when its status changes.
+  DIAGNOSTICS empties until pi-lens checks a file again. The status line's `[bg …]` button has a `[✕]` beside it
+  while finished jobs show.
 - **Inspector**: a centered read-only view with the item's full text, not cut to the sidebar width.
   ↑↓, PgUp/PgDn and the wheel scroll; Esc, Enter or `q` closes it.
 
@@ -339,6 +345,7 @@ dialog is open.
 | MCP | built in | With pi-mcp-adapter loaded, its live status (state and tool count per server, from its `pi-mcp-adapter/status/v1` event). Before that, servers from the files it loads, in its precedence order: its `imports` (Claude Code, Cursor, OpenCode, VS Code, Windsurf), `~/.config/mcp/mcp.json`, `~/.agents/mcp.json`, `~/.agents/mcp/mcp.json`, `~/.pi/agent/mcp.json`, `~/.pi/agent/mcp-adapter.json`, then the project's `.mcp.json`, `.pi/mcp.json` and `.pi/mcp-adapter.json`; `disabled: true` and Pi's `enabled: false` both count as disabled. With pi-mcp-adapter loaded, a server row prepares `/mcp-adapter enable\|disable <name>`; `/mcp` adds, signs in or removes. |
 | Jobs | pi-ano-misc | This project's background jobs (Stop on a running one asks first) and the job settings: keep running after Pi quits, footer, dock shortcut, log cap, retention. Shown when misc is loaded. With pi-background-tasks loaded, its jobs are listed here too (refresh, stop one, stop all). |
 | Sessions | built in, when `@moyai/pi-session-hoarder` is installed | Session backups: turn them on or off, how often a copy is saved, location, size on disk, and **Prune old copies**, which deletes superseded copies no session record or upload receipt points to (never anything from the last hour). Writes hoarder's own `session-hoarder.json`; on/off and the interval apply after `/reload` (`↻`, Ctrl+R in the hub). |
+| Tools | built in, when `pi-lens` is installed | pi-lens: on or off, its box by the input (show, position, hide when clean), startup, what it tells the agent, read guard, formatting, fixes, tests, and each check. Saved to pi-lens' own `~/.pi-lens/config.json` (other keys are kept, a `.bak` is written); applies when Pi restarts. |
 | Appearance, Ask, Search, Automode, Subagents, Memory, Helpers | other packages | Shown only when that package (ui, ask, search, automode, subagents, memory, pringled) registered its owner this session. Appearance also holds diff-review's **Git diff** group (formatter, viewer app and their custom commands), so it shows when only diff-review is loaded. Subagents holds whether failed runs pass their last text to the agent, `@name` mentions and the stop-waiting key, each applied after `/reload`. Helpers also holds pringled's **Browser review (/feedback)** add-on: its status and size, **Install (~195 MB)** and **Remove**, applied without a reload. |
 
 #### Rows and what Enter does

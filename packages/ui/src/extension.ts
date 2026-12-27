@@ -11,7 +11,7 @@ import { createGitStatusPoller, filesPanel } from "./panels/files.js";
 import { contributionData, createPanelRegistry, PANEL_REGISTER_EVENT, type PanelRegisterRequest } from "./panels/registry.js";
 import { createActivity, renderActivity } from "./status.js";
 import { visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, GIT_CHANGED_EVENT, JOBS_OPEN_EVENT, JOBS_REFRESH_EVENT, JOBS_STATUS_EVENT, truncateWithMarker } from "@anorebel/pi-ano-shared";
+import { DIFF_LAUNCHER_EVENT, DIFF_OPEN_EVENT, GIT_CHANGED_EVENT, JOBS_CLEAR_EVENT, JOBS_OPEN_EVENT, JOBS_REFRESH_EVENT, JOBS_STATUS_EVENT, truncateWithMarker } from "@anorebel/pi-ano-shared";
 import { createUiOwner } from "./settings.js";
 import { builtinPalette, resolveTheme } from "./theme/palettes.js";
 import { createThemeController } from "./theme/controller.js";
@@ -147,6 +147,7 @@ export default function ui(pi: ExtensionAPI): void {
   /** Background jobs (misc): the status line shows their text as a button while it is drawn. */
   let jobsText: string | undefined;
   let jobsButton: { start: number; end: number } | undefined;
+  let jobsClear: { start: number; end: number } | undefined;
   let statusLive = false;
   pi.events.on(JOBS_STATUS_EVENT, (query) => {
     if (!statusLive || !query || typeof query !== "object") return;
@@ -276,7 +277,7 @@ export default function ui(pi: ExtensionAPI): void {
         ...(jobs ? { jobs } : {}),
         ...(filesOn && git ? { files: filesPanel(git, panelStack.bodyWidth(width)) } : {}),
         tools: toolsPanel(pi.getActiveTools?.() ?? [], pi.getAllTools?.().length ?? 0),
-        workspace: workspacePanel(ctx.cwd),
+        workspace: workspacePanel(ctx.cwd, undefined, typeof pi.getSessionName === "function" ? pi.getSessionName() : undefined),
       };
     };
     stack = panelStack;
@@ -314,6 +315,7 @@ export default function ui(pi: ExtensionAPI): void {
       ui: ctx.ui,
       details: (id) => (data(4096) as Partial<Record<PanelId, PanelData>>)[id],
       toggle: togglePanel,
+      clear: (id) => panels.get(ctx.sessionManager.getSessionId(), id)?.clear?.run(),
       changed: () => {
         version++;
         host?.refresh();
@@ -403,17 +405,22 @@ export default function ui(pi: ExtensionAPI): void {
             const left = working && snapshot.state !== "ready" ? "" : statusLine(snapshot, safe);
             const hints = "/settings-hub · /ui";
             const jobs = jobsText ? `[${jobsText}]` : "";
-            const buttons = [jobs, hasDiff ? DIFF_LABEL : ""].filter(Boolean);
+            // Beside finished jobs: one click takes them out of view.
+            const clear = jobsText && /\b(failed|stopped|done)\b/.test(jobsText) ? "[✕]" : "";
+            const buttons = [jobs + clear, hasDiff ? DIFF_LABEL : ""].filter(Boolean);
             const right = [...buttons, hints].join(" · ");
             const gap = safe - visibleWidth(left) - visibleWidth(right);
             if (gap < 1) {
               diffButton = undefined;
               jobsButton = undefined;
+              jobsClear = undefined;
               return [truncateWithMarker([jobs, left, hints].filter(Boolean).join(" · "), safe)];
             }
             const start = safe - visibleWidth(right);
             jobsButton = jobs ? { start, end: start + visibleWidth(jobs) } : undefined;
-            const diffStart = start + (jobs ? visibleWidth(jobs) + 3 : 0);
+            const jobsEnd = start + visibleWidth(jobs);
+            jobsClear = clear ? { start: jobsEnd, end: jobsEnd + visibleWidth(clear) } : undefined;
+            const diffStart = start + (jobs ? visibleWidth(jobs + clear) + 3 : 0);
             diffButton = hasDiff ? { start: diffStart, end: diffStart + DIFF_LABEL.length } : undefined;
             const shown = [...buttons.map(accent), hints].join(" · ");
             return [`${left}${" ".repeat(gap)}${shown}`];
@@ -422,6 +429,7 @@ export default function ui(pi: ExtensionAPI): void {
             if (event.type !== "press" || event.button !== "left" || event.y !== 0) return undefined;
             const hit = (button: { start: number; end: number } | undefined) => button && event.x >= button.start && event.x < button.end;
             if (hit(jobsButton)) pi.events.emit(JOBS_OPEN_EVENT, {});
+            else if (hit(jobsClear)) pi.events.emit(JOBS_CLEAR_EVENT, {});
             else if (hit(diffButton)) pi.events.emit(DIFF_OPEN_EVENT, {});
             else return undefined;
             return { handled: true, render: false };
@@ -520,6 +528,7 @@ export default function ui(pi: ExtensionAPI): void {
     }
   });
 
+  pi.on("session_info_changed", () => refresh?.());
   pi.on("tool_execution_start", (event) => {
     const id = (event as { toolCallId?: string }).toolCallId ?? "tool";
     activity?.onToolStart(id);

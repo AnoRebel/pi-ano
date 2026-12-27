@@ -9,7 +9,7 @@
  * - `delivered`  claim: one Pi session delivers the job's wake-up
  * - `seen`       marker: the person saw the finished job (footer counts)
  */
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, truncateSync, writeFileSync, appendFileSync } from "node:fs";
 import path from "node:path";
@@ -110,37 +110,77 @@ printf '%s\\n' "$code" > "$2.tmp" && mv "$2.tmp" "$2"
 
 export interface StartOptions { command: string; name?: string; cwd: string; owner: string; wake?: boolean; timeout?: number }
 
-/** Starts the command detached, in its own process group and session, writing to the job's log. */
-export function startJob(root: string, options: StartOptions): Job {
+function launch(root: string, options: { command: string; cwd: string; wrapper: string; shell?: string; limit?: string; env?: NodeJS.ProcessEnv }): { id: string; dir: string; child: ChildProcess } {
   if (process.platform === "win32") throw new Error("background jobs are not supported on Windows yet");
-  const command = options.command.trim();
-  if (!command) throw new Error("command is empty");
   if (!existsSync(options.cwd) || !statSync(options.cwd).isDirectory()) throw new Error(`cwd is not a directory: ${options.cwd}`);
   const id = `j${randomBytes(3).toString("hex")}`;
   const dir = path.join(root, id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const log = openSync(path.join(dir, "out.log"), "a", 0o600);
-  let pid: number | undefined;
   try {
     // ponytail: one shell for every job; a per-job shell option if someone needs fish or zsh syntax.
-    const limit = options.timeout && options.timeout > 0 ? String(Math.ceil(options.timeout)) : "";
-    const child = spawn("/bin/sh", ["-c", WRAPPER, SHELL, command, path.join(dir, "exit"), limit], {
-      cwd: options.cwd, detached: true, stdio: ["ignore", log, log], env: { ...process.env, PI_ANO_JOB: id },
+    const child = spawn("/bin/sh", ["-c", options.wrapper, options.shell ?? SHELL, options.command, path.join(dir, "exit"), options.limit ?? ""], {
+      cwd: options.cwd, detached: true, stdio: ["ignore", log, log], env: options.env ?? { ...process.env, PI_ANO_JOB: id },
     });
-    pid = child.pid;
     child.on("error", () => { try { writeFileSync(path.join(dir, "exit"), "127\n"); } catch { /* The folder went away. */ } });
     child.unref();
+    if (!child.pid) writeFileSync(path.join(dir, "exit"), "127\n");
+    return { id, dir, child };
   } finally { closeSync(log); }
-  if (!pid) { writeFileSync(path.join(dir, "exit"), "127\n"); }
-  const meta: JobMeta = {
-    version: 1, id, name: (options.name?.trim() || command.split("\n")[0]!).slice(0, 80), command, cwd: options.cwd,
-    startedAt: new Date().toISOString(), pid: pid ?? 0, owner: options.owner, ownerPid: process.pid, wake: options.wake ?? true,
-    ...(options.timeout && options.timeout > 0 ? { timeout: Math.ceil(options.timeout) } : {}),
-  };
+}
+/** meta.json makes the folder a job: without it nothing lists, wakes or shows it. */
+function writeMeta(dir: string, meta: JobMeta, child: ChildProcess): Job {
   const temporary = path.join(dir, "meta.json.tmp");
   writeFileSync(temporary, JSON.stringify(meta), { mode: 0o600 });
   renameSync(temporary, path.join(dir, "meta.json"));
-  return readJob(dir)!;
+  const job = readJob(dir)!;
+  // Between fork and exec the process does not carry the job's command line yet.
+  return job.state === "lost" && child.pid && child.exitCode === null && child.signalCode === null ? { ...job, state: "running" } : job;
+}
+const jobName = (command: string, name?: string) => (name?.trim() || command.trim().split("\n")[0]!).slice(0, 80);
+
+/** Starts the command detached, in its own process group and session, writing to the job's log. */
+export function startJob(root: string, options: StartOptions): Job {
+  const command = options.command.trim();
+  if (!command) throw new Error("command is empty");
+  const limit = options.timeout && options.timeout > 0 ? Math.ceil(options.timeout) : undefined;
+  const { id, dir, child } = launch(root, { command, cwd: options.cwd, wrapper: WRAPPER, ...(limit ? { limit: String(limit) } : {}) });
+  return writeMeta(dir, {
+    version: 1, id, name: jobName(command, options.name), command, cwd: options.cwd,
+    startedAt: new Date().toISOString(), pid: child.pid ?? 0, owner: options.owner, ownerPid: process.pid, wake: options.wake ?? true,
+    ...(limit ? { timeout: limit } : {}),
+  }, child);
+}
+
+// A foreground command: no `&`, which would make the command ignore SIGINT.
+const HELD_WRAPPER = `"$0" -c "$1" </dev/null; code=$?
+printf '%s\\n' "$code" > "$2.tmp" && mv "$2.tmp" "$2"`;
+
+/** A command the bash tool waits on. It is no job until `adopt`; its folder goes with `discard`. */
+export interface Held {
+  id: string;
+  log: string;
+  /** The command's exit code, or null when it was killed. */
+  exited: Promise<number | null>;
+  kill(): void;
+  adopt(options: { owner: string; timeout?: number }): Job;
+  discard(): void;
+}
+export function startHeld(root: string, options: { command: string; shown?: string; cwd: string; shell?: string; env?: NodeJS.ProcessEnv }): Held {
+  const startedAt = new Date().toISOString();
+  const { id, dir, child } = launch(root, { ...options, wrapper: HELD_WRAPPER });
+  const exitCode = () => { try { const raw = readFileSync(path.join(dir, "exit"), "utf8").trim(); return raw === "" ? null : Number(raw); } catch { return null; } };
+  return {
+    id, log: path.join(dir, "out.log"),
+    exited: new Promise(resolve => { child.once("exit", () => resolve(exitCode())); child.once("error", () => resolve(127)); }),
+    kill() { if (child.pid && child.exitCode === null && child.signalCode === null) { try { process.kill(-child.pid, "SIGKILL"); } catch { /* Gone. */ } } },
+    adopt({ owner, timeout }) {
+      const command = options.shown ?? options.command;
+      return writeMeta(dir, { version: 1, id, name: jobName(command), command, cwd: options.cwd, startedAt, pid: child.pid ?? 0, owner, ownerPid: process.pid, wake: true,
+        ...(timeout ? { timeout } : {}) }, child);
+    },
+    discard() { rmSync(dir, { recursive: true, force: true }); },
+  };
 }
 
 /** Stops the job's whole process group: SIGTERM, then SIGKILL after `graceMs`. Returns the job as it ended. */
@@ -218,6 +258,13 @@ export function removeJob(job: Pick<Job, "dir" | "state" | "id">): void {
 /** Removes finished jobs that ended more than `ageMs` ago. Returns how many. */
 export function prune(root: string, ageMs: number, now = Date.now()): number {
   let removed = 0;
+  // Foreground commands leave a folder without meta.json only when Pi was killed under them.
+  try {
+    for (const name of readdirSync(root)) {
+      const dir = path.join(root, name);
+      if (/^j[0-9a-f]{6}$/.test(name) && !existsSync(path.join(dir, "meta.json")) && now - statSync(dir).mtimeMs >= Math.max(ageMs, 86_400_000)) rmSync(dir, { recursive: true, force: true });
+    }
+  } catch { /* No jobs yet. */ }
   for (const job of listJobs(root)) {
     if (job.state === "running") continue;
     const ended = Date.parse(job.endedAt ?? job.startedAt);

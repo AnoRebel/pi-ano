@@ -25,6 +25,7 @@
       "./dist/background.js",
       "./dist/queue-status.js",
       "./dist/session-defaults.js",
+      "./dist/sessions/index.js",
       "./dist/pringled/index.js",
       "./dist/memory/index.js"
     ]

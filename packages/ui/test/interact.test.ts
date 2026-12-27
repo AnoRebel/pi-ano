@@ -120,10 +120,28 @@ test("keyboard focus moves, toggles, inspects and gives the keys back on Esc", a
   expect(s.controls.focused()).toBe(false);
 });
 
+test("the clear row is clickable and reachable, and x clears the focused panel", () => {
+  const stack = createPanelStack({ panels: ["todos", "jobs"], expanded: ["todos", "jobs"] }), cleared: string[] = [];
+  const rows = { todos: { summary: "1 open", lines: ["○ one"] }, jobs: { summary: "2 new", lines: ["✓ build", "✗ test"], clear: "clear 2 finished" } };
+  let listener: ((data: string) => unknown) | undefined;
+  const controls = createSidebarControls({ stack, ui: { onTerminalInput: (handler: any) => { listener = handler; return () => {}; } } as never, details: () => undefined,
+    toggle: (id) => stack.toggle(id), clear: (id) => { cleared.push(id); }, changed: () => {}, offset: () => 0, shortcut: true });
+  const lines = stack.render(rows, 40, controls.footer()), y = lines.findIndex((line) => line.includes("✕ clear 2 finished"));
+  expect(y).toBeGreaterThan(0);
+  controls.mouse({ type: "press", button: "left", x: 2, y, screenX: 2, screenY: y, width: 40, height: 30, shift: false, alt: false, ctrl: false } as TuiMouseEvent);
+  expect(cleared).toEqual(["jobs"]);
+  controls.toggleFocus();
+  listener!("x");
+  expect(cleared).toEqual(["jobs", "todos"]);
+  for (let i = 0; i < 9; i++) listener!(DOWN);
+  listener!("\r");
+  expect(cleared).toEqual(["jobs", "todos", "jobs"]);
+});
+
 test("any other key leaves focus and still reaches the editor", () => {
   const s = setup();
   s.controls.toggleFocus();
-  expect(s.listener?.("x")).toBeUndefined();
+  expect(s.listener?.("y")).toBeUndefined();
   expect(s.controls.focused()).toBe(false);
   expect(s.listener).toBeUndefined();
 });

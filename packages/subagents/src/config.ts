@@ -17,6 +17,7 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   forkMaxChars: 120000,
   prompts: true,
   backgroundKey: "ctrl+b",
+  clearAfterMinutes: 30,
   mentions: true,
   failureOutput: true,
   runner: Object.freeze({}),
@@ -59,7 +60,7 @@ export function parseConfig(value: unknown, root = "subagents.json"): Config {
   if (value === undefined) return result;
   const source = object(value, root);
   // Accept the retired history limit without rewriting anyone's settings.
-  const bounds = { maxConcurrent: [1, 4], maxRuns: [1, 256], timeoutMs: [1000, 21600000], historyLimit: [1, 200], maxDepth: [1, 4] } as const;
+  const bounds = { maxConcurrent: [1, 4], maxRuns: [1, 256], timeoutMs: [1000, 21600000], historyLimit: [1, 200], maxDepth: [1, 4], clearAfterMinutes: [0, 10080] } as const;
   keys(source, [...Object.keys(bounds), "watchdog", "agents", "acp", "council", "forkMaxChars", "runner", "lsp", "prompts", "backgroundKey", "mentions", "failureOutput", "btw", "goal"], root);
   if (source.btw !== undefined) {
     const btw = object(source.btw, `${root}.btw`);

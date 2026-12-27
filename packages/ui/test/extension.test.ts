@@ -295,7 +295,7 @@ test("the sidebar takes clicks, the focus shortcut and /ui focus, and shows the 
   shortcuts.get("ctrl+alt+f").handler(ctx);
   expect(listener).toBeDefined();
   expect(lines()[0]).toStartWith("│›▸ ACTIVITY");
-  expect(lines().join("\n")).toContain("↑↓ Enter i Esc");
+  expect(lines().join("\n")).toContain("↑↓ Enter i x Esc");
   await command("ui").handler("focus", ctx);
   expect(listener).toBeUndefined();
   expect(lines()[0]).toStartWith("│ ▸ ACTIVITY");

@@ -11,6 +11,17 @@ Last run (0.18.0): build clean, packaging clean (7 publishable packages), **1160
 render inside its budget (`docs/performance.md`). Doctor: workspace, host floor (Pi 1.7.0),
 settings and configs pass on Pi 1.11.0. Hosts in current use: Pi 1.11.0 and Pi-Bolt 1.7.0 (Pi 1.11); the sections below record what was checked on the hosts of their time.
 
+## Messages, sessions and clearing (0.20.0, Pi 1.11, Pi-Bolt 1.7.2)
+
+- **Live, two instances side by side, automode on, a scripted local model.** On Pi and on Pi-Bolt: `/rename`,
+  `/tell` answered by the other agent, an agent's `sessions send` waking the other one, and a message sent
+  4 s into `sleep 25` answered within half a second while the command went on as a job and woke the agent when it ended.
+- **With a full real-world package set (Pi):** sessions work; `@utpalsinghdev/pi-remote-workspace` provides
+  `bash` there, so commands are not moved with `bash: "auto"`.
+- **Tests:** one process per moved command (same PID, one log), exit codes, abort, timeout before and after the
+  move; waits released by a message; one live card per run; clearing in each panel; messages delivered once, the
+  20-message limit, ambiguous names, and automode asking for a session without a gate.
+
 ## Starting sub-agents easily (0.19.0, Pi 1.11)
 
 - **The failure:** in a real session the model sent `model: "inspect"` for `mode` eight times in a

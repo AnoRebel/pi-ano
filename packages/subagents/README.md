@@ -479,7 +479,11 @@ While the agent is blocked in `wait`, its tool row shows a live card for each ru
 after two seconds a dim `(ctrl+b to stop waiting)` hint. `ctrl+b` (TUI only, and only while the
 editor has focus) ends the wait at once with each run's current status; nothing is stopped, and the
 runs wake the agent when they finish. Outside a blocking wait the key belongs to the editor. Set
-another key, or `"off"`, with `backgroundKey` in `subagents.json`.
+another key, or `"off"`, with `backgroundKey` in `subagents.json`. A message you send while the agent
+waits ends the wait too, so the agent reads it right away; `@name` messages go to that run and do not.
+
+Only the newest tool row that shows a run draws its live card. Earlier rows (its launch, an older wait)
+keep one line, `▸ Reviewer 1 · … · shown below`.
 
 A run that ends without completing (an error, a stop by the person, the run deadline or run guard,
 or Pi ending while it worked) reaches the agent as an error result, in its wake-up and in `wait`,
@@ -646,7 +650,9 @@ checked. `/subagents doctor` shows which servers would start.
   run's thread, `s` stops (with confirmation), `r` resumes. `x` (or Delete) clears a finished
   run from the fleet, the list under the input and the SUBAGENTS panel; on a running run it asks,
   then stops and clears it. `X` clears every finished run, and so does `/subagents clear`. Clearing
-  only hides a run for this session: its report and transcript stay on disk. It follows pi-ano's dialog placement
+  only hides a run for this session: its report and transcript stay on disk. In the sidebar, the
+  SUBAGENTS panel's `✕ clear N finished` row (or `x` on the focused panel) does the same, and finished runs
+  leave that panel by themselves after `clearAfterMinutes` (30; the fleet keeps them). The fleet follows pi-ano's dialog placement
   (`subagent` in `dialogs.json`); in RPC mode it prints as text.
 - The **thread** shows a run's conversation live, with buttons for details (including messages,
   board, worktree and run guard), tool output, stop, resume, and whether a typed message steers
@@ -722,6 +728,7 @@ checked. `/subagents doctor` shows which servers would start.
   "acp": { "claude": { "command": ["claude-agent-acp"], "permissions": "ask" } },
   "prompts": true,
   "backgroundKey": "ctrl+b",
+  "clearAfterMinutes": 30,
   "mentions": true,
   "failureOutput": true,
   "btw": { "model": "openai/gpt-5-mini", "thinking": "low" },
@@ -740,7 +747,7 @@ arguments) that replaces the default, or `false` to skip that language. `council
 Pi for detached runs; by default the running Pi's own); `acp.<name>` (at most 16) is an external
 [ACP agent](#acp-agents), replacing a preset of the same name: `command` (1–16 strings), `env` (at most 32 variables), `options` (at most 16 session settings) and `permissions`
 (`"ask"`, the default, or `"deny"`), and `agents.<name>.acp` runs that agent through one; `prompts: false` drops the prompt shortcuts;
-`backgroundKey` is the key that ends a blocking `wait` (`"off"` disables it); `failureOutput: false`
+`backgroundKey` is the key that ends a blocking `wait` (`"off"` disables it); `clearAfterMinutes` (0–10,080; `0` never) is how long a finished run stays in the SUBAGENTS panel; `failureOutput: false`
 keeps a failed run's last text out of what the main agent receives; `mentions: false` turns
 off `@name` routing and completion; `btw` sets the [side question](#side-questions-btw) model and
 thinking level; `goal` turns on the [goal](#goals-goal) final audit and sets its model and thinking level.

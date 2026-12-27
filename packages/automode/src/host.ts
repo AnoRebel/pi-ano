@@ -6,7 +6,7 @@ import { lstatSync } from "node:fs";
 import { basename, isAbsolute, relative } from "node:path";
 import { canonicalPath, evaluate, sensitiveRead, type ToolCall } from "./gate.js";
 import { invocations, parseShell, piShellPath, resolveProgram, verifyReadOnly } from "./shell.js";
-import { subagentCallIsQuiet } from "@anorebel/pi-ano-shared";
+import { callIsQuiet } from "@anorebel/pi-ano-shared";
 import type { Request } from "./types.js";
 
 export interface HostState {
@@ -214,8 +214,8 @@ export async function decide(call: ToolCall, request: Request, deps: HostDeps): 
   if (call.tool === "read" && call.path && subagentReport(call.path, deps)) return finish("allow", "sub-agent report");
   if (call.tool === "read" && call.path && skillFile(call.path, deps.cwd)) return finish("allow", "skill instructions");
 
-  if (call.tool === "subagent" && !decision.human && deps.config.mode !== "strict" && await subagentCallIsQuiet(request.input, request.cwd)) {
-    return finish("allow", "read-only sub-agent (its own calls are gated)");
+  if ((call.tool === "subagent" || call.tool === "sessions") && !decision.human && deps.config.mode !== "strict" && await callIsQuiet(call.tool, request.input, request.cwd)) {
+    return finish("allow", call.tool === "sessions" ? "talks to a session with its own gate" : "read-only sub-agent (its own calls are gated)");
   }
 
   const key = fingerprint(call, request);

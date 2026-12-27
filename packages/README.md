@@ -15,7 +15,7 @@ modules as libraries, on npm and JSR.
 | [`@anorebel/pi-ano-automode`](automode/README.md) | Extensions + library | Permission gate on every tool call: rules, protected paths, optional classifier, approval dialog, audit log, `shift+tab` mode cycling, subagent relay. Also the [`ask_user` and `ask_user_question` tools](automode/README.md#ask-the-user-ask_user): question forms, background questions, timeouts with a fallback. |
 | [`@anorebel/pi-ano-search`](search/README.md) | Extension + library | `search` tool for the web, public code and URLs, with fallback providers, a cache, result references and optional ranking. |
 | [`@anorebel/pi-ano-subagents`](subagents/README.md) | Extension | `subagent` tool: fresh sessions, inspect or edit, run in parallel (1–4), chained, or as saved workflows with acceptance gates; built-in agents (including web `researcher` and `evidence-auditor` through pi-ano-search); `/council`; missions; detached runs that outlive Pi and schedules; forked-context children; per-agent memory, skills and extensions; background runs that survive `/reload`; worktree isolation with merge-back; nesting; messages between agents; a run guard; templates run by external agents over ACP (Claude Code, OpenCode, Gemini CLI); live cards, `@name` mentions and a Pi-style conversation viewer; `/btw` side questions kept out of the main agent's context; `/goal` goals with a confirmed plan, a progress line and an optional final audit; a fleet view; pi-subagents' `subagents:rpc:v1` and delegation API. Stays inactive when pi-subagents is installed. |
-| [`@anorebel/pi-ano-misc`](misc/README.md) | Extensions | `background` tool for shell jobs that survive Pi quitting and wake the agent when they end, with a `/jobs` dock, a footer segment and a JOBS panel; queue status key; opt-in environment defaults (`session-defaults.json`). Also the [pringled helpers](misc/README.md#pringled-helpers) (`/feedback` browser review, `/recap`, `/heads-up`, `/next`) and [memory](misc/README.md#memory), off by default: reviewable memory ported from pi-sleep-agent, with `/sleep`. |
+| [`@anorebel/pi-ano-misc`](misc/README.md) | Extensions | `background` tool for shell jobs that survive Pi quitting and wake the agent when they end, with a `/jobs` dock, a footer segment and a JOBS panel; long `bash` commands that move to the background; named sessions that message each other (`/rename`, `/tell`); queue status key; opt-in environment defaults (`session-defaults.json`). Also the [pringled helpers](misc/README.md#pringled-helpers) (`/feedback` browser review, `/recap`, `/heads-up`, `/next`) and [memory](misc/README.md#memory), off by default: reviewable memory ported from pi-sleep-agent, with `/sleep`. |
 
 Until 0.18 the hub, the panels, clipboard, prompt-stash and diff-review were separate packages
 (`@anorebel/pi-ano-settings`, `-panels`, `-clipboard`, `-prompt-stash`, `-diff-review`), as were ask
@@ -36,7 +36,7 @@ Pi loads every extension a package lists, unless a filter on its entry in `setti
 |---|---|
 | `ui` | `dist/hub/index.js` (settings hub), `dist/extension.js` (UI), `dist/clipboard/index.js`, `dist/diff-review/index.js`, `dist/prompt-stash/index.js`, `dist/panel-sources/todo.js`, `dist/panel-sources/workers.js`, `dist/panel-sources/lens.js` |
 | `automode` | `dist/ask/index.js` (ask), `dist/index.js` (automode) |
-| `misc` | `dist/background.js`, `dist/queue-status.js`, `dist/session-defaults.js`, `dist/pringled/index.js`, `dist/memory/index.js` |
+| `misc` | `dist/background.js`, `dist/queue-status.js`, `dist/session-defaults.js`, `dist/sessions/index.js`, `dist/pringled/index.js`, `dist/memory/index.js` |
 | `search`, `subagents` | `dist/index.js` |
 
 Keep the settings hub on if you want the other packages' tabs. Install `automode` before `ui` in
@@ -71,7 +71,7 @@ flowchart LR
     ask["ask"]
   end
   subgraph miscpkg["misc package"]
-    misc["background, queue status, session defaults"]
+    misc["background, sessions, queue status, session defaults"]
     pringled["pringled"]
     memory["memory"]
   end

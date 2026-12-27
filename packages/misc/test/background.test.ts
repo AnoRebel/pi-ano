@@ -136,6 +136,35 @@ test("run, logs, wait and kill through the tool", async () => {
   await fire("session_shutdown", { reason: "quit" }, undefined);
 });
 
+test("a message ends a wait without stopping the job, and clearing hides finished jobs but keeps their logs", async () => {
+  process.env.PI_CODING_AGENT_DIR = path.join(temp, "agent-wait");
+  const project = mkdtempSync(path.join(temp, "project-"));
+  const { pi, tools, fire } = fakePi();
+  const bus: [string, Function][] = [], panels: any[] = [];
+  pi.events = { on: (name: string, handler: Function) => { bus.push([name, handler]); return () => {}; },
+    emit: (name: string, data: any) => { if (data?.panel) { data.result = { ok: true, dispose() {}, changed() {} }; panels.push(data.panel); } for (const [on, handler] of bus) if (on === name) handler(data); } };
+  background(pi);
+  const ctx = { ...context("s", project), hasUI: true, mode: "rpc" };
+  await fire("session_start", { reason: "startup" }, ctx);
+  const call = async (params: object) => (await tools[0].execute("t", params, undefined, undefined, ctx)).content[0].text as string;
+  const id = /Started (j[0-9a-f]+)/.exec(await call({ action: "run", command: "sleep 30" }))![1]!;
+  const waiting = call({ action: "wait", id, timeout: 60 }), started = Date.now();
+  await Bun.sleep(300);
+  await fire("input", { text: "how is it going?", source: "interactive", streamingBehavior: "steer" }, ctx);
+  expect(await waiting).toContain("The person sent a message, so the wait ended: answer it first. Nothing was stopped");
+  expect(Date.now() - started).toBeLessThan(5000);
+  expect(await call({ action: "status" })).toContain(`${id} running`);
+  const done = /Started (j[0-9a-f]+)/.exec(await call({ action: "run", command: "echo kept" }))![1]!;
+  const root = jobsRoot(process.env.PI_CODING_AGENT_DIR, project);
+  await until(() => listJobs(root).find(job => job.id === done)!.state === "done");
+  await until(() => panels.at(-1)?.clear.label() === "clear 1 finished");
+  panels.at(-1).clear.run();
+  expect(panels.at(-1).clear.label()).toBeUndefined();
+  expect(await call({ action: "logs", id: done })).toContain("kept");
+  await call({ action: "kill", id });
+  await fire("session_shutdown", { reason: "quit" }, undefined);
+});
+
 test("with persistence off, a session's jobs stop when it ends but not on reload", async () => {
   const agentDir = path.join(temp, "agent3");
   process.env.PI_CODING_AGENT_DIR = agentDir;

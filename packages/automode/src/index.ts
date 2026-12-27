@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { dialogPlacement } from "@anorebel/pi-ano-shared";
 import { mountDialog } from "@anorebel/pi-ano-ui";
 import { executeLegacy, type LegacyParams } from "./ask/index.js";
-import { registerOwner, type RegisteredOwner } from "@anorebel/pi-ano-shared";
+import { registerOwner, setGateOn, type RegisteredOwner } from "@anorebel/pi-ano-shared";
 import { createAuditLog } from "./audit.js";
 import { createReviewBudget, type Classify } from "./classifier.js";
 import { DEFAULT_GATE_CONFIG, loadGateConfig, saveGateConfig, type GateConfig } from "./config.js";
@@ -376,6 +376,8 @@ function setup(pi: ExtensionAPI, options: AutomodeOptions): void {
 
   // attached here, not in session_start (it registers its own session handlers), and after
   // automode's own handlers so its session_start sees this session's config
+  // "Allow all" runs whatever the agent asks for, so such a session counts as ungated for messages from others.
+  setGateOn(() => config.enabled && !state.allowAll);
   const relay: Relay = attachRelay(pi, {
     agentDir: getAgentDir(),
     decide: decideRelayed,

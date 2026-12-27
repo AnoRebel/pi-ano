@@ -79,6 +79,8 @@ export interface Config {
   prompts: boolean;
   /** Key that ends a blocking `wait` early (runs keep going); "off" disables it. */
   backgroundKey: string;
+  /** Minutes a finished run stays in the SUBAGENTS panel (the fleet keeps it); 0: until cleared. */
+  clearAfterMinutes: number;
   /** `@name message` in the prompt goes to that sub-agent instead of the agent. */
   mentions: boolean;
   /** A failed run's last assistant text goes to the main agent (result and wake-up); off keeps sub-agent text out. */

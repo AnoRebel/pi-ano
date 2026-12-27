@@ -1,10 +1,10 @@
 import { isKeyRelease, matchesKey, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { openInspector } from "./inspector.js";
-import { PANEL_TITLES, type PanelData, type PanelId, type PanelSpot, type PanelStack } from "./stack.js";
+import { CLEAR_ITEM, PANEL_TITLES, type PanelData, type PanelId, type PanelSpot, type PanelStack } from "./stack.js";
 
 /** Focuses the sidebar. Free in Pi's defaults and in pi-ano (shift+tab automode, alt+s stash, ctrl+alt+s fleet). */
 export const SIDEBAR_FOCUS_KEY = "ctrl+alt+f";
-export const FOCUSED_HINT = "↑↓ Enter i Esc";
+export const FOCUSED_HINT = "↑↓ Enter i x Esc";
 
 type InputResult = { consume?: boolean; data?: string } | undefined;
 
@@ -21,6 +21,8 @@ export interface SidebarControlsOptions {
   details(id: PanelId): PanelData | undefined;
   /** Expands or collapses a panel (the caller keeps its own expanded set in sync). */
   toggle(id: PanelId): void;
+  /** Clears a panel's finished items; nothing happens when it has none. */
+  clear?(id: PanelId): void;
   /** Repaints the sidebar; the caller bumps its render-cache version. */
   changed(): void;
   /** Rows drawn above the panels (the image peek), so mouse rows map to panel rows. */
@@ -69,7 +71,8 @@ export function createSidebarControls(options: SidebarControlsOptions): SidebarC
 
   /** Enter on a header toggles it; on a line opens the inspector. */
   const activate = (spot: PanelSpot): void => {
-    if (spot.item === -1) options.toggle(spot.id);
+    if (spot.item === CLEAR_ITEM) options.clear?.(spot.id);
+    else if (spot.item === -1) options.toggle(spot.id);
     else if (spot.item >= 0) inspect(spot);
   };
 
@@ -96,6 +99,8 @@ export function createSidebarControls(options: SidebarControlsOptions): SidebarC
       if (cursor) activate(cursor);
     } else if (data === "i" || matchesKey(data, "right")) {
       if (cursor) inspect(cursor);
+    } else if (data === "x") {
+      if (cursor) options.clear?.(cursor.id);
     } else if (matchesKey(data, "left")) {
       if (cursor && !stack.states().find((state) => state.id === cursor.id)?.collapsed) options.toggle(cursor.id);
     } else {

@@ -1,11 +1,12 @@
 import * as agent from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
+import { matchesKey, Text, type KeyId } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
 import path from "node:path";
 import {
-  agentDir, JOBS_OPEN_EVENT, JOBS_REFRESH_EVENT, JOBS_STATUS_EVENT, mainColumn, registerOwner, type RegisteredOwner,
+  agentDir, JOBS_CLEAR_EVENT, JOBS_OPEN_EVENT, JOBS_REFRESH_EVENT, JOBS_STATUS_EVENT, mainColumn, registerOwner, watchMessages, type RegisteredOwner,
 } from "@anorebel/pi-ano-shared";
+import { BASH_MARK, bashOwner, registerHoldingBash, type LetGo } from "./jobs/bash.ts";
 import { createJobsSettingsOwner, readJobsConfig, type JobsConfig } from "./jobs/config.ts";
 import { dockOrder, JobsDock } from "./jobs/dock.ts";
 import {
@@ -50,6 +51,23 @@ export default function background(pi: ExtensionAPI): void {
   let dockOpen = false;
   /** Jobs a `wait` call is watching: it reports their end, so the poller does not wake the agent too. */
   const waiting = new Set<string>();
+  const messages = watchMessages(pi);
+  /** Tools holding the agent now (a wait, a foreground command); the key lets all of them go. */
+  const holds = new Set<(why: LetGo) => void>();
+  let releaseKey: (() => void) | undefined;
+  let bash: { stop(): void } | undefined;
+  let shell: { shellPath?: string; commandPrefix?: string } = {};
+  function hold(letGo: (why: LetGo) => void): () => void {
+    holds.add(letGo);
+    if (!releaseKey && config.backgroundKey !== "off" && ctx?.mode === "tui" && typeof ctx.ui.onTerminalInput === "function") {
+      releaseKey = ctx.ui.onTerminalInput(data => {
+        if (dockOpen || !matchesKey(data, config.backgroundKey as KeyId)) return undefined;
+        for (const go of [...holds]) go("key");
+        return { consume: true };
+      });
+    }
+    return () => { holds.delete(letGo); if (!holds.size) { releaseKey?.(); releaseKey = undefined; } };
+  }
   const copy = typeof (agent as { copyToClipboard?: unknown }).copyToClipboard === "function"
     ? (text: string) => (agent as unknown as { copyToClipboard(text: string): Promise<void> }).copyToClipboard(text) : undefined;
 
@@ -104,6 +122,17 @@ export default function background(pi: ExtensionAPI): void {
     else if (!show && panel) { panel.dispose(); panel = undefined; }
     else panel?.changed();
   }
+  /** Out of the sidebar and the status line; the jobs and their logs stay in /jobs. */
+  function clearFinished(older = 0): void {
+    const now = Date.now();
+    for (const job of jobs()) {
+      if (job.state === "running" || job.seen || (older && (!job.delivered || now - Date.parse(job.endedAt ?? job.startedAt) < older))) continue;
+      markSeen(job);
+    }
+    lastKey = "";
+    if (root) publish();
+  }
+  const clearOld = (): void => { if (root && config.clearAfterMinutes) clearFinished(config.clearAfterMinutes * 60_000); };
   function registerPanel(): { dispose(): void; changed(): void } | undefined {
     const request: { version: 1; sessionId: string; panel: unknown; result?: { ok: boolean; dispose(): void; changed(): void } } = {
       version: 1, sessionId: session,
@@ -112,6 +141,10 @@ export default function background(pi: ExtensionAPI): void {
         get summary() {
           const all = jobs(), running = all.filter(job => job.state === "running").length, unseen = all.filter(job => job.state !== "running" && !job.seen).length;
           return [running && `${running} running`, unseen && `${unseen} new`].filter(Boolean).join(" · ") || "none";
+        },
+        clear: {
+          label: () => { const done = jobs().filter(job => job.state !== "running" && !job.seen).length; return done ? `clear ${done} finished` : undefined; },
+          run: () => clearFinished(),
         },
         render(width: number) {
           const all = dockOrder(jobs()).filter(job => job.state === "running" || !job.seen).slice(0, 6);
@@ -230,19 +263,23 @@ export default function background(pi: ExtensionAPI): void {
         const timeout = Math.max(1, Math.min(600, params.timeout ?? 60)) * 1000;
         const deadline = Date.now() + timeout;
         for (const job of targets) waiting.add(job.id);
+        let early: LetGo | undefined;
+        const release = hold(why => { early = why; });
         try {
           for (;;) {
             const now = targets.map(job => find(job.id));
-            if (now.every(job => job.state !== "running") || Date.now() >= deadline || signal?.aborted) {
+            if (!early && messages.waiting()) early = "message";
+            if (now.every(job => job.state !== "running") || Date.now() >= deadline || signal?.aborted || early) {
               for (const job of now) if (job.state !== "running") claim(job);
               const text = now.map(job => job.state === "running"
                 ? `${job.id} "${job.name}" still running after ${duration(job)}.\n${tailLines(job.log, 10, 4096).text}`
-                : wakeText(job)).join("\n\n");
+                : wakeText(job)).join("\n\n")
+                + (early && now.some(job => job.state === "running") ? `\n\n${early === "message" ? "The person sent a message, so the wait ended: answer it first." : "The person ended the wait."} Nothing was stopped; you'll get a message when a job ends.` : "");
               return { text, details: { ids: now.map(job => job.id), timedOut: now.some(job => job.state === "running") } };
             }
             await new Promise(resolve => setTimeout(resolve, 250));
           }
-        } finally { for (const job of targets) waiting.delete(job.id); }
+        } finally { release(); for (const job of targets) waiting.delete(job.id); }
       }
       case "kill": {
         const job = find(params.id);
@@ -337,7 +374,25 @@ export default function background(pi: ExtensionAPI): void {
     });
   }
   pi.events.on(JOBS_OPEN_EVENT, () => { if (ctx) void openDock(ctx); });
+  pi.events.on(JOBS_CLEAR_EVENT, () => clearFinished());
+  pi.on("agent_start", clearOld);
+  pi.on("agent_end", clearOld);
   pi.events.on(JOBS_REFRESH_EVENT, () => { lastKey = ""; if (root) publish(); });
+
+  /** Pi's bash gets hand-over; another extension's bash (a remote workspace, say) is left alone unless asked. */
+  function takeBash(next: ExtensionContext): void {
+    if (bash || config.bash === "off" || process.platform === "win32" || typeof pi.getAllTools !== "function" || (next.mode !== "tui" && next.mode !== "rpc")) return;
+    if (config.bash === "auto" && bashOwner(pi, BASH_MARK)) return;
+    try {
+      const settings = agent.SettingsManager.create(next.cwd, agentDir(), { projectTrusted: next.isProjectTrusted() });
+      const shellPath = settings.getShellPath(), commandPrefix = settings.getShellCommandPrefix();
+      shell = { ...(shellPath ? { shellPath } : {}), ...(commandPrefix ? { commandPrefix } : {}) };
+      bash = registerHoldingBash(pi, {
+        root: () => root, owner: () => session, limit: () => config.autoBackgroundSeconds, waiting: messages.waiting, hold,
+        adopted: () => { lastKey = ""; watch(); }, shell: () => shell,
+      });
+    } catch { /* Pi's own bash stays. */ }
+  }
 
   pi.on("session_start", (_event, next) => {
     ctx = next;
@@ -346,8 +401,10 @@ export default function background(pi: ExtensionAPI): void {
     root = jobsRoot(agentDir(), next.cwd);
     lastKey = "";
     try { prune(root, config.retentionDays * 86_400_000); } catch { /* Pruning is housekeeping. */ }
+    clearOld();
+    takeBash(next);
     owner?.dispose();
-    try { owner = registerOwner(pi, session, createJobsSettingsOwner(() => { config = readJobsConfig().config; lastKey = ""; poll(); }, { jobs, kill: stopByPerson })); } catch { owner = undefined; }
+    try { owner = registerOwner(pi, session, createJobsSettingsOwner(() => { config = readJobsConfig().config; lastKey = ""; poll(); }, { jobs, kill: stopByPerson, bashOwner: () => bash ? undefined : bashOwner(pi, BASH_MARK) })); } catch { owner = undefined; }
     // Adopt: running jobs are watched again; ended ones whose session is gone are delivered here, once.
     setTimeout(() => { if (ctx === next) watch(); }, 0);
   });
@@ -355,6 +412,8 @@ export default function background(pi: ExtensionAPI): void {
   pi.on("session_shutdown", async (event) => {
     if (timer) clearInterval(timer);
     timer = undefined;
+    bash?.stop();
+    releaseKey?.(); releaseKey = undefined; holds.clear();
     const reason = (event as { reason?: string } | undefined)?.reason;
     if (!config.persist && reason !== "reload") {
       await Promise.allSettled(jobs().filter(job => job.state === "running" && job.owner === session).map(job => killJob(job, 1000).then(claim)));

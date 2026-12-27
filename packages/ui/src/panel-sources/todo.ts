@@ -31,6 +31,9 @@ function tasks(details: unknown): TodoTask[] | undefined {
   return rows;
 }
 
+/** Session entry of what the person cleared from view: task key → the status it had. */
+export const TODO_CLEARED_ENTRY = "pi-ano-todo-cleared";
+
 export interface TodoView {
   /** The latest snapshot without the completed rows a run boundary cleared. */
   items: TodoTask[];
@@ -52,6 +55,8 @@ export function readTodoView(branch: Iterable<unknown>, settled = true): TodoVie
   let fromEntries: TodoTask[] | undefined;
   let fromResults: TodoTask[] | undefined;
   const cleared = new Set<string>();
+  // Cleared by the person: hidden until the task's status changes.
+  const dismissed = new Map<string, unknown>();
   let staleTurns = 0;
   for (const raw of branch) {
     const entry = object(raw);
@@ -59,6 +64,7 @@ export function readTodoView(branch: Iterable<unknown>, settled = true): TodoVie
       const next = tasks(entry.data);
       if (next) [fromEntries, staleTurns] = [next, 0];
     }
+    if (entry?.type === "custom" && entry.customType === TODO_CLEARED_ENTRY) for (const [key, status] of Object.entries(object(object(entry.data)?.tasks) ?? {})) dismissed.set(key, status);
     const message = entry?.type === "message" ? object(entry.message) : undefined;
     if (message?.role === "toolResult" && message.toolName === "todo") {
       const next = tasks(message.details);
@@ -68,7 +74,7 @@ export function readTodoView(branch: Iterable<unknown>, settled = true): TodoVie
   }
   const latest = fromEntries ?? fromResults ?? [];
   if (settled && latest.every((task) => task.status === "completed")) for (const task of latest) cleared.add(task.key);
-  return { items: latest.filter((task) => task.status !== "completed" || !cleared.has(task.key)), staleTurns };
+  return { items: latest.filter((task) => (task.status !== "completed" || !cleared.has(task.key)) && dismissed.get(task.key) !== task.status), staleTurns };
 }
 
 /** The sidebar rows of `readTodoView`. */
@@ -105,12 +111,12 @@ function reminderSettings(): { on: boolean; turns: number } {
   }
 }
 
-export function createTodoPanel(source: TodoPanelSource): PanelContribution {
+export function createTodoPanel(source: TodoPanelSource, clear?: PanelContribution["clear"]): PanelContribution {
   return panelFromData("todos", "TODOS", () => {
     const state = source.snapshot();
     if (state.available === false) return { summary: "-", available: false, unavailableReason: state.reason ?? "todo store unavailable" };
     return todosPanel(state.items);
-  });
+  }, clear);
 }
 
 /**
@@ -138,7 +144,19 @@ export default function todoPanel(pi: ExtensionAPI): void {
   };
   const changed = bindPanel(
     pi,
-    createTodoPanel({ snapshot: () => (available ? { items: todos } : { items: [], available: false, reason: "rpiv-todo not loaded" }) }),
+    createTodoPanel({ snapshot: () => (available ? { items: todos } : { items: [], available: false, reason: "rpiv-todo not loaded" }) }, {
+      label: () => {
+        const done = todos.filter((task) => task.status === "completed").length;
+        return done ? `clear ${done} done` : todos.length ? `hide ${todos.length} open` : undefined;
+      },
+      // View only: finished tasks first; with none left, the open ones nobody works on any more.
+      run: () => {
+        const done = todos.filter((task) => task.status === "completed");
+        const gone = done.length ? done : todos;
+        if (gone.length) pi.appendEntry(TODO_CLEARED_ENTRY, { tasks: Object.fromEntries(gone.map((task) => [task.key, task.status])) });
+        refresh();
+      },
+    }),
     (next) => {
       ctx = next;
       available = hasTool(pi, "todo");

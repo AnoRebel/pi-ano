@@ -6,6 +6,8 @@ import { bindPanel, hasTool } from "./bind.js";
 /** Runs pushed by @anorebel/pi-ano-subagents (pi-ano's `subagent` tool); asked for at session_start. */
 export const PIANO_RUNS_EVENT = "pi-ano:subagents:runs:v1";
 export const PIANO_RUNS_REQUEST = "pi-ano:subagents:runs:request:v1";
+/** Asks pi-ano-subagents to hide this session's finished runs (their reports stay on disk). */
+export const PIANO_CLEAR_EVENT = "pi-ano:subagents:clear:v1";
 /** pi-subagents' documented in-process RPC (docs/extension-api.md, "In-process event-bus RPC"). */
 export const RPC_REQUEST = "subagents:rpc:v1:request";
 export const RPC_REPLY_PREFIX = "subagents:rpc:v1:reply:";
@@ -50,13 +52,13 @@ const STATES: Record<string, SubagentRun["state"]> = {
   cleanup_unknown: "failed",
 };
 
-export function createWorkersPanel(source: WorkerPanelSource): PanelContribution {
+export function createWorkersPanel(source: WorkerPanelSource, clear?: PanelContribution["clear"]): PanelContribution {
   return panelFromData("subagents", "SUBAGENTS", () => {
     const state = source.snapshot();
     if (state.available === false) return { summary: "-", available: false, unavailableReason: state.reason ?? "subagent transport unavailable" };
     const data = subagentsPanel(state.runs.map((run) => ({ ...run, state: STATES[run.state] ?? (run.state as SubagentRun["state"]) })));
     return state.hint && state.runs.length ? { ...data, lines: [...(data.lines ?? []), state.hint] } : data;
-  });
+  }, clear);
 }
 
 function elapsed(from: number | undefined, to: number): string | undefined {
@@ -132,6 +134,12 @@ export default function workersPanel(pi: ExtensionAPI): void {
           ...(piano && hint ? { hint } : {}),
         };
       },
+    }, {
+      label: () => {
+        const done = piano ? runs.filter((run) => !["running", "queued"].includes(STATES[run.state] ?? run.state)).length : 0;
+        return done ? `clear ${done} finished` : undefined;
+      },
+      run: () => pi.events.emit(PIANO_CLEAR_EVENT, { version: 1, sessionId }),
     }),
     (ctx) => {
       live = true;

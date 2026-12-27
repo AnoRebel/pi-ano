@@ -13,6 +13,7 @@ outside pi-ano.
 | Background shell jobs (`background` tool, `/bg`, `/jobs` dock, run timeouts), queue/footer status, session defaults | `@anorebel/pi-ano-misc` | `pi-background-tasks` |
 | Clipboard preview | `@anorebel/pi-ano-ui` (clipboard) | — |
 | Diff review (built-in overlay, or your formatter such as delta / diff-so-fancy, or a viewer app such as lazygit / tig / hunk) | `@anorebel/pi-ano-ui` (diff review) | — |
+| Named sessions that message each other (`/rename`, `/tell`, `/sessions`, `sessions` tool) | `@anorebel/pi-ano-misc` | pi-intercom |
 | Feedback helpers | `@anorebel/pi-ano-misc` (pringled) | — |
 | Prompt stash | `@anorebel/pi-ano-ui` (prompt stash) | — |
 | Subagents (`subagent` tool: parallel runs, chains, workflows, acceptance gates, built-in agents, web research agents, `/council` with Fusion purposes, missions, `/goal`, `/btw` side questions, attested runs, detached runs, schedules, forked context, agent memory, worktrees, messages, fleet, `subagents:rpc:v1`) | `@anorebel/pi-ano-subagents` | pi-subagents (inactive while pi-subagents is installed; `pi-ano migrate` swaps them) |
